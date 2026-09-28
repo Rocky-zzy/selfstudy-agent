@@ -25,11 +25,15 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 
-def load(batch: str) -> dict[tuple[str, str], dict]:
-    """返回 {(question, condition): judge_row}。condition 以 baseline/optimized 归一。"""
+def load(batch: str, suffix: str = "") -> dict[tuple[str, str], dict]:
+    """返回 {(question, condition): judge_row}。condition 以 baseline/optimized 归一。
+
+    suffix 用于跨模型复核的判定文件（judge_result_ds.json，scripts/crossmodel_judge.py 产物）。
+    """
     d = ROOT / "data" / "mqi" / "batches" / batch
     key = {x["id"]: x for x in json.loads((d / "_key.json").read_text(encoding="utf-8"))}
-    rows = json.loads((d / "judge_result.json").read_text(encoding="utf-8"))
+    rows = json.loads((d / (f"judge_result_{suffix}.json" if suffix else "judge_result.json"))
+                      .read_text(encoding="utf-8"))
     out: dict[tuple[str, str], dict] = {}
     for r in rows:
         k = key.get(r["id"])
@@ -44,9 +48,10 @@ def main() -> int:
     ap.add_argument("--old", required=True, help="基线批次名，如 r4")
     ap.add_argument("--new", required=True, help="新批次名，如 r5")
     ap.add_argument("--code", default="3", help="要看哪个编码（默认 3）")
+    ap.add_argument("--suffix", default="", help="判定文件后缀，如 ds（跨模型复核）")
     args = ap.parse_args()
 
-    old, new = load(args.old), load(args.new)
+    old, new = load(args.old, args.suffix), load(args.new, args.suffix)
     questions = sorted({q for q, _ in old.keys()} & {q for q, _ in new.keys()})
     dropped = ({q for q, _ in old.keys()} | {q for q, _ in new.keys()}) - set(questions)
     if dropped:

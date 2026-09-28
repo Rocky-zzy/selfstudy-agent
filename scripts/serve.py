@@ -55,15 +55,23 @@ def http_ok(port: int, timeout: float = 2.0) -> bool:
 
 
 def listen_pid(port: int) -> int | None:
-    """谁在监听这个端口（用 netstat 解析，避免依赖 psutil）。"""
+    """谁在监听这个端口（用 netstat 解析，避免依赖 psutil）。
+
+    ⚠️ 不要用 text=True：netstat 输出是控制台 GBK 编码（中文 Windows），
+    而运行环境可能强制 UTF-8 解码 → 读线程 UnicodeDecodeError → stdout=None
+    （2026-09-28 实测发生）。要解析的列（TCP/LISTENING/端口/PID）全是 ASCII，
+    所以按字节捕获、容错解码就够了。
+    """
     try:
         out = subprocess.run(
             ["netstat", "-ano", "-p", "TCP"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, timeout=10,
         ).stdout
     except Exception:
         return None
-    for line in out.splitlines():
+    if not out:
+        return None
+    for line in out.decode("utf-8", errors="replace").splitlines():
         parts = line.split()
         if len(parts) >= 5 and parts[0].upper() == "TCP" and parts[3].upper() == "LISTENING":
             if parts[1].endswith(f":{port}"):
