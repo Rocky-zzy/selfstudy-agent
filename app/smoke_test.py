@@ -134,6 +134,7 @@ def main() -> int:
         for _c in ("baseline", "optimized"):
             _s = system_prompt_for(_c, teaching=_t)
             check("第一次出现时落地" in _s, f"术语约束两条件都在（{_t}/{_c}）")
+            check("课件此处疑有误" in _s, f"课件勘误标记约束两条件都在（{_t}/{_c}，docs/15 建议5）")
     check("构造（成分）" in d_opt or "constituent（成分）" in d_opt,
           "术语约束给了 `English（中文）` 的示例格式")
     check("讲 why" not in s_base and "讲 why" in s_opt, "「讲 why」只在 optimized（条件专属）")

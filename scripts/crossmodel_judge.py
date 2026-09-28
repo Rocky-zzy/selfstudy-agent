@@ -133,6 +133,10 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--batch", action="append", required=True, help="批次名，可重复")
     ap.add_argument("--shard", type=int, default=0, help="只跑第 N 片（试点用）")
+    ap.add_argument("--shards-file", default="judge_shards.json",
+                    help="分片输入文件名（raw 对照轮用 judge_raw_shards.json）")
+    ap.add_argument("--out", default="judge_result_ds.json",
+                    help="输出判定文件名（与 --shards-file 配套）")
     args = ap.parse_args()
 
     cli = _client()
@@ -141,7 +145,7 @@ def main() -> int:
 
     for batch in args.batch:
         d = ROOT / "data" / "mqi" / "batches" / batch
-        shards = json.loads((d / "judge_shards.json").read_text(encoding="utf-8"))
+        shards = json.loads((d / args.shards_file).read_text(encoding="utf-8"))
         if args.shard:
             shards = [s for s in shards if s["shard"] == args.shard]
         merged: dict[str, dict] = {}
@@ -158,17 +162,19 @@ def main() -> int:
             print(f"  [{batch} 片 {s['shard']}] {len(rows)} 条，{time.time()-t0:.0f}s，"
                   f"输入 {chars} 字符")
         if args.shard:
-            out = d / f"judge_result_ds_shard{args.shard}.json"
+            out = d / f"{args.out.replace('.json', '')}_shard{args.shard}.json"
             out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"  [{batch}] 试点结果已写 {out.name}（{len(rows)} 条，仅该片，不合并）")
             continue
-        # 完整性校验（与 merge_mqi_judge 同一标准）：缺条不写盘
-        blind_ids = {x["id"] for x in json.loads((d / "blind.json").read_text(encoding="utf-8"))}
+        # 完整性校验（与 merge_mqi_judge 同一标准）：缺条不写盘。
+        # 全集 = 分片文件里的条目（raw 对照轮的盲评输入就是分片本身，id 是 p*，
+        # 与该批次 opt/base 轮的 blind.json（q*）不是一个集合——别拿错参照）。
+        blind_ids = {it["id"] for s in shards for it in s["items"]}
         missing = blind_ids - set(merged)
         if missing:
             print(f"  [{batch}] ⚠️ 缓写盘：缺 {len(missing)} 条")
             continue
-        out = d / "judge_result_ds.json"
+        out = d / args.out
         out.write_text(json.dumps([merged[i] for i in sorted(merged)],
                                   ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"  [{batch}] 已写 {out.name}（{len(merged)} 条）")
