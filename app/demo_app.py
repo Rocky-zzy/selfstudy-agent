@@ -32,17 +32,26 @@ if str(APP_DIR) not in sys.path:
 
 from generator import (  # noqa: E402
     DEFAULT_TEACHING,
+    LECTURE_INTENT_RE,
     TEACHING_LABEL,
     TEACHING_MODES,
     GenConfig,
     generate,
+    generate_lecture,
 )
 from retrieval import build_context, list_lectures, load_chunks, search  # noqa: E402
 from mathrender import render_math  # noqa: E402
-from graph_inject import GraphError, build_injection, load_graph, wrap  # noqa: E402
+from graph_inject import (  # noqa: E402
+    GraphError,
+    build_injection,
+    build_lecture_injection,
+    load_graph,
+    wrap,
+)
 
 DATA_DIR = ROOT / "data"
 RATINGS_PATH = DATA_DIR / "ratings.jsonl"
+LECTURES_DIR = DATA_DIR / "lectures"
 
 # ---------------------------------------------------------------------------
 # 素材登记表。**临时素材与知识库物理隔离**：
@@ -109,6 +118,13 @@ GRAPH_SCOPE_BY_MATERIAL = {
 
 # 「整讲直灌」的字符上限：超过就退回命中页模式，并且**必须报出去**（不静默降级）
 WHOLE_LECTURE_CHAR_LIMIT = 20000
+
+# 讲义档的输入上限：讲义要覆盖整节，问答的 20k 上限对它太紧；但 deepseek 上下文
+# 有限，超限的节**截尾并明确报出**（不静默降级——尾部页面不会出现在讲义里）。
+LECTURE_CHAR_LIMIT = 60000
+
+# 内存态：本进程内生成过的讲义（评分时要取回原文；md 同时落盘 data/lectures/）
+LECTURES: dict[str, dict] = {}
 
 flask_app = Flask(__name__, template_folder=str(APP_DIR / "templates"))
 flask_app.config["JSON_AS_ASCII"] = False
@@ -217,8 +233,21 @@ def api_ask():
     top_k = int(body.get("top_k") or 3)
     # 讲法三档：**两条件共用**（不参与对照，保证差异只来自"讲得好不好"）
     teaching = (body.get("teaching") or DEFAULT_TEACHING).strip()
+    # 讲义档（L1，用户 2026-09-28 拍板的交互）：讲法选「讲义」，或问题文本命中意图
+    # （"把 1.1 整理成讲义"）→ **先确认再生成**，不许静默开跑（讲义几千字、耗时长）。
+    # 这里在讲法校验之前拦截："lecture" 不是 A/B 对照的讲法档，走的是独立通路。
+    if teaching == "lecture" or LECTURE_INTENT_RE.search(question or ""):
+        if not lecture:
+            return jsonify({"error": "生成讲义需要先在「节」下拉里选一节"}), 400
+        return jsonify({
+            "needs_confirm": True,
+            "material": material_key,
+            "lecture": lecture,
+            "message": f"把《{lecture}》这一节重建成一份自足讲义？",
+            "hint": "讲义覆盖整节、篇幅几千字（约十几秒到一分钟）。点「生成讲义」开始。",
+        })
     if teaching not in TEACHING_MODES:
-        return jsonify({"error": f"teaching 必须是 {TEACHING_MODES}，收到 {teaching!r}"}), 400
+        return jsonify({"error": f"teaching 必须是 {TEACHING_MODES + ('lecture',)}，收到 {teaching!r}"}), 400
     # 起步阶段默认给整讲：见 retrieval.search 的 whole_lecture 说明
     # （纯词面检索会漏掉"讲这个概念、但措辞不同"的那一页）
     whole = body.get("whole_lecture")
@@ -517,6 +546,147 @@ def api_rate():
         "error": res.get("error"),
     }
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with RATINGS_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return jsonify({"ok": True, "saved": row["ts"], "path": str(RATINGS_PATH)})
+
+
+@flask_app.post("/api/lecture")
+def api_lecture():
+    """讲义档：把一节重建成自足的 .md 讲义（L1，用户 2026-09-28 批准的交互）。
+
+    必须带 confirm=true 才真正生成——确认步骤是用户定的交互，也防误触（几千字、耗时长）。
+    讲义**不参与 A/B 对照**：产品功能、单次生成、单独评分（condition="lecture"）。
+    输入预算 LECTURE_CHAR_LIMIT：讲义要覆盖整节，问答的 20k 不够；超限截尾并**明确报出**
+    （尾部页面不会出现在讲义里，不许静默降级）。
+    """
+    body = request.get_json(silent=True) or {}
+    material_key = (body.get("material") or DEFAULT_MATERIAL).strip()
+    mat = MATERIALS.get(material_key)
+    if mat is None:
+        return jsonify({"error": f"未知素材：{material_key!r}"}), 400
+    lecture = (body.get("lecture") or "").strip()
+    if not lecture:
+        return jsonify({"error": "缺少 lecture（要重建成讲义的节）"}), 400
+    if not body.get("confirm"):
+        return jsonify({
+            "needs_confirm": True, "material": material_key, "lecture": lecture,
+            "message": f"把《{lecture}》这一节重建成一份自足讲义？",
+            "hint": "讲义覆盖整节、篇幅几千字（约十几秒到一分钟）。点「生成讲义」开始。",
+        })
+
+    t0 = time.time()
+    try:
+        chunks = load_chunks(mat["path"])
+    except Exception as e:
+        return jsonify({"error": f"读取知识库失败：{type(e).__name__}: {e}"}), 500
+    pool = sorted((c for c in chunks if c.lecture == lecture), key=lambda c: c.page)
+    if not pool:
+        return jsonify({"error": f"素材 {material_key} 里没有节 {lecture!r}"}), 400
+
+    downgrade = ""
+    selected = pool
+    total = sum(len(c.text or "") for c in pool)
+    if total > LECTURE_CHAR_LIMIT:
+        kept: list = []
+        acc = 0
+        for c in pool:
+            if kept and acc + len(c.text or "") > LECTURE_CHAR_LIMIT:
+                break
+            kept.append(c)
+            acc += len(c.text or "")
+        excluded = [c.chunk_id for c in pool if c not in kept]
+        selected = kept
+        downgrade = (f"本节共 {total} 字符，超过讲义输入上限 {LECTURE_CHAR_LIMIT}——"
+                     f"尾部 {len(excluded)} 页没有进入讲义：{'、'.join(excluded)}")
+
+    context = build_context(selected)
+
+    graph_note = ""
+    scope = GRAPH_SCOPE_BY_MATERIAL.get(material_key)
+    if scope:
+        try:
+            g = load_graph(scope)
+            inj, ids = build_lecture_injection(g, lecture)
+            if inj:
+                context = context + "\n\n" + wrap(inj)
+                graph_note = f"已注入本节 {len(ids)} 个知识结构节点（讲义覆盖整节，全部展开）"
+        except GraphError:
+            graph_note = f"素材 {material_key} 没有对应的知识结构图，讲义仅依据课件原文"
+
+    cfg = GenConfig.from_env()
+    res = generate_lecture(context, lecture, cfg=cfg)
+    if res.error:
+        return jsonify({"error": f"讲义生成失败：{res.error}"}), 502
+
+    # 数学渲染与问答同一套：服务端抽 LaTeX → MathML，前端按替换表还原
+    tpl_text, math_items, math_fails = render_math(res.text or "")
+
+    lecture_id = f"lec_{time.strftime('%Y%m%d_%H%M%S')}"
+    LECTURES_DIR.mkdir(parents=True, exist_ok=True)
+    path = LECTURES_DIR / f"{material_key}_{lecture.replace('.', '_')}_{lecture_id}.md"
+    path.write_text(res.text, encoding="utf-8")
+
+    with LOCK:
+        LECTURES[lecture_id] = {
+            "material": material_key, "lecture": lecture, "md": res.text,
+            "model": cfg.model, "path": str(path),
+            "citations": [c.chunk_id for c in selected],
+        }
+    return jsonify({
+        "lecture_id": lecture_id, "section": lecture, "md": res.text,
+        "md_tpl": tpl_text,
+        "math": [{"token": m["token"], "mathml": m["mathml"], "ok": m["ok"],
+                  "tex": m["tex"], "block": m["block"]} for m in math_items],
+        "math_fails": math_fails,
+        "chars": len(res.text), "ctx_chars": len(context),
+        "truncated": res.truncated, "finish_reason": res.finish_reason,
+        "downgrade": downgrade, "graph_note": graph_note,
+        "citations": [c.to_dict() for c in selected],
+        "model": cfg.model, "path": str(path),
+        "elapsed_ms": int((time.time() - t0) * 1000),
+    })
+
+
+@flask_app.post("/api/lecture_rate")
+def api_lecture_rate():
+    """讲义的满意度评分。与 A/B 的 /api/rate 同一套 1–5 + 一句话原因，
+    但 condition="lecture"——它是产品功能的评分，不进盲测对照的统计口径。"""
+    body = request.get_json(silent=True) or {}
+    lecture_id = (body.get("lecture_id") or "").strip()
+    try:
+        score = int(body.get("score"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "score 必须是 1–5 的整数"}), 400
+    if not 1 <= score <= 5:
+        return jsonify({"error": "score 必须在 1–5 之间"}), 400
+    reason = (body.get("reason") or "").strip()
+
+    with LOCK:
+        lec = dict(LECTURES.get(lecture_id) or {})
+    if not lec:
+        return jsonify({"error": "lecture_id 不匹配（讲义记录在服务重启后失效；md 文件仍在 data/lectures/）"}), 409
+
+    row = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "trace_id": lecture_id,
+        "question": f"[讲义] {lec['material']} {lec['lecture']}",
+        "lecture": lec["lecture"],
+        "material": lec["material"],
+        "teaching": "lecture",
+        "slot": "",
+        "condition": "lecture",
+        "blind": False,
+        "score": score,
+        "reason": reason,
+        "model": lec["model"],
+        "citations": lec["citations"],
+        "matched_terms": [],
+        "answer": lec["md"],
+        "answer_chars": len(lec["md"]),
+        "truncated": False,
+        "error": None,
+    }
     with RATINGS_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
     return jsonify({"ok": True, "saved": row["ts"], "path": str(RATINGS_PATH)})

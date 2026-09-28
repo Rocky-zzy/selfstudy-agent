@@ -426,3 +426,27 @@ def build_injection(g: dict, present_chunk_ids: list[str], question: str = "") -
 
 def wrap(text: str) -> str:
     return f"{MARK_BEGIN}\n{text}{MARK_END}"
+
+
+def build_lecture_injection(g: dict, section: str) -> tuple[str, list[str]]:
+    """讲义档的注入：本节**全部**节点 + 整节清单。
+
+    为什么与问答的 `select_nodes` 不同：问答只展开"问到的那个点"（展开错了会跑题，
+    见 `select_nodes` 的实测事故注释）；而讲义**本来就覆盖整节**，本节的每个节点都在范围内，
+    全部展开是按定义正确的。注入内容照样可核对（每个节点都有 sources 出处）。
+
+    返回（注入文本, 节点 id 列表）。该节没有节点时返回 ("", [])。
+    """
+    by_id = {n["id"]: n for n in g["nodes"]}
+    nodes = [n for n in g["nodes"] if n.get("section") == section]
+    if not nodes:
+        return "", []
+    L: list[str] = []
+    L.append("以下是这门课**已有的知识结构**里，本节的全部知识点。")
+    L.append("讲义必须覆盖这些知识点；「讲解步骤」那几行**照那些标签组织**，不要自己另编步骤。")
+    L.append("凡标了「课件没交代」的地方，你若补充理由，必须说明那是补充解释而非课件内容。")
+    L.append("")
+    for n in nodes:
+        L.extend(_block_for(n, by_id))
+        L.append("")
+    return "\n".join(L).rstrip() + "\n", [n["id"] for n in nodes]

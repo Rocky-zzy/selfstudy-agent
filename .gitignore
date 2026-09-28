@@ -55,3 +55,6 @@ data/rubrik/
 .idea/
 Thumbs.db
 desktop.ini
+
+# 讲义档的运行产物（.md 讲义；运行态，不入库）
+data/lectures/

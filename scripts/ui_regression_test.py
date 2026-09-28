@@ -42,12 +42,16 @@ def check(cond: bool, msg: str) -> None:
         failures.append(msg)
 
 
+# 行内 MathML 常量提到模块级：讲义档的路由 mock 也用它（原来在 _fake_ask 里，
+# 模块层引用会 NameError——第一版踩的坑）。
+INLINE = ('<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">'
+          '<mrow><mi>N</mi></mrow></math>')
+
+
 def _fake_ask() -> dict:
     """假回答刻意带 markdown 结构 + **服务端预渲染好的数学**：
     标题、围栏代码块、行内代码、列表、行内 MathML、块级 MathML。
     这样"渲染 + 数学 + 跨轮状态"三件事能一起测。"""
-    INLINE = ('<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">'
-              '<mrow><mi>N</mi></mrow></math>')
     BLOCK = ('<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">'
              '<mrow><mi>L</mi><mo>=</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></math>')
 
@@ -133,6 +137,7 @@ def main() -> int:
     errors: list[str] = []
     js_console: list[str] = []
     sent_bodies: list[str] = []
+    lecture_rate_bodies: list[str] = []
 
     try:
         pw = sync_playwright().start()
@@ -164,10 +169,44 @@ def main() -> int:
                          "topics": [{"title": "NumPy：向量化与数组", "lo": 7, "hi": 29}]},
                     ],
                 }, ensure_ascii=False))
+            elif "/api/lecture_rate" in url:
+                lecture_rate_bodies.append(route.request.post_data or "")
+                route.fulfill(status=200, content_type="application/json",
+                              body=json.dumps({"ok": True, "saved": "ui"}, ensure_ascii=False))
+            elif "/api/lecture" in url:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "lecture_id": "lec_ui01", "section": "1.1",
+                    "md": "# 讲义：1.1\n\n## 这一节在讲什么\n\n非终结符 \\(N\\) 的讲义正文。",
+                    # md_tpl 里是 render_math 的真实占位 token（\u2981 = ⦱，正文不会自然出现）
+                    "md_tpl": "# 讲义：1.1\n\n## 这一节在讲什么\n\n非终结符 \u2981MATH0\u2981 的讲义正文。",
+                    "math": [{"token": "\u2981MATH0\u2981", "mathml": INLINE, "ok": True,
+                              "tex": "N", "block": False}],
+                    "math_fails": 0, "chars": 60, "ctx_chars": 1000,
+                    "truncated": False, "finish_reason": "stop",
+                    "downgrade": "", "graph_note": "已注入本节 3 个知识结构节点",
+                    "citations": [{"chunk_id": "ml1-p07", "page": 7, "score": 0,
+                                   "lecture_title": "L1", "text": "原文", "matched": []}],
+                    "model": "deepseek-chat", "path": "data/lectures/ui.md", "elapsed_ms": 100,
+                }, ensure_ascii=False))
             elif "/api/ask" in url:
                 sent_bodies.append(route.request.post_data or "")
-                route.fulfill(status=200, content_type="application/json",
-                              body=json.dumps(_fake_ask(), ensure_ascii=False))
+                req = {}
+                try:
+                    req = json.loads(route.request.post_data or "{}")
+                except json.JSONDecodeError:
+                    pass
+                # 与真实服务端同规则：讲法=讲义，或问题文本命中 LECTURE_INTENT_RE（同词表）
+                _q = req.get("question") or ""
+                if req.get("teaching") == "lecture" or any(
+                        k in _q for k in ("讲义", "重建成", "整理成一份完整的")):
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                        "needs_confirm": True, "material": req.get("material"),
+                        "lecture": "1.1", "message": "把《1.1》这一节重建成一份自足讲义？",
+                        "hint": "讲义覆盖整节、篇幅几千字。",
+                    }, ensure_ascii=False))
+                else:
+                    route.fulfill(status=200, content_type="application/json",
+                                  body=json.dumps(_fake_ask(), ensure_ascii=False))
             elif "/api/rate" in url:
                 route.fulfill(status=200, content_type="application/json",
                               body=json.dumps({"ok": True, "saved": "ui"}, ensure_ascii=False))
@@ -339,6 +378,49 @@ def main() -> int:
         last = _json.loads(sent_bodies[-1])
         check(last.get("teaching") == "followup",
               f"选「追问」后请求带 teaching=followup（实际 {last.get('teaching')}）")
+
+        # 第 6 轮：讲义档（L1）确认流——确认→生成→评分→取消→文本意图识别。
+        # 用户 2026-09-28 定的交互：识别到意图先问一句，确认才生成（不静默开跑）。
+        print("=" * 72)
+        print("第 6 轮：讲义档确认流（识别意图 → 确认 → 生成 → 评分）")
+        page.select_option("#teaching", "lecture")
+        page.fill("#q", "讲一下这一节")
+        page.click("#go")
+        page.wait_for_timeout(600)
+        check(page.evaluate("() => document.getElementById('lecturebox').style.display") == "block",
+              "讲法选「讲义」→ 确认条出现")
+        check(page.evaluate("() => document.getElementById('answerarea').style.display") == "none",
+              "确认阶段不显示 A/B 答题区（没有静默生成）")
+        page.click("#lecturego")
+        page.wait_for_timeout(800)
+        snapd = page.evaluate("""() => ({
+            tabs: document.querySelector('.tabs').style.display,
+            metaA: document.getElementById('meta-A').textContent,
+            lectureId: state.lectureId,
+            mathCount: document.querySelectorAll('#body-A math').length,
+        })""")
+        check(snapd.get("tabs") == "none", "讲义模式下 A/B 页签隐藏")
+        check("自足讲义" in (snapd.get("metaA") or ""), f"讲义渲染完成（meta={snapd.get('metaA')}）")
+        check(bool(snapd.get("lectureId")), "讲义 id 已就位（评分走 lecture_rate）")
+        check((snapd.get("mathCount") or 0) >= 1, "讲义里的公式被渲染成 MathML")
+        page.click(".stars[data-slot='A'] button[data-score='4']")
+        page.wait_for_timeout(200)
+        page.click("button.save[data-slot='A']")
+        page.wait_for_timeout(500)
+        lrb = [_json.loads(b) for b in lecture_rate_bodies if b]
+        check(bool(lrb) and lrb[-1].get("lecture_id") == "lec_ui01" and lrb[-1].get("score") == 4,
+              f"评分走了 /api/lecture_rate（{lrb[-1] if lrb else '无请求'}）")
+        # 取消路径 + 文本意图识别
+        page.select_option("#teaching", "brief")
+        page.fill("#q", "把这一节整理成讲义")
+        page.click("#go")
+        page.wait_for_timeout(600)
+        check(page.evaluate("() => document.getElementById('lecturebox').style.display") == "block",
+              "概览档但文本命中意图 → 确认条照样出现")
+        page.click("#lecturecancel")
+        page.wait_for_timeout(200)
+        check(page.evaluate("() => document.getElementById('lecturebox').style.display") == "none",
+              "「取消」关掉确认条，不生成")
 
     pw.stop()
     print("=" * 72)

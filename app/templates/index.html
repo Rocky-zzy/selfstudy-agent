@@ -117,6 +117,7 @@
       <option value="brief" selected>概览 · 点到为止</option>
       <option value="detailed">详细 · 范围内全讲</option>
       <option value="followup">追问 · 只补这一点</option>
+      <option value="lecture">讲义 · 整节重建（先确认）</option>
     </select>
     <select id="scope" title="喂给模型的课件范围（两个条件共用同一份）">
       <option value="whole" selected>整讲（推荐起步）</option>
@@ -136,6 +137,13 @@
 
   <div class="chips" id="chips"></div>
   <div class="note" id="err" style="display:none"></div>
+
+  <div class="note" id="lecturebox" style="display:none;background:#fffbeb;border-color:#fcd34d;color:#78350f">
+    <div id="lecturemsg" style="font-weight:600"></div>
+    <div id="lecturehint" style="margin:4px 0 8px"></div>
+    <button class="primary" id="lecturego">生成讲义</button>
+    <button id="lecturecancel" style="margin-left:8px">取消</button>
+  </div>
 
   <div class="note" style="background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a">
     <strong>读法：</strong>两段讲解，<strong>A / B 可以随时点上面的页签自由切换对比</strong>。
@@ -184,7 +192,7 @@
 
 <script>
 const SLOTS = ["A","B"];
-const state = { trace:null, scores:{}, saved:{}, cur:null, answers:{} };
+const state = { trace:null, scores:{}, saved:{}, cur:null, answers:{}, lectureId:null };
 
 /* 每个槽位自己记分数；下单时只报槽位，不报条件——条件名在揭晓前根本不在前端 */
 function renderStars(slot){
@@ -368,7 +376,9 @@ async function ask(){
   document.getElementById("err").style.display = "none";
   document.getElementById("revealbox").style.display = "none";
   document.getElementById("srcdetails").style.display = "none";
-  state.trace = null; state.scores = {}; state.saved = {};
+  document.getElementById("lecturebox").style.display = "none";
+  document.querySelector(".tabs").style.display = "";   // 上一轮若是讲义，页签被藏了，要还原
+  state.trace = null; state.scores = {}; state.saved = {}; state.lectureId = null;
 
   const area = document.getElementById("answerarea");
   area.style.display = "block";
@@ -405,6 +415,9 @@ async function ask(){
     });
     const d = await r.json();
     if(d.error){ showErr(d.error); return; }
+    // 讲义档：服务端识别到意图（讲法选了「讲义」或问题里点了"讲义/重建成"）→ 先确认再生成。
+    // 这是用户 2026-09-28 定的交互：确认权在你，不静默开跑。
+    if(d.needs_confirm){ showLectureConfirm(d); return; }
     state.trace = d.trace_id;
 
     const chips = document.getElementById("chips");
@@ -460,16 +473,24 @@ async function rate(slot, btn){
   if(state.saved[slot]) return;
   setSaveState(slot, "busy");
   try{
-    const r = await fetch("/api/rate", {
+    // 讲义评分走独立接口（condition="lecture"，不进 A/B 盲测统计）；
+    // A/B 仍按槽位打 /api/rate——盲测期间前端拿不到条件名。
+    const url = state.lectureId ? "/api/lecture_rate" : "/api/rate";
+    const payload = state.lectureId
+      ? {lecture_id: state.lectureId, score: s, reason: document.getElementById("reason-"+slot).value}
+      : {trace_id: state.trace, slot: slot, score: s,
+         reason: document.getElementById("reason-"+slot).value};
+    const r = await fetch(url, {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({trace_id:state.trace, slot:slot, score:s,
-                            reason:document.getElementById("reason-"+slot).value})
+      body: JSON.stringify(payload)
     });
     const d = await r.json();
     if(d.error){ showErr(d.error); setSaveState(slot, "failed"); return; }
     state.saved[slot] = true;
     setSaveState(slot, "saved");
     renderTabMark(slot);
+    // 讲义没有 A/B、没有揭晓——存完即止
+    if(state.lectureId){ showErr("✓ 已保存讲义的评分"); return; }
     // 不再自动跳到另一段——A/B 现在可以自由切换，跳转只会打断对比。
     // 两段都存好后自动揭晓（这条保留：揭晓是打分的终点，不是限制）。
     const other = SLOTS.find(x=>x!==slot);
@@ -499,6 +520,10 @@ async function reveal(){
       `<span class="chip ${state.scores[s]>=4?"hit":""}">${s}（${esc(L[s].condition)}）你打了 ${state.scores[s]} 分</span>`
     ).join("");
     document.getElementById("revealbox").style.display = "block";
+    // 被动提示（用户定的"主动问他"的最轻形态）：学完一节，可以重建成讲义当复习材料。
+    // 更主动的"按行为判断需要"需要行为证据字段（EDF P1，暂缓），这里先不做。
+    document.getElementById("revealtext").innerHTML +=
+      `　<span style="color:var(--muted);font-weight:400">—— 这一节想要复习材料的话，讲法选「讲义」可重建成一份自足讲义。</span>`;
   }catch(e){
     showErr("揭晓失败："+e);
   }
@@ -506,8 +531,84 @@ async function reveal(){
 
 function showErr(m){ const e=document.getElementById("err"); e.textContent=m; e.style.display="block"; }
 
+/* ---- 讲义档（L1）：确认 → 生成 → 渲染 → 单独评分 ----------------------------
+   交互是用户 2026-09-28 定的：识别到意图就先问一句，确认后才把整节重建成自足讲义。
+   讲义不参与 A/B 对照：单段渲染在 card-A 里（藏掉页签），评分走 /api/lecture_rate。
+---------------------------------------------------------------------------- */
+function showLectureConfirm(d){
+  state.lectureId = null;
+  document.getElementById("answerarea").style.display = "none";
+  document.getElementById("lecturemsg").textContent = d.message;
+  document.getElementById("lecturehint").textContent = d.hint || "";
+  document.getElementById("lecturebox").style.display = "block";
+}
+
+async function generateLecture(){
+  const box = document.getElementById("lecturebox");
+  const go = document.getElementById("lecturego");
+  go.disabled = true; go.textContent = "重建中…（十几秒到一分钟）";
+  // 复用 card-A 渲染讲义：藏掉 A/B 页签与 B 卡，评分行照常用（走 lecture_rate 分支）
+  document.querySelector(".tabs").style.display = "none";
+  document.getElementById("card-B").style.display = "none";
+  const area = document.getElementById("answerarea");
+  area.style.display = "block";
+  const body = document.getElementById("body-A");
+  body.innerHTML = '<span class="spin"></span>正在把整节重建成自足讲义…';
+  document.getElementById("meta-A").textContent = "";
+  document.getElementById("reason-A").value = "";
+  state.scores = {}; state.saved = {}; state.lectureId = null;
+  renderStars("A"); setSaveState("A", "ready");
+  showSlot("A");
+  try{
+    const sel = document.getElementById("lecture").value || "";
+    const isTopic = sel.startsWith("topic:");
+    const payload = {material: document.getElementById("material").value, confirm: true};
+    if(isTopic){ payload.topic = parseInt(sel.slice(6), 10); }
+    else { payload.lecture = sel.startsWith("lecture:") ? sel.slice(8) : sel; }
+    const r = await fetch("/api/lecture", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if(d.error){ body.textContent = "生成失败："+d.error; body.classList.add("err"); return; }
+    if(d.needs_confirm){ // 理论上不会到这里（confirm:true）；防御一下
+      showLectureConfirm(d); return;
+    }
+    state.lectureId = d.lecture_id;
+    state.answers["A"] = {text: d.md, text_tpl: d.md_tpl || d.md, math: d.math || [],
+                          chars: d.chars, completion_tokens: d.chars, truncated: d.truncated};
+    paint("A");
+    document.getElementById("meta-A").textContent =
+      `自足讲义 · ${d.chars} 字 · 输入 ${d.ctx_chars} 字符` + (d.truncated?" · ⚠️被截断":"");
+    const chips = document.getElementById("chips");
+    chips.innerHTML = `<span class="chip hit">讲义：《${esc(d.section)}》</span>` +
+      `<span class="chip">总耗时 ${(d.elapsed_ms/1000).toFixed(1)} s</span>` +
+      `<span class="chip">${d.citations.length} 页课件</span>` +
+      (d.graph_note?`<span class="chip hit">${esc(d.graph_note)}</span>`:"") +
+      (d.math_fails?`<span class="chip">公式渲染失败 ${d.math_fails} 处</span>`:"");
+    // 不许静默降级：截尾必须让你看见（尾部页面不在讲义里）
+    if(d.downgrade) showErr("⚠️ " + d.downgrade);
+    document.getElementById("srcdetails").style.display = "block";
+    document.getElementById("srcn").textContent = d.citations.length;
+    document.getElementById("srchips").innerHTML = d.citations.map(c=>
+      `<span class="chip">${c.chunk_id} p${c.page}</span>`).join("");
+    document.getElementById("srctext").textContent =
+      d.citations.map(c=>`===== ${c.chunk_id} | ${c.lecture_title} | page ${c.page} =====\n${c.text}`).join("\n\n");
+    window.scrollTo({top:0, behavior:"smooth"});
+  }catch(e){
+    showErr("请求失败："+e);
+  }finally{
+    go.disabled=false; go.textContent="生成讲义";
+    box.style.display = "none";
+  }
+}
+
 document.getElementById("go").onclick = ask;
 document.getElementById("q").addEventListener("keydown", e=>{ if(e.key==="Enter") ask(); });
+document.getElementById("lecturego").onclick = generateLecture;
+document.getElementById("lecturecancel").onclick = ()=>{
+  document.getElementById("lecturebox").style.display = "none";
+};
 SLOTS.forEach(s=>{
   renderStars(s);
   renderTabMark(s);

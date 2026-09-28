@@ -22,6 +22,7 @@ APP_STRIP_OPT=1 可关掉 optimized 的 4 条约束（变成与 baseline 同指�
 from __future__ import annotations
 
 import os
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -201,6 +202,18 @@ _TEACHING_DETAILED = """## 这次怎么讲：详细
 
 - **详略由内容决定，不设字数上限**：该讲完的必须讲完。
     但骨架的每一段都只讲一遍，**不要用不同说法把同一件事讲两遍**。
+
+### 概念之间的连接要写出来（一次讲到多个概念时）
+
+- 概念之间有依赖、导致、特例、对比关系时，**用一句话把关系说破**
+    （「X 是 Y 的特例」「先有 A 才能谈 B」「和 Z 只差在……」），不要各讲各的让学生自己拼。
+- 两个概念容易混时，给一个**逐项短对照**（一句话一个维度：差在哪 / 什么时候用哪个）；
+    纯文本下不要拼表格。
+- ⚠️ **硬约束：连接只能建立在课件里真实出现、且能从课件内容看出的关系之间**；
+    课件没提到的关系**不要替它发明**。课件之外的补充照常标明。
+
+    *依据*：用户 2026-09-28 批准融入 L7 提取件的 L7 条（`docs/09` §四）；
+    「联结/多表征」是各量表里信度最低的一维（KP2022 0.64、Thurm C2 0.81）——难判，也值钱。
 """
 
 _TEACHING_FOLLOWUP = """## 这次怎么讲：追问
@@ -253,6 +266,130 @@ _OPTIMIZED_EXTRA = """
 # 兼容：旧的模块级常量（早期引用过；保留以免打断外部脚本）
 _BASELINE_SYSTEM = _BASELINE_HEAD + "\n" + _SHARED_SCOPE
 _OPTIMIZED_SYSTEM = _OPTIMIZED_HEAD + "\n" + _SHARED_SCOPE + _OPTIMIZED_EXTRA
+
+
+# ---------------------------------------------------------------------------
+# 讲义档（L1，用户 2026-09-28 拍板：做成「识别意图 → 确认 → 生成」的可选项）
+#
+# 证据状态（必须照实写）：Ⓒ ——形态采自用户提供的 L7 自学讲义案例（`docs/09` L1 行），
+# 有用户判断支持，但**单案例、未对照**，只能写「按该案例先做一版」，不得写成已验证有效。
+# 结构借 L7 的：自足性标准、知识地图、逐概念骨架、易混对照、Cheat Sheet。
+# 与 L7 的差异：我们**单次生成**（L7 是两轮处理——那属于 `docs/04` §九 仍待证明的
+# 「两段式生成」，不能借这个机会解禁）。
+#
+# 触发方式（用户定的交互）：① 讲法下拉选「讲义」；② 问题文本命中意图（`LECTURE_INTENT_RE`）。
+# 两种都要**先确认再生成**（讲义几千字、耗时长，不许静默开跑）。
+# ---------------------------------------------------------------------------
+LECTURE_INTENT_RE = re.compile(r"讲义|重建成|整理成一份完整的")
+
+_LECTURE_SYSTEM = """你是一个课程自学辅助助手。请把学生指定的这一节课件内容**重建成一份自足的自学讲义**。
+
+**「自足」的标准（写完用这个标准自查一遍）**：学生不看课件、只看这份讲义，也能学会这一节。
+
+## 讲义结构（按这个骨架走）
+
+1. **开头**：这一节在讲什么（3–5 句）→ 学完能做什么（2–4 条）→ 需要的前置（有哪些；不熟先用两三句补上）。
+2. **知识地图**：用缩进列表画出本节知识点的结构与关系（谁依赖谁、谁是谁的特例、谁和谁易混）。
+   学生看正文之前先看这张图。**关系必须来自课件内容，课件没提到的关系不要替它发明。**
+3. **正文：逐个知识点展开**。每个知识点按：
+   为什么需要它 → 直觉 → 定义/形式表达 → 怎么做（每步给理由）→ 例子 → 常见的坑 → 什么时候用 / 不该用。
+   「怎么做」若知识结构里给了步骤标签（带【】的），**照那些标签组织，不要自己另编步骤**。
+4. **易混概念对照**：本节里容易混的概念，逐项短对照（一句话一个维度）。
+5. **一页备忘（Cheat Sheet）**：本节的定义、公式、方法步骤，最紧凑地列一遍，供复习。
+
+## 沿用的约束（与问答讲解同一套）
+
+- 术语第一次出现时落地：**`English（中文）`** + 一句白话；全篇只加注一次。
+- 只依据课件原文与知识结构；课件之外的东西**必须标明**「补充解释」。
+- 课件里可疑的地方**就地标注**（「课件此处疑有误」+ 你认为正确的值），拿不准就说「存疑」。
+- 例子优先用课件里的；自己补的标「补充例子」，不得改动课件里的数值与顺序。
+
+## 输出
+
+直接输出 Markdown 讲义正文（一级标题为「# 讲义：〈节名〉」）。不要寒暄，不要解释你在做什么。"""
+
+_LECTURE_TASK = """下面是《{section}》这一节的课件原文（你唯一的依据），以及这门课已有的知识结构里本节的部分。
+
+<<<COURSEWARE>>>
+{context}
+<<<END COURSEWARE>>>
+
+请把《{section}》这一节重建成一份自足的自学讲义。"""
+
+
+def lecture_system_prompt() -> str:
+    """讲义档的 system prompt（产品功能，**不参与 A/B 对照**）。"""
+    return _LECTURE_SYSTEM
+
+
+def lecture_user_prompt(context: str, section: str, injection: str = "") -> str:
+    body = _LECTURE_TASK.replace("{section}", section).replace("{context}", context)
+    if injection:
+        body = body + "\n\n" + injection
+    return body
+
+
+def generate_lecture(
+    context: str,
+    section: str,
+    injection: str = "",
+    cfg: GenConfig | None = None,
+    client=None,
+) -> GenResult:
+    """生成一份整节讲义（单次生成；讲义档不参与 A/B 对照）。
+
+    与 generate() 同样的截断防护：finish_reason=='length' 时加倍预算重试。
+    讲义篇幅长，起始预算给到 8000。
+    """
+    cfg = cfg or GenConfig.from_env()
+    system = lecture_system_prompt()
+    user = lecture_user_prompt(context, section, injection)
+    client = client or _client(cfg)
+
+    budget = 8000
+    last_err: str | None = None
+    for attempt in range(1, 4):
+        try:
+            resp = client.chat.completions.create(
+                model=cfg.model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                temperature=cfg.temperature,
+                max_tokens=budget,
+                stream=False,
+            )
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"
+            if attempt < 3:
+                time.sleep(1.5 * attempt)
+                continue
+            return GenResult(condition="lecture", text="", model=cfg.model,
+                             attempts=attempt, system_prompt=system, error=last_err)
+
+        choice = resp.choices[0]
+        finish = getattr(choice, "finish_reason", "") or ""
+        text = (choice.message.content or "").strip()
+        usage = getattr(resp, "usage", None)
+        if finish == "length":
+            if attempt < 3:
+                budget = int(budget * 1.5)
+                continue
+            return GenResult(condition="lecture", text=text, model=cfg.model,
+                             prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+                             completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+                             finish_reason=finish, truncated=True, attempts=attempt,
+                             system_prompt=system,
+                             warnings=["达到 max_tokens 上限仍被截断，已重试 2 次"])
+        return GenResult(
+            condition="lecture", text=text, model=cfg.model,
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+            finish_reason=finish, attempts=attempt, system_prompt=system,
+        )
+    return GenResult(condition="lecture", text="", model=cfg.model,
+                     attempts=3, system_prompt=system, error=last_err or "unreachable")
 
 
 def number_constraints(text: str) -> str:

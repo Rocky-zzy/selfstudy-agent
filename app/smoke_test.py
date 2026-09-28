@@ -354,6 +354,43 @@ def main() -> int:
         print(f"     {lec}: 命中 {len(dd.get('citations', []))} 页 / "
               f"{dd.get('ctx_chars')} 字符 / 降级={bool(dd.get('downgrade'))}")
 
+    # 讲义档的自检**不需要模型**（意图识别与确认契约都在生成之前拦截），
+    # 所以必须在 --no-model 提前返回**之前**跑——放后面就永远轮不到（第一版就放错了）。
+    print("-" * 72)
+    print("3e) 讲义档（L1，用户 2026-09-28 拍板的交互：识别意图 → 确认 → 生成）")
+    from generator import LECTURE_INTENT_RE, lecture_system_prompt  # noqa: E402
+    _ls = lecture_system_prompt()
+    check("自足" in _ls and "知识地图" in _ls and "Cheat Sheet" in _ls,
+          "讲义 prompt 含 L7 案例的三要素（自足标准 / 知识地图 / Cheat Sheet）")
+    check("课件此处疑有误" in _ls and "补充解释" in _ls,
+          "讲义沿用共用约束（课件疑误标注 / 补充解释标注）")
+    check(LECTURE_INTENT_RE.search("把 1.1 整理成讲义") is not None
+          and LECTURE_INTENT_RE.search("帮我重建成一份自学讲义") is not None,
+          "意图识别命中「整理成讲义」「重建成」")
+    check(LECTURE_INTENT_RE.search("什么是命题？") is None
+          and LECTURE_INTENT_RE.search("详细讲反证法") is None,
+          "意图识别不误伤普通提问")
+    # 确认契约：不带 confirm 不生成（这几条都不调模型——在生成前就被拦下）
+    r = cli.post("/api/ask", json={"question": "把 1.1 整理成讲义", "material": "rosen-ch1",
+                                   "lecture": "1.1", "teaching": "brief"})
+    d = r.get_json() or {}
+    check(d.get("needs_confirm") is True and d.get("lecture") == "1.1",
+          "问题文本命中意图 → 返回确认请求（不生成）")
+    check("answers" not in d, "确认阶段没有 answers（模型没被调用）")
+    r = cli.post("/api/ask", json={"question": "什么是命题？", "material": "rosen-ch1",
+                                   "lecture": "1.1", "teaching": "lecture"})
+    d = r.get_json() or {}
+    check(d.get("needs_confirm") is True,
+          "讲法选「讲义」→ 返回确认请求（不生成）")
+    r = cli.post("/api/ask", json={"question": "把这一节整理成讲义", "material": "rosen-ch1",
+                                   "teaching": "brief"})
+    check(r.status_code == 400 and "节" in (r.get_json() or {}).get("error", ""),
+          "没选节就要求讲义 → 明确报错（不猜节号）")
+    r = cli.post("/api/lecture", json={"material": "rosen-ch1", "lecture": "1.1"})
+    d = r.get_json() or {}
+    check(d.get("needs_confirm") is True,
+          "/api/lecture 不带 confirm → 返回确认请求（不生成）")
+
     if no_model:
         print("=" * 72)
         print("--no-model：跳过真实模型调用")
