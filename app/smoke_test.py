@@ -391,6 +391,71 @@ def main() -> int:
     check(d.get("needs_confirm") is True,
           "/api/lecture 不带 confirm → 返回确认请求（不生成）")
 
+    print("-" * 72)
+    print("3f) 阶段二策略层（规则版；证据从 ratings.jsonl 派生，冷启动守卫）")
+    import policy as policy_mod  # noqa: E402
+    from generator import system_prompt_for as _spf  # noqa: E402
+    # ① 冷启动守卫：无历史 → 完全不适配（M5：样本不足不下结论）
+    d = policy_mod.decide(history=[], material="rosen-ch1", lecture="1.1",
+                          teaching="detailed", question="什么是命题？")
+    check(d["cold"] is True and d["policies"] == [] and d["adaptation"] == "",
+          "无历史 → cold=True 且零策略（不硬适配）")
+    # ② M5 守卫：单条术语低分不触发
+    one = [{"material": "rosen-ch1", "lecture": "1.1", "teaching": "detailed",
+            "score": 2, "reason": "术语太多读不下去"}]
+    d = policy_mod.decide(history=one, material="rosen-ch1", lecture="1.1",
+                          teaching="detailed", question="x")
+    check(all(pl.name != "GLOSS_MORE" for pl in d["policies"]),
+          "单条同模式低分不触发（≥2 才触发）")
+    # ③ 两条术语低分 → GLOSS_MORE 进适配块
+    two = one + [{"material": "rosen-ch1", "lecture": "1.3", "teaching": "brief",
+                  "score": 1, "reason": "又是术语堆砌"}]
+    d = policy_mod.decide(history=two, material="rosen-ch1", lecture=None,
+                          teaching="detailed", question="x")
+    check(any(pl.name == "GLOSS_MORE" for pl in d["policies"])
+          and "术语" in d["adaptation"],
+          "两条术语低分 → GLOSS_MORE 进共用适配块")
+    # ④ 覆盖类反馈 → EXPAND_COVERAGE
+    cov = {"material": "m", "lecture": "1.1", "teaching": "detailed", "score": 2,
+           "reason": "既然要详细讲就应该完全包含课件里的内容，只多不少"}
+    d = policy_mod.decide(history=[cov, dict(cov)], material="m", lecture=None,
+                          teaching="detailed", question="x")
+    check(any(pl.name == "EXPAND_COVERAGE" for pl in d["policies"]),
+          "覆盖类反馈触发 EXPAND_COVERAGE")
+    # ⑤ OFFER_SYNTHESIS：同节 ≥3 轮
+    three = [{"material": "rosen-ch1", "lecture": "1.1", "teaching": "detailed",
+              "score": 4, "reason": "ok"}] * 3
+    d = policy_mod.decide(history=three, material="rosen-ch1", lecture="1.1",
+                          teaching="detailed", question="x")
+    check(any(pl.name == "OFFER_SYNTHESIS" for pl in d["policies"])
+          and any("讲义" in h for h in d["hints"]),
+          "同节 3 轮 → OFFER_SYNTHESIS 提示")
+    # ⑥ SWITCH_APPROACH：同一讲法连续两次 ≤2 分（只提示不自动换）
+    d = policy_mod.decide(history=one + [dict(one[0], reason="还是不行")],
+                          material="rosen-ch1", lecture="1.1",
+                          teaching="detailed", question="x")
+    check(any(pl.name == "SWITCH_APPROACH" for pl in d["policies"])
+          and any("换个讲法" in h for h in d["hints"]),
+          "同讲法连续两次低分 → 换讲法提示（不自动换）")
+    # ⑦ 问型识别（docs/17 分问型信号）
+    d = policy_mod.decide(history=three, material="m", lecture="1.1",
+                          teaching="brief", question="我不明白，为什么前件为假算真？")
+    check(d["question_type"] == "confusion", "「我不明白」识别为 confusion 问型")
+    # ⑧ 适配块两条件同拿、raw 不收
+    _blk = "## 根据这位用户最近的反馈"
+    _with = _blk + "\n- x"
+    check(_blk in _spf("baseline", teaching="brief", extra=_with)
+          and _blk in _spf("optimized", teaching="brief", extra=_with),
+          "适配块 baseline/optimized 同拿（决策层不参与对照）")
+    check(_blk not in _spf("raw"), "raw 不收适配块（裸 LLM 就是裸的）")
+    # ⑨ 接口冒烟：dry-run 响应带策略字段（rosen-ch1 无历史 → cold）
+    r = cli.post("/api/ask", json={"question": q, "material": "rosen-ch1",
+                                   "lecture": "1.1", "whole_lecture": False,
+                                   "use_policy": True})
+    dd = r.get_json() or {}
+    check(dd.get("policy_cold") is True and dd.get("policy_names") == [],
+          f"dry-run 响应带策略字段且当前为冷启动（{dd.get('policy_cold')}）")
+
     if no_model:
         print("=" * 72)
         print("--no-model：跳过真实模型调用")

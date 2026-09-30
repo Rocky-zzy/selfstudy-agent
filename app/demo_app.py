@@ -48,6 +48,7 @@ from graph_inject import (  # noqa: E402
     load_graph,
     wrap,
 )
+import policy as policy_mod  # noqa: E402  阶段二策略层（规则版）
 
 DATA_DIR = ROOT / "data"
 RATINGS_PATH = DATA_DIR / "ratings.jsonl"
@@ -125,6 +126,9 @@ LECTURE_CHAR_LIMIT = 60000
 
 # 内存态：本进程内生成过的讲义（评分时要取回原文；md 同时落盘 data/lectures/）
 LECTURES: dict[str, dict] = {}
+
+# OFFER_SYNTHESIS 去重：同一 (素材,节) 每进程只主动提示一次（重启即重置，无害）
+SYNTH_OFFERED: set[tuple[str, str]] = set()
 
 flask_app = Flask(__name__, template_folder=str(APP_DIR / "templates"))
 flask_app.config["JSON_AS_ASCII"] = False
@@ -260,6 +264,12 @@ def api_ask():
     if use_graph is None:
         use_graph = os.environ.get("APP_NO_GRAPH", "") != "1"
     use_graph = bool(use_graph)
+    # 阶段二策略层开关（默认开；APP_NO_POLICY=1 或请求带 use_policy=false 关掉——
+    # MQI 批次生成必须关：批内 opt/base 同拿适配块虽内部一致，但会与历史轮不可比）
+    use_policy = body.get("use_policy")
+    if use_policy is None:
+        use_policy = os.environ.get("APP_NO_POLICY", "") != "1"
+    use_policy = bool(use_policy)
 
     if not question:
         return jsonify({"error": "问题为空"}), 400
@@ -337,6 +347,30 @@ def api_ask():
 
     trace_id = uuid.uuid4().hex[:12]
 
+    # 阶段二策略层（规则版）：证据从 ratings.jsonl 派生 → 规则选策略 →
+    # prompt 类进共用适配块（两条件同拿），hint 类进界面提示。
+    # 决策明细只打服务端日志——P3（可解释链落盘）用户 2026-09-28 搁置，保持不落盘。
+    adaptation = ""
+    policy_names: list[str] = []
+    policy_hints: list[str] = []
+    policy_cold = True
+    if use_policy:
+        pol = policy_mod.decide(
+            history=policy_mod.load_history(RATINGS_PATH, material_key, lecture),
+            material=material_key, lecture=lecture, teaching=teaching,
+            question=question,
+            synthesis_offered=(material_key, lecture or "") in SYNTH_OFFERED,
+        )
+        adaptation = pol["adaptation"]
+        policy_names = [x.name for x in pol["policies"]]
+        policy_hints = pol["hints"]
+        policy_cold = pol["cold"]
+        if "OFFER_SYNTHESIS" in policy_names:
+            SYNTH_OFFERED.add((material_key, lecture or ""))
+        print(f"[policy] {trace_id} material={material_key} lecture={lecture} "
+              f"qtype={pol['question_type']} cold={policy_cold} "
+              f"policies={policy_names} hints={policy_hints}")
+
     if flask_app.config.get("DRY_RUN"):
         payload = {
             "trace_id": trace_id,
@@ -356,6 +390,9 @@ def api_ask():
             "ctx_chars": ctx_chars,
             "graph_used": graph_used,
             "graph_note": graph_note,
+            "policy_names": policy_names,
+            "hints": policy_hints,
+            "policy_cold": policy_cold,
             "dry_run": True,
             "answers": {},
         }
@@ -375,7 +412,8 @@ def api_ask():
     lock = threading.Lock()
 
     def run(cond: str) -> None:
-        r = generate(cond, context, question, cfg=cfg, teaching=teaching)
+        r = generate(cond, context, question, cfg=cfg, teaching=teaching,
+                     extra_system=adaptation)
         # 数学渲染在服务端做：LaTeX -> MathML（浏览器原生支持，前端零依赖）
         # 正文里的公式被换成占位符，随答案一起下发替换表。
         # 依据：用户 2026-09-21「公式没渲染处理，一堆杂乱的符号根本看不懂」（连提三次）。
@@ -456,6 +494,9 @@ def api_ask():
         "ctx_chars": ctx_chars,
         "graph_used": graph_used,
         "graph_note": graph_note,
+        "policy_names": policy_names,
+        "hints": policy_hints,
+        "policy_cold": policy_cold,
         "elapsed_ms": int((time.time() - t0) * 1000),
         "model": cfg.model,
         "answers": answers,

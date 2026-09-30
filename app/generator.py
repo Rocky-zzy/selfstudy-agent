@@ -449,19 +449,25 @@ def system_prompt_for(
     condition: str,
     strip_opt_constraints: bool = False,
     teaching: str = DEFAULT_TEACHING,
+    extra: str = "",
 ) -> str:
     """拼出 system prompt。
 
     结构：条件开头句 + （范围 + 格式 + 术语 + **讲法**：两条件完全相同）+ 条件专属约束。
     最后统一编号（`number_constraints`），所以各块自己**不要写编号**。
     teaching 校验放在这里，写错档位会直接报错，不会静默退回默认档。
+
+    extra：**阶段二策略层的共用适配块**（`policy.decide` 产出，两条件同拿——
+    决策层不参与对照）。raw 不收（裸 LLM 就是裸的）；传空串时行为与旧版逐字一致。
     """
     if teaching not in _TEACHING_BLOCK:
         raise ValueError(f"未知讲法：{teaching!r}（只支持 {TEACHING_MODES}）")
     if condition == "raw":
-        # 裸 LLM：**不看讲法档、不加任何共用块**。讲法档也属于我们的优化。
+        # 裸 LLM：**不看讲法档、不加任何共用块**。讲法档本身也是我们的优化。
         return _RAW_SYSTEM
     common = _SHARED_SCOPE + "\n" + _TEACHING_BLOCK[teaching]
+    if extra:
+        common = common + "\n" + extra
     if condition == "baseline":
         return number_constraints(_BASELINE_HEAD + "\n" + common)
     if condition == "optimized":
@@ -494,6 +500,7 @@ def generate(
     cfg: GenConfig | None = None,
     client=None,
     teaching: str = DEFAULT_TEACHING,
+    extra_system: str = "",
 ) -> GenResult:
     """生成一段讲解。
 
@@ -506,7 +513,9 @@ def generate(
     且只在最长最复杂的输入上出现。命中则加大预算重试。
     """
     cfg = cfg or GenConfig.from_env()
-    system = system_prompt_for(condition, cfg.strip_opt_constraints, teaching)
+    # extra_system：阶段二策略层的共用适配块（两条件同拿；raw 不收，见 system_prompt_for）
+    system = system_prompt_for(condition, cfg.strip_opt_constraints, teaching,
+                               extra=extra_system)
     user = user_prompt(context, question)
     client = client or _client(cfg)
 

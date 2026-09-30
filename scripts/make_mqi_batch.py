@@ -157,6 +157,9 @@ def main() -> int:
         r = cli.post("/api/ask", json={
             "question": q, "material": args.material, "lecture": lec,
             "whole_lecture": True, "teaching": teach, "top_k": 4,
+            # 阶段二策略层对 MQI 批次**必须关**：适配块两条件同拿虽内部一致，
+            # 但会让新轮与历史轮不可比（批测的是 prompt 机制，不是适配层）。
+            "use_policy": False,
         })
         d = r.get_json() or {}
         if d.get("error") or not d.get("answers"):
