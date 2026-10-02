@@ -665,6 +665,8 @@ def api_chat():
 
     cfg = GenConfig.from_env()
     if flask_app.config.get("DRY_RUN"):
+        # dry-run 也保存会话骨架（不写轮次）——否则第二次带 session_id 的调用会 409
+        _session_save(s)
         return jsonify({
             "session_id": s["session_id"], "dry_run": True,
             "turns": len(s["turns"]), "ctx_chars": len(context),
