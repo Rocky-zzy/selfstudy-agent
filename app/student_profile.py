@@ -392,6 +392,118 @@ def rebuild(user_id: str = DEFAULT_USER,
     return p
 
 
+# ---------------------------------------------------------------------------
+# M1-b：LLM 软通道（docs/20 §3.3 双通道之软通道）
+# 设计约束：**展示用假设、不落盘**——LLM 输出一进画像文件就会破坏"重建幂等"，
+# 所以软通道只在 OLM 呈现时按需生成，输出带 quote_verified（原话可回溯）与
+# hard_match（与硬信号同向与否）两个标记，供人判断；消费端（§7.2 偏好闸门）
+# 永远只认硬信号证据，不认软通道假设。
+# ---------------------------------------------------------------------------
+
+SOFT_SYSTEM = (
+    "你是严谨的学习分析助手。从学生的评分原因原文里提取「偏好假设」。\n"
+    "只输出 JSON 数组，不要输出任何其他文字、解释或代码围栏。\n"
+    '每条形如：{"family": "teaching|followup_direction|synthesis|terminology|rhythm", '
+    '"key": "简短关键词（如 detailed / brief / 代码 / 例子 / 更全覆盖）", '
+    '"statement": "一句人话假设", "quote": "原因栏原话（逐字摘录）", "confidence": 0到1}\n'
+    "规则：quote 必须逐字来自原文；只依据原话，不要脑补；没有可提取的就输出 []。"
+)
+
+
+def recent_reasons(ratings_path: Path = RATINGS_PATH, n: int = 30) -> list[str]:
+    """S2 里有原因文本的最近 n 条（排除 smoke 行）——软通道的输入。"""
+    out: list[str] = []
+    f = Path(ratings_path)
+    if not f.exists():
+        return out
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if _is_smoke(r):
+            continue
+        reason = (r.get("reason") or "").strip()
+        if reason:
+            out.append(reason)
+    return out[-n:]
+
+
+def soft_prompt(reasons: list[str]) -> str:
+    return "以下是这位学生的评分原因原文（每行一条）：\n" + "\n".join(
+        f"- {r}" for r in reasons)
+
+
+def parse_soft_response(text: str) -> list[dict]:
+    """解析 LLM 输出：容忍 ```json 围栏；垃圾输出 → []（永不抛错）。"""
+    t = (text or "").strip()
+    i, j = t.find("["), t.rfind("]")
+    if i < 0 or j <= i:
+        return []
+    try:
+        data = json.loads(t[i:j + 1])
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        if not all(k in item for k in ("family", "key", "statement", "quote")):
+            continue
+        out.append({"family": str(item["family"]), "key": str(item["key"]),
+                    "statement": str(item["statement"]), "quote": str(item["quote"]),
+                    "confidence": item.get("confidence", 0.5)})
+    return out
+
+
+def merge_soft(p: dict, hyps: list[dict], reasons: list[str]) -> list[dict]:
+    """给每条假设挂互证标记（M19 的结构化：单通道信号必须与另一通道对照）。"""
+    blob = "\n".join(reasons)
+    prefs = p.get("preferences") or {}
+    tv = (prefs.get("teaching") or {}).get("value") or {}
+    fd_counts = ((prefs.get("followup_direction") or {}).get("value") or {}).get("counts") or {}
+    out = []
+    for h in hyps:
+        h = dict(h)
+        h["quote_verified"] = bool(h.get("quote")) and h["quote"] in blob
+        fam = h.get("family")
+        key = h.get("key")
+        if fam == "teaching":
+            h["hard_match"] = ((key in TEACHING_LABELS and tv.get("counts", {}).get(key, 0) > 0)
+                               or key == "lean" and tv.get("lean") is not None)
+        elif fam == "followup_direction":
+            h["hard_match"] = fd_counts.get(key, 0) > 0
+        elif fam in FAMILIES:
+            h["hard_match"] = bool((prefs.get(fam) or {}).get("value"))
+        else:
+            h["hard_match"] = False
+            h["family_valid"] = False
+        out.append(h)
+    return out
+
+
+def soft_hypotheses(p: dict, cfg, ratings_path: Path = RATINGS_PATH,
+                    max_reasons: int = 30) -> dict:
+    """跑一次软通道：原因栏 → LLM → 偏好假设（带互证标记）。不落盘。"""
+    from generator import _client  # 延迟导入：本模块无 LLM 依赖也要能 import
+
+    reasons = recent_reasons(ratings_path, max_reasons)
+    if not reasons:
+        return {"hypotheses": [], "note": "原因栏还没有文本，无假设可提"}
+    client = _client(cfg)
+    resp = client.chat.completions.create(
+        model=cfg.model, temperature=0.2, max_tokens=800,
+        messages=[{"role": "system", "content": SOFT_SYSTEM},
+                  {"role": "user", "content": soft_prompt(reasons)}])
+    text = resp.choices[0].message.content or ""
+    hyps = merge_soft(p, parse_soft_response(text), reasons)
+    return {"hypotheses": hyps, "n_reasons": len(reasons), "model": cfg.model}
+
+
 def summarize(p: dict) -> dict:
     """画像 → 人话版（OLM 呈现的地基，docs/20 §3.3；内测期对用户本人开放）。
 

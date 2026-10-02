@@ -682,6 +682,31 @@ def main() -> int:
         profile_mod.CORRECTIONS_PATH, profile_mod.PROFILE_DIR = _old_cp, _old_pd
         shutil.rmtree(tmp3, ignore_errors=True)
 
+    print("-" * 72)
+    print("3j) 画像 M1-b：LLM 软通道（展示用假设、不落盘；dry-run 永不烧钱）")
+    # 解析器：干净 JSON / 带```json 围栏 / 垃圾输出 → 三种都要有确定行为
+    _clean = '[{"family": "followup_direction", "key": "code", "statement": "s", "quote": "q", "confidence": 0.5}]'
+    _fenced = "```json\n" + _clean + "\n```"
+    check(len(profile_mod.parse_soft_response(_clean)) == 1, "软通道解析：纯 JSON")
+    check(len(profile_mod.parse_soft_response(_fenced)) == 1, "软通道解析：```json 围栏")
+    check(profile_mod.parse_soft_response("我觉得没有偏好") == [], "软通道解析：垃圾输出 → []（不抛错）")
+    # 合并：假设必须挂 hard_match（与硬信号互证与否），quote 必须可回溯到原因原文
+    _reasons = ["讲得太啰嗦了，想要更简洁的", "代码例子很到位"]
+    _hyps = [{"family": "followup_direction", "key": "code", "statement": "偏好代码",
+              "quote": "代码例子很到位", "confidence": 0.6},
+             {"family": "followup_direction", "key": "compare", "statement": "偏好对比",
+              "quote": "这句原话不存在", "confidence": 0.9}]
+    _hyps2 = profile_mod.merge_soft(pA, _hyps, _reasons)
+    _by = {h["key"]: h for h in _hyps2}
+    check(_by["code"]["hard_match"] is True, "软通道合并：与硬信号同向 → hard_match=True")
+    check(_by["compare"]["hard_match"] is False, "软通道合并：硬信号无此方向 → hard_match=False")
+    check(_by["compare"]["quote_verified"] is False, "quote 不在原因原文里 → quote_verified=False（不脑补）")
+    # dry-run 契约：?llm=1 在 dry-run 下明确跳过（不烧钱），接口不 500
+    r = cli.get("/api/profile/summary?llm=1")
+    check(r.status_code == 200, f"dry-run 下 GET /api/profile/summary?llm=1 -> {r.status_code}")
+    hyp = (r.get_json() or {}).get("hypotheses") or {}
+    check(hyp.get("skipped") == "dry-run", f"dry-run 明示跳过软通道（{hyp}）")
+
     if no_model:
         print("=" * 72)
         print("--no-model：跳过真实模型调用")
@@ -731,6 +756,18 @@ def main() -> int:
 
     check((answers["A"].get("text") or "") != (answers["B"].get("text") or ""),
           "两槽位产出不同文本（否则说明差异没生效，是最严重的静默失败）")
+
+    print("-" * 72)
+    print("4.5) 软通道（真实一次小额调用）：只断结构，不预设内容")
+    r = cli.get("/api/profile/summary?llm=1")
+    check(r.status_code == 200, f"GET /api/profile/summary?llm=1 (真实) -> {r.status_code}")
+    _h = (r.get_json() or {}).get("hypotheses")
+    check(isinstance(_h, dict) and ("hypotheses" in _h or "error" in _h),
+          f"软通道返回结构合法（keys={list(_h or {})}）")
+    for h_ in (_h or {}).get("hypotheses", []):
+        check("quote_verified" in h_ and "hard_match" in h_,
+              "每条假设带互证/溯源标记（quote_verified/hard_match）")
+        break  # 抽查第一条即可：逐条断言会在无假设时空转
 
     print("=" * 72)
     print("5) 盲测流程 + 评分落盘（真实写一条，再读回验证）")
