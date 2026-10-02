@@ -1,20 +1,22 @@
 # -*- coding: utf-8 -*-
-r"""阶段三学生画像 —— M0 骨架：存储 + 硬信号通道（纯规则，零 LLM）。
+r"""阶段三学生画像 —— M0 骨架 + M1 偏好档案的硬信号部分。
 
 依据与边界（先读，设计单一来源：`docs/20_阶段三深度学生画像_文献综合与提案.md` v3）：
-- **画像 = 派生视图**（`docs/19` 记忆库架构）：唯一真相源是 S1（data/sessions/）
-  与 S2（ratings.jsonl）。本模块随时可以从两个原始存储**全量重建**，且重建必须幂等
-  ——画像文件里只有"状态 + 证据指针"，没有对话原文，删掉画像文件零损失。
-- **只做硬信号通道**（规则读结构化字段）；LLM 软通道是 M1（`docs/20` §3.3），
-  本模块不 import 任何模型调用。
-- **M0 阶段画像对生成零影响**（`docs/00` 步骤 8）：标杆锚定（`docs/20` §7.2）的
-  消费机制=基准+有界偏移，先设计、后接通、再实测；画像现在只记录。
-- 层次模型（`docs/20` §7.1）：每个条目带 `scope`（global/section/node）与 `level`
-  （deep/mid/shallow）。M0 只按条目族写出生层次；晋升/过期逻辑 M1 实现。
-- 冷启动守卫（`docs/00` M5 同族）：会话数 < N_PERSONAL 时 baseline.policy="global"，
-  不下任何个人结论——"先用全局、边用边攒、攒够换个人"。
-- smoke 行（reason/question 含 "[smoke test]"）与 `policy.load_history` 同一过滤，
-  自检记录永不进画像。
+- **画像 = 派生视图**（`docs/19` 记忆库架构）：唯一真相源是 S1（data/sessions/）、
+  S2（ratings.jsonl）和 S3（olm_corrections.jsonl，用户对画像的纠错——用户主动
+  产生的事件，不可从 S1/S2 推导，故单列）。本模块随时可以全量重建，且重建必须
+  **幂等**——画像文件里只有"状态 + 证据指针 + 可重放的纠错效果"，没有对话原文。
+- **硬信号通道**（规则读结构化字段）在本模块；LLM 软通道（读原因栏提偏好假设）
+  只做**展示用假设、不落盘**（保持重建确定性），在 OLM summary 的展示层按需生成。
+- **偏好闸门与标杆锚定**（`docs/20` §7.2）：本模块只产出"带证据的偏好状态"，
+  不直接触碰生成过程（M0/M1 期间画像对生成零影响，`docs/00` 步骤 8）。
+- 层次模型（`docs/20` §7.1）：条目带 scope/level；晋升（浅→深）只由**跨章节**
+  证据触发（PROMOTION_MIN_SECTIONS）；21 天窗口是浅层"会过期"的操作化。
+- 冷启动守卫（`docs/00` M5 同族）：会话数 < N_PERSONAL 时 baseline.policy="global"；
+  讲法倾向（lean）两侧各 < 2 条评分或加权差 < 1.0 时不预设倾向。
+- OLM 纠错（`docs/20` §3.4 D2）：用户"不对"的条目被压制并标记 user_denied，
+  纠错随重建**确定性重放**（appends 是原始事件，重建重放效果，幂等）。
+- smoke 行（"[smoke test]"）永不进画像（与 `policy.load_history` 同一过滤）。
 """
 
 from __future__ import annotations
@@ -29,13 +31,23 @@ ROOT = Path(__file__).resolve().parent.parent
 SESSIONS_DIR = ROOT / "data" / "sessions"      # S1（真相源之一）
 RATINGS_PATH = ROOT / "data" / "ratings.jsonl"  # S2（真相源之二）
 PROFILE_DIR = ROOT / "data" / "profile"         # 派生视图（运行态，不入库）
+CORRECTIONS_PATH = PROFILE_DIR / "olm_corrections.jsonl"  # S3（append-only）
 
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2
 DEFAULT_USER = "default"   # 内测期单用户
 N_PERSONAL = 3             # 攒够 N 个会话才切个人基线（学姐判词）
 
+# —— M1 参数（docs/20 §3.3 / §7.1）——
+SHALLOW_WINDOW_DAYS = 21   # 浅层"会过期"的操作化：recent 只看最近 21 天
+HALF_LIFE_DAYS = 30.0      # EDF 聚合的近期权重半衰期（HLR/AKT 思想，§3.3）
+PROMOTION_MIN_SECTIONS = 3  # 跨 ≥3 个不同章节出现 → 晋升为稳定特征（学姐判词的操作化）
+LEAN_MIN_PER_SIDE = 2      # 讲法倾向：两侧各 ≥2 条评分才比（M5 同族）
+LEAN_MIN_DIFF = 1.0        # 加权均分差 ≥1.0 才算倾向
+TEACHING_LABELS = {"brief": "概览", "detailed": "详细", "followup": "追问"}
+FAMILIES = ("teaching", "followup_direction", "synthesis", "terminology", "rhythm")
+
 # P2 追问方向的关键词规则（v0 硬通道；多标签：一问可同时命中多个方向）。
-# 层次：这是 L-深（个性层）的分布，不做类型标签——只计数（docs/20 §7.1）。
+# 层次：L-深（个性层）的分布，只计数不做类型标签（docs/20 §7.1）。
 DIRECTION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("code", ("代码", "code", "import ", "def ", "python", "numpy", "pandas",
               "写一段", "实现一段")),
@@ -62,16 +74,18 @@ def _ptr_s2(trace_id: str, ts: str) -> dict:
 
 
 def default_profile(user_id: str = DEFAULT_USER) -> dict:
-    """画像 schema：四区块（docs/20 §3.0）+ baseline。全部可从 S1/S2 重建。"""
+    """画像 schema：四区块（docs/20 §3.0）+ baseline。全部可从 S1/S2/S3 重建。"""
     return {
         "profile_version": PROFILE_VERSION,
         "user_id": user_id,
         "updated_at": None,
         # —— C 偏好档案（阶段三核心，docs/20 §3.3）——
         "preferences": {
-            # P1 讲法：讲法档位选择分布（S2）。level=mid，scope=global
+            # P1 讲法：counts（全部）+ recent（21 天窗口）+ outcome（EDF 加权）
+            #        + lean（倾向，M5 守卫）+ user_denied（OLM 纠错压制）
             "teaching": _family("mid", "global"),
-            # P2 追问方向：多标签计数分布（S1 问型）。level=deep（个性层），只计数不做类型标签
+            # P2 追问方向：counts（多标签）+ lectures（跨章节，晋升依据）
+            #              + promoted。level=deep（个性层），只计数不做类型标签
             "followup_direction": _family("deep", "global"),
             # P3 综合件：讲义/综合件的生成与接受（S2 condition=lecture）
             "synthesis": _family("mid", "global"),
@@ -80,7 +94,7 @@ def default_profile(user_id: str = DEFAULT_USER) -> dict:
             # P5 节奏：会话频率与间隔（S1 created 时间戳）
             "rhythm": _family("mid", "global"),
         },
-        # —— A 认知状态（docs/20 §3.1）：M0 只有节级接触假设；
+        # —— A 认知状态（docs/20 §3.1）：M0/M1 只有节级接触假设；
         #     节点级假设与误解档案（268 条易错点）是 M2 的管道，留空位 ——
         "cognition": {
             "sections": {},       # {lecture: {hypothesis, confidence, evidence, updated_at}}
@@ -90,12 +104,12 @@ def default_profile(user_id: str = DEFAULT_USER) -> dict:
         # —— B 过程/策略状态（docs/20 §3.2）——
         "process": {
             "question_types": {},  # {new/confusion/followup: n}（与策略层同一规则源）
-            "help_seeking": {},    # M1：Aleven 求助编码
+            "help_seeking": {},    # M1 后续：Aleven 求助编码
         },
-        # —— D 元认知状态（docs/20 §3.4）：M3 的内容，留空位 ——
+        # —— D 元认知状态（docs/20 §3.4）——
         "metacognition": {
             "calibration_pairs": [],  # M3：评分 vs 后续行为配对
-            "olm_corrections": [],    # M1 起：用户对画像的纠正（最高价值数据）
+            "olm_corrections": [],    # S3 的重放视图（用户对画像的纠正=最高价值数据）
         },
         # —— 个人提问基线（冷启动守卫）——
         "baseline": {
@@ -133,17 +147,78 @@ def _directions(question: str) -> list[str]:
     return [name for name, kws in DIRECTION_RULES if any(k in q for k in kws)]
 
 
+def _parse_ts(ts: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(ts)
+    except (TypeError, ValueError):
+        return None
+
+
+def _load_corrections(path: Path) -> list[dict]:
+    f = Path(path)
+    if not f.exists():
+        return []
+    rows: list[dict] = []
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if _is_smoke(r):
+            continue  # 自检纠错不进画像
+        rows.append(r)
+    return rows
+
+
+def _weighted_outcome(scored: list[tuple[datetime | None, int]], now_dt: datetime) -> dict:
+    """EDF 三元组的聚合端：每条 (ts, score) 按 30 天半衰期加权（docs/20 §3.3）。"""
+    num = den = 0.0
+    last_ts = None
+    for ts, score in scored:
+        w = 1.0
+        if ts is not None:
+            age = max((now_dt - ts).total_seconds() / 86400, 0.0)
+            w = 0.5 ** (age / HALF_LIFE_DAYS)
+            iso = ts.isoformat(timespec="seconds")
+            if last_ts is None or iso > last_ts:
+                last_ts = iso
+        num += w * score
+        den += w
+    return {"n": len(scored),
+            "weighted_mean": round(num / den, 2) if den else None,
+            "last_ts": last_ts}
+
+
 def rebuild(user_id: str = DEFAULT_USER,
             sessions_dir: Path = SESSIONS_DIR,
             ratings_path: Path = RATINGS_PATH,
+            corrections_path: Path | None = None,
             save: bool = True) -> dict:
-    """从 S1+S2 全量重建画像（幂等：同一份原始数据结果逐字段一致）。
+    """从 S1+S2+S3 全量重建画像（幂等：同一份原始数据结果逐字段一致）。
 
     save=False 供 smoke 在临时目录上做单元断言，不落盘。
     """
+    if corrections_path is None:
+        corrections_path = CORRECTIONS_PATH  # 动态读模块级（smoke 可重定向）
     p = default_profile(user_id)
     prefs = p["preferences"]
     now = _now()
+    now_dt = datetime.now()
+    cutoff = now_dt.timestamp() - SHALLOW_WINDOW_DAYS * 86400
+
+    # ---- S3：OLM 纠错（先载入——它的效果要在聚合时施加，重放必须确定）----
+    corrections = _load_corrections(Path(corrections_path))
+    p["metacognition"]["olm_corrections"] = corrections
+    denied_keys: dict[str, set[str]] = {}
+    confirmed_families: set[str] = set()
+    for c in corrections:
+        fam = c.get("family") or ""
+        if c.get("verdict") == "不对" and fam in FAMILIES:
+            denied_keys.setdefault(fam, set()).add(str(c.get("key") or ""))
+        elif c.get("verdict") == "对" and fam in FAMILIES:
+            confirmed_families.add(fam)
 
     # ---- S1：会话 → 问型 / 追问方向 / 节级接触 / 节奏 / 基线 ----
     n_sessions = 0
@@ -176,10 +251,16 @@ def rebuild(user_id: str = DEFAULT_USER,
                 s_evidence.append(ptr)
                 if qt == "confusion":
                     has_confusion = True
-                # P2 追问方向（多标签）
+                # P2 追问方向（多标签 + 跨章节记账，晋升依据 §7.1）
                 for d in _directions(q):
                     fam = prefs["followup_direction"]
-                    fam["value"][d] = fam["value"].get(d, 0) + 1
+                    fam["value"].setdefault("counts", {})
+                    fam["value"]["counts"][d] = fam["value"]["counts"].get(d, 0) + 1
+                    if lec:
+                        fam["value"].setdefault("lectures", {})
+                        fam["value"]["lectures"].setdefault(d, {})
+                        fam["value"]["lectures"][d][lec] = \
+                            fam["value"]["lectures"][d].get(lec, 0) + 1
                     fam["evidence"].append(ptr)
                 if isinstance(t.get("score"), int) and t["score"] >= 4:
                     has_good_self_score = True
@@ -193,8 +274,23 @@ def rebuild(user_id: str = DEFAULT_USER,
                     "evidence": s_evidence, "updated_at": now,
                 }
 
-    # ---- S2：评分事件 → 讲法分布 / 综合件 / 术语 / 分数分布 ----
+    # P2 晋升：跨 PROMOTION_MIN_SECTIONS 个不同章节出现，且未被用户否认（§7.1）
+    fd_val = prefs["followup_direction"]["value"]
+    promoted = []
+    denied_dirs = denied_keys.get("followup_direction", set())
+    for d, lec_map in (fd_val.get("lectures") or {}).items():
+        if d in denied_dirs:
+            continue
+        if len(lec_map) >= PROMOTION_MIN_SECTIONS:
+            promoted.append(d)
+    fd_val["promoted"] = promoted
+    if denied_dirs:
+        fd_val["denied_keys"] = sorted(denied_dirs)
+
+    # ---- S2：评分事件 → 讲法分布/EDF 聚合 / 综合件 / 术语 / 分数分布 ----
     score_dist: dict[str, int] = {}
+    teaching_scored: dict[str, list[tuple[datetime | None, int]]] = {}
+    teaching_recent: dict[str, int] = {}
     if Path(ratings_path).exists():
         for line in Path(ratings_path).read_text(encoding="utf-8").splitlines():
             if not line.strip():
@@ -206,14 +302,22 @@ def rebuild(user_id: str = DEFAULT_USER,
             if _is_smoke(r):
                 continue  # 自检记录不是真实评分（docs/06 §六；与 policy 同一过滤）
             ptr = _ptr_s2(str(r.get("trace_id") or ""), str(r.get("ts") or ""))
+            ts_dt = _parse_ts(r.get("ts") or "")
             teaching = r.get("teaching")
-            if teaching in ("brief", "detailed", "followup"):
+            if teaching in TEACHING_LABELS:
                 fam = prefs["teaching"]
-                fam["value"][teaching] = fam["value"].get(teaching, 0) + 1
+                fam["value"].setdefault("counts", {})
+                fam["value"]["counts"][teaching] = \
+                    fam["value"]["counts"].get(teaching, 0) + 1
                 fam["evidence"].append(ptr)
+                if ts_dt is not None and ts_dt.timestamp() >= cutoff:
+                    teaching_recent[teaching] = teaching_recent.get(teaching, 0) + 1
+                if isinstance(r.get("score"), int):
+                    teaching_scored.setdefault(teaching, []).append((ts_dt, r["score"]))
             if r.get("condition") == "lecture":
                 fam = prefs["synthesis"]
-                fam["value"]["lecture_generated"] = fam["value"].get("lecture_generated", 0) + 1
+                fam["value"]["lecture_generated"] = \
+                    fam["value"].get("lecture_generated", 0) + 1
                 fam["evidence"].append(ptr)
             reason = r.get("reason") or ""
             if any(k in reason for k in TERM_KW):
@@ -223,16 +327,39 @@ def rebuild(user_id: str = DEFAULT_USER,
             if isinstance(r.get("score"), int):
                 score_dist[str(r["score"])] = score_dist.get(str(r["score"]), 0) + 1
 
+    # P1 EDF 聚合 + lean（M5 守卫：两侧各 ≥2、加权差 ≥1.0；§7.2 偏好闸门的数据端）
+    tv = prefs["teaching"]["value"]
+    tv["recent"] = teaching_recent
+    outcome = {t: _weighted_outcome(v, now_dt) for t, v in teaching_scored.items()}
+    tv["outcome"] = outcome
+    lean = None
+    basis = "样本不足或差异不够，不预设倾向（冷启动守卫）"
+    eligible = {t: o for t, o in outcome.items() if o["n"] >= LEAN_MIN_PER_SIDE}
+    if len(eligible) >= 2:
+        hi = max(eligible, key=lambda t: eligible[t]["weighted_mean"])
+        lo = min(eligible, key=lambda t: eligible[t]["weighted_mean"])
+        diff = eligible[hi]["weighted_mean"] - eligible[lo]["weighted_mean"]
+        if diff >= LEAN_MIN_DIFF:
+            lean = hi
+            basis = (f"{TEACHING_LABELS[hi]} 加权均分 {eligible[hi]['weighted_mean']}（n="
+                     f"{eligible[hi]['n']}）vs {TEACHING_LABELS[lo]} "
+                     f"{eligible[lo]['weighted_mean']}（n={eligible[lo]['n']}），差 {diff:.1f}")
+    tv["lean"] = lean
+    tv["lean_basis"] = basis
+    if "lean" in denied_keys.get("teaching", set()):
+        # OLM 纠错：用户否认倾向 → 压制（原始计数保留，消费端看 user_denied）
+        tv["lean"] = None
+        tv["user_denied"] = True
+        tv["lean_basis"] = "你否认过这条倾向，已忽略（原始证据保留）"
+
     # ---- 节奏与基线 ----
     if created_ts:
         created_ts.sort()
         gaps = []
         for a, b in zip(created_ts, created_ts[1:]):
-            try:
-                d = (datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds() / 86400
-                gaps.append(d)
-            except ValueError:
-                pass
+            da, db = _parse_ts(a), _parse_ts(b)
+            if da and db:
+                gaps.append((db - da).total_seconds() / 86400)
         prefs["rhythm"]["value"] = {
             "n_sessions": n_sessions,
             "first_session": created_ts[0],
@@ -252,16 +379,83 @@ def rebuild(user_id: str = DEFAULT_USER,
     baseline["score_dist"] = score_dist
     baseline["policy"] = "personal" if n_sessions >= N_PERSONAL else "global"
 
-    for fam in prefs.values():
+    # 置信度：有条目=0.3（硬通道单通道，M19：未经互证不许高）；用户确认过=+0.3
+    for name, fam in prefs.items():
         if fam["value"]:
             fam["updated_at"] = now
-            fam["confidence"] = 0.3  # v0 硬通道：计数存在但未经双通道互证（M1 升级口径）
+            fam["confidence"] = min(0.3 + (0.3 if name in confirmed_families else 0.0), 0.9)
     p["process"]["question_types"] = qtypes
     p["updated_at"] = now
 
     if save:
         save_profile(p, user_id)
     return p
+
+
+def summarize(p: dict) -> dict:
+    """画像 → 人话版（OLM 呈现的地基，docs/20 §3.3；内测期对用户本人开放）。
+
+    只读、只说画像里有的东西、被否认的条目明确标注"已忽略"——不解释成别的。
+    """
+    prefs = p.get("preferences") or {}
+    b = p.get("baseline") or {}
+    lines: list[str] = []
+    denied: list[str] = []
+
+    tv = (prefs.get("teaching") or {}).get("value") or {}
+    if tv.get("user_denied"):
+        denied.append("teaching/lean")
+        lines.append("讲法：你否认过这条倾向，已忽略。")
+    elif tv.get("lean"):
+        o = tv.get("outcome") or {}
+        hi = tv["lean"]
+        others = [t for t in o if t != hi]
+        cmp_txt = "、".join(
+            f"{TEACHING_LABELS.get(t, t)} {o[t].get('weighted_mean')}" for t in others)
+        recent = tv.get("recent") or {}
+        recent_txt = "／".join(
+            f"{TEACHING_LABELS.get(t, t)} {n} 次" for t, n in sorted(recent.items())) or "近 21 天无评分"
+        lines.append(f"讲法：最近更吃「{TEACHING_LABELS.get(hi, hi)}」档"
+                     f"（加权均分 {o[hi].get('weighted_mean')} vs {cmp_txt}；"
+                     f"近 21 天：{recent_txt}）。依据：{tv.get('lean_basis', '')}")
+    else:
+        lines.append("讲法：还没有足够的评分差异，不预设倾向（冷启动守卫）。")
+
+    fv = (prefs.get("followup_direction") or {}).get("value") or {}
+    counts = fv.get("counts") or {}
+    denied_dirs = set(fv.get("denied_keys") or [])
+    visible = {d: n for d, n in counts.items() if d not in denied_dirs}
+    if visible:
+        top = sorted(visible.items(), key=lambda kv: -kv[1])[:2]
+        dir_labels = {"code": "代码", "why_proof": "原理/证明", "example": "例子",
+                      "compare": "对比", "boundary": "适用条件"}
+        names = "、".join(dir_labels.get(d, d) for d, _ in top)
+        promoted = fv.get("promoted") or []
+        extra = "（跨 ≥3 章出现，已算稳定特征）" if any(d in promoted for d, _ in top) else ""
+        lines.append(f"追问方向：更常问{names}类问题{extra}。")
+    for d in sorted(denied_dirs):
+        denied.append(f"followup_direction/{d}")
+        lines.append(f"追问方向「{d}」：你否认过，已忽略。")
+
+    syn = (prefs.get("synthesis") or {}).get("value") or {}
+    if syn.get("lecture_generated"):
+        lines.append(f"综合件：生成过 {syn['lecture_generated']} 次讲义。")
+    term = (prefs.get("terminology") or {}).get("value") or {}
+    if term.get("term_friction"):
+        lines.append(f"术语：原因栏提到术语 {term['term_friction']} 次。")
+    rh = (prefs.get("rhythm") or {}).get("value") or {}
+    if rh.get("n_sessions"):
+        gap = rh.get("mean_gap_days")
+        lines.append("节奏：共 "
+                     f"{rh['n_sessions']} 次学习会话"
+                     + (f"，平均间隔 {gap} 天。" if gap is not None else "。"))
+    lines.append("基线：" + (
+        f"已攒 {b.get('n_sessions', 0)} 个会话，个人基线启用。"
+        if b.get("policy") == "personal"
+        else f"才 {b.get('n_sessions', 0)} 个会话，先用全局默认（攒够 {N_PERSONAL} 个换个人基线）。"))
+
+    return {"user_id": p.get("user_id"), "generated_at": _now(),
+            "lines": lines, "denied": denied}
 
 
 def profile_path(user_id: str = DEFAULT_USER) -> Path:
@@ -285,10 +479,6 @@ def load_profile(user_id: str = DEFAULT_USER) -> dict | None:
 
 
 def get_or_rebuild(user_id: str = DEFAULT_USER) -> dict:
-    """读接口用：有画像读画像（但若真相源比画像新，仍以重建为准——派生视图永不说谎）。"""
-    p = load_profile(user_id)
-    if p is None:
-        return rebuild(user_id)
-    fresh = rebuild(user_id, save=False)
-    save_profile(fresh, user_id)
+    """读接口用：读画像，但每次都先对真相源重重建一遍——派生视图永不说谎。"""
+    fresh = rebuild(user_id, save=True)
     return fresh

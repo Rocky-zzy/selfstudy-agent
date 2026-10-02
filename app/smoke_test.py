@@ -555,15 +555,15 @@ def main() -> int:
         check(p1 == p2, "重建幂等：两次结果完全一致（画像不含任何不可再生态）")
 
         tval = p1["preferences"]["teaching"]["value"]
-        check(tval.get("detailed") == 1 and "brief" not in tval,
-              f"P1 讲法分布只数真实评分行（{tval}；smoke 行与 lecture 行不进此口径）")
+        check(tval["counts"].get("detailed") == 1 and "brief" not in tval["counts"],
+              f"P1 讲法分布只数真实评分行（{tval['counts']}；smoke 行与 lecture 行不进此口径）")
         check(p1["preferences"]["synthesis"]["value"].get("lecture_generated") == 1,
               "P3 综合件：讲义生成计数 1")
         check(p1["preferences"]["terminology"]["value"].get("term_friction") == 1,
               "P4 术语：原因栏命中 1 次")
         dirs = p1["preferences"]["followup_direction"]["value"]
-        check(dirs.get("code") == 1 and dirs.get("example") == 1,
-              f"P2 追问方向多标签计数（{dirs}）")
+        check(dirs["counts"].get("code") == 1 and dirs["counts"].get("example") == 1,
+              f"P2 追问方向多标签计数（{dirs['counts']}）")
         check(p1["process"]["question_types"].get("confusion") == 1,
               "问型计数：confusion 1 次（与策略层同一规则源）")
         c11 = (p1["cognition"]["sections"].get("1.1") or {})
@@ -591,6 +591,96 @@ def main() -> int:
     pj = r.get_json() or {}
     check("preferences" in pj and "baseline" in pj,
           "/api/profile 返回画像（preferences/baseline 在场）")
+
+    print("-" * 72)
+    print("3i) 画像 M1-a：EDF 三元组聚合 / 跨章节晋升 / 21 天窗口 / OLM 纠错（docs/20 §3.3 §7.1）")
+    tmp2 = Path(tempfile.mkdtemp(prefix="profile_m1_"))
+    try:
+        sdir2 = tmp2 / "sessions"
+        sdir2.mkdir()
+        rpath2 = tmp2 / "ratings.jsonl"
+        cpath = tmp2 / "olm_corrections.jsonl"
+        _rows2 = [
+            # brief 两次低分（最近）
+            {"ts": "2026-10-01T09:00:00", "trace_id": "m1", "condition": "chat",
+             "teaching": "brief", "score": 2, "reason": "", "material": "m"},
+            {"ts": "2026-10-02T09:00:00", "trace_id": "m2", "condition": "chat",
+             "teaching": "brief", "score": 2, "reason": "", "material": "m"},
+            # detailed 两次高分（最近）
+            {"ts": "2026-10-01T10:00:00", "trace_id": "m3", "condition": "chat",
+             "teaching": "detailed", "score": 5, "reason": "", "material": "m"},
+            {"ts": "2026-10-02T10:00:00", "trace_id": "m4", "condition": "chat",
+             "teaching": "detailed", "score": 4, "reason": "", "material": "m"},
+            # 60 天前的 detailed：计入 counts、不进 21 天窗口（权重也近乎衰减光）
+            {"ts": "2026-08-03T12:00:00", "trace_id": "m5", "condition": "baseline",
+             "teaching": "detailed", "score": 4, "reason": "", "material": "m"},
+        ]
+        rpath2.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in _rows2),
+            encoding="utf-8")
+        # 三个不同章节都问过 code 方向 → 满足晋升门槛
+        for _lec, _sid in (("1.1", "s1"), ("1.2", "s2"), ("1.3", "s3")):
+            (sdir2 / f"{_sid}.json").write_text(json.dumps({
+                "session_id": _sid, "material": "m", "lecture": _lec,
+                "created": "2026-10-02T12:00:00",
+                "turns": [{"turn_id": "t01", "question": "给个代码例子",
+                           "answer": "……", "teaching": "brief"}]},
+                ensure_ascii=False), encoding="utf-8")
+
+        pA = profile_mod.rebuild(user_id="m1", sessions_dir=sdir2,
+                                 ratings_path=rpath2, corrections_path=cpath,
+                                 save=False)
+        tv = pA["preferences"]["teaching"]["value"]
+        check(tv["counts"].get("brief") == 2 and tv["counts"].get("detailed") == 3,
+              f"M1 讲法计数含旧行（{tv['counts']}）")
+        check(tv.get("recent", {}).get("detailed") == 2,
+              f"21 天窗口剔除 60 天前的旧行（recent={tv.get('recent')}）")
+        check(tv.get("lean") == "detailed",
+              f"EDF 聚合：detailed 加权均分高且两侧各≥2 → lean=detailed（{tv.get('lean')}）")
+        fv = pA["preferences"]["followup_direction"]["value"]
+        check("code" in fv.get("promoted", []),
+              f"跨 3 章节同方向 → 晋升为稳定特征（promoted={fv.get('promoted')}）")
+
+        # OLM 纠错：用户否认 lean → 重建后 lean 被压制（纠错是确定性重放的原始事件）
+        cpath.parent.mkdir(parents=True, exist_ok=True)
+        cpath.write_text(json.dumps(
+            {"ts": "2026-10-02T12:30:00", "family": "teaching", "key": "lean",
+             "verdict": "不对", "note": "[smoke test] 我没有这个倾向"},
+            ensure_ascii=False) + "\n", encoding="utf-8")
+        pB = profile_mod.rebuild(user_id="m1", sessions_dir=sdir2,
+                                 ratings_path=rpath2, corrections_path=cpath,
+                                 save=False)
+        tvB = pB["preferences"]["teaching"]["value"]
+        check(tvB.get("lean") is None and tvB.get("user_denied") is True,
+              "OLM 纠错「不对」→ lean 压制 + user_denied（纠错随重建幂等重放）")
+        check(bool(pB["metacognition"]["olm_corrections"]),
+              "纠错进入 metacognition.olm_corrections")
+        s = profile_mod.summarize(pB)
+        check(bool(s.get("lines")) and any("已忽略" in ln for ln in s["lines"]),
+              f"summary 人话行且标注被否认条目（{s['lines'][:1]}）")
+    finally:
+        shutil.rmtree(tmp2, ignore_errors=True)
+
+    # 接口契约（真数据目录 + 临时 OLM 存储，不污染真实画像/纠错文件）
+    tmp3 = Path(tempfile.mkdtemp(prefix="profile_api_"))
+    _old_cp, _old_pd = profile_mod.CORRECTIONS_PATH, profile_mod.PROFILE_DIR
+    try:
+        profile_mod.CORRECTIONS_PATH = tmp3 / "olm.jsonl"
+        profile_mod.PROFILE_DIR = tmp3
+        r = cli.post("/api/profile/correct",
+                     json={"family": "teaching", "key": "lean", "verdict": "对",
+                           "note": "[smoke test] 确认"})
+        check(r.status_code == 200, f"POST /api/profile/correct 合法 -> {r.status_code}")
+        check((tmp3 / "olm.jsonl").exists(), "纠错落到 append-only 存储（S3）")
+        r = cli.post("/api/profile/correct",
+                     json={"family": "不存在的族", "key": "x", "verdict": "对"})
+        check(r.status_code == 400, f"未知 family 报 400（{r.status_code}）")
+        r = cli.get("/api/profile/summary")
+        check(r.status_code == 200 and bool((r.get_json() or {}).get("lines")),
+              "GET /api/profile/summary 返回人话行")
+    finally:
+        profile_mod.CORRECTIONS_PATH, profile_mod.PROFILE_DIR = _old_cp, _old_pd
+        shutil.rmtree(tmp3, ignore_errors=True)
 
     if no_model:
         print("=" * 72)

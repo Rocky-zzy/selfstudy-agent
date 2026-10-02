@@ -1008,6 +1008,40 @@ def api_profile():
     return jsonify(profile_mod.get_or_rebuild())
 
 
+@flask_app.get("/api/profile/summary")
+def api_profile_summary():
+    """画像的人话版（OLM 呈现，docs/20 §3.3）。内测期对用户本人开放：
+    每行带依据，被用户否认的条目标注"已忽略"。只读，不参与生成。"""
+    return jsonify(profile_mod.summarize(profile_mod.get_or_rebuild()))
+
+
+@flask_app.post("/api/profile/correct")
+def api_profile_correct():
+    """OLM 协商：用户对画像条目的纠正（docs/20 §3.4 D2，"对吗？"的落点）。
+
+    纠错是**用户产生的新事件**，不可从 S1/S2 推导 → append-only 存到
+    data/profile/olm_corrections.jsonl（S3，`student_profile` 模块头注释），
+    随重建确定性重放："不对"压制对应条目（user_denied），"对"提升置信度。
+    """
+    body = request.get_json(silent=True) or {}
+    family = (body.get("family") or "").strip()
+    key = (body.get("key") or "").strip()
+    verdict = (body.get("verdict") or "").strip()
+    note = (body.get("note") or "").strip()
+    if family not in profile_mod.FAMILIES:
+        return jsonify({"error": f"family 必须是 {profile_mod.FAMILIES} 之一"}), 400
+    if verdict not in ("对", "不对"):
+        return jsonify({"error": "verdict 必须是「对」或「不对」"}), 400
+    row = {"ts": datetime.now().isoformat(timespec="seconds"),
+           "family": family, "key": key, "verdict": verdict, "note": note}
+    cp = profile_mod.CORRECTIONS_PATH
+    cp.parent.mkdir(parents=True, exist_ok=True)
+    with cp.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    _profile_refresh()
+    return jsonify({"ok": True, "saved": row["ts"], "path": str(cp)})
+
+
 @flask_app.get("/api/stats")
 def api_stats():
     """只报分布，不下结论。
