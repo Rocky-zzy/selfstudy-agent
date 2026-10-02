@@ -216,12 +216,15 @@ def main() -> int:
     check("基线" not in body and "优化（" not in body,
           "首页 HTML 里不含条件名（盲测：不能从前端看出哪个是哪个）")
 
+    # 2026-09-29：命中页退役（用户定"一次输入一整个封装好的课件"）——
+    # whole_lecture=False 也被无视，一律整讲直灌。断言随之更新到新行为。
     r = cli.post("/api/ask", json={"question": q, "lecture": "L01", "top_k": 3, "whole_lecture": False, "material": "kb"})
-    check(r.status_code == 200, f"POST /api/ask (dry-run, 命中页) -> {r.status_code}")
+    check(r.status_code == 200, f"POST /api/ask (dry-run, 传 False 也整讲) -> {r.status_code}")
     d = r.get_json() or {}
     check(bool(d.get("trace_id")), "返回 trace_id")
-    check(len(d.get("citations", [])) == len(sel), "dry-run 的 citations 与检索一致")
-    check(d.get("mode") == "hit_pages", f"mode 标记正确（{d.get('mode')}）")
+    check(d.get("mode") == "whole_lecture", f"命中页退役：mode 恒为 whole_lecture（{d.get('mode')}）")
+    check(len(d.get("citations", [])) >= 8, f"整讲直灌：citations = 全讲页数（{len(d.get('citations', []))}）")
+    check(d.get("downgrade") is None, "上限提到 200k 后 L01 不降级")
     check(d.get("dry_run") is True, "dry-run 标记正确")
 
     # 不传 whole_lecture 时必须是整讲（起步默认值，UI 依赖它）。
@@ -346,11 +349,10 @@ def main() -> int:
         check(r.status_code == 200, f"rosen {lec} -> {r.status_code}")
         check(dd.get("error") is None, f"rosen {lec} 无错误（{dd.get('error')}）")
         check(dd.get("lecture") == lec, f"rosen {lec} 回传了节号（{dd.get('lecture')}）")
-        # 本节实测 38k–93k 字符 > WHOLE_LECTURE_CHAR_LIMIT(20000)，
-        # 所以"整节"必然被降级成命中页——这是**已知行为**，断言它被明确告知（有 downgrade 文案），
-        # 而不是断言"没降级"（那是愿望，不是当前行为）。
-        check(bool(dd.get("downgrade")) or dd.get("ctx_chars", 0) <= 20000,
-              f"rosen {lec} 要么未降级、要么明确告知降级（{dd.get('ctx_chars')} 字符）")
+        # 2026-09-29：上限提到 200k，整节直灌成为默认且唯一行为——
+        # 各节 38k–95k 字符全部直接进上下文，永不降级（真超限才会明示截断，当前不存在）。
+        check(dd.get("downgrade") is None and dd.get("ctx_chars", 0) > 20000,
+              f"rosen {lec} 整节直灌且不降级（{dd.get('ctx_chars')} 字符）")
         print(f"     {lec}: 命中 {len(dd.get('citations', []))} 页 / "
               f"{dd.get('ctx_chars')} 字符 / 降级={bool(dd.get('downgrade'))}")
 
@@ -455,6 +457,33 @@ def main() -> int:
     dd = r.get_json() or {}
     check(dd.get("policy_cold") is True and dd.get("policy_names") == [],
           f"dry-run 响应带策略字段且当前为冷启动（{dd.get('policy_cold')}）")
+
+    print("-" * 72)
+    print("3g) 对话模式（S1 会话存储 + 多轮 + /api/rate_turn 契约；dry-run 不调模型）")
+    r = cli.post("/api/chat", json={"material": "rosen-ch1", "lecture": "1.1",
+                                    "question": "1.1 的核心任务是什么？", "teaching": "brief"})
+    d = r.get_json() or {}
+    check(r.status_code == 200 and d.get("session_id"), f"第一轮建立会话（{d.get('session_id')}）")
+    check(d.get("turns") == 0 and d.get("ctx_chars", 0) > 50000,
+          f"dry-run 返回轮数与整节上下文（{d.get('turns')} 轮 / {d.get('ctx_chars')} 字符）")
+    _sid = d.get("session_id")
+    r = cli.post("/api/chat", json={"material": "rosen-ch1", "lecture": "1.1",
+                                    "question": "接着说说条件语句", "teaching": "brief",
+                                    "session_id": _sid})
+    d2 = r.get_json() or {}
+    check(d2.get("session_id") == _sid,
+          "第二轮沿用同一会话（session_id 一致）")
+    # dry-run 契约：**不落盘**——轮数不增长、历史块为空（写盘只发生在真实生成后）；
+    # 历史组装的增长已由真实端到端验证（history_chars 453，docs/19）。
+    check(d2.get("turns") == 0 and d2.get("history_chars") == 0,
+          "dry-run 不写会话（轮数不增长、历史块为空——写盘只在真实生成后）")
+    r = cli.post("/api/rate_turn", json={"session_id": _sid, "turn_id": "t99_x",
+                                         "score": 5, "reason": ""})
+    check(r.status_code == 409, "rate_turn 对不存在的 turn 报 409（不写脏数据）")
+    r = cli.post("/api/chat", json={"material": "rosen-ch1", "lecture": "1.1",
+                                    "question": "x", "teaching": "brief",
+                                    "session_id": "sess_不存在的会话"})
+    check(r.status_code == 409, "chat 对不存在的 session 报 409")
 
     if no_model:
         print("=" * 72)

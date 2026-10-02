@@ -32,6 +32,7 @@ if str(APP_DIR) not in sys.path:
 
 from generator import (  # noqa: E402
     DEFAULT_TEACHING,
+    chat_user_prompt,
     LECTURE_INTENT_RE,
     TEACHING_LABEL,
     TEACHING_MODES,
@@ -53,6 +54,8 @@ import policy as policy_mod  # noqa: E402  阶段二策略层（规则版）
 DATA_DIR = ROOT / "data"
 RATINGS_PATH = DATA_DIR / "ratings.jsonl"
 LECTURES_DIR = DATA_DIR / "lectures"
+SESSIONS_DIR = DATA_DIR / "sessions"  # S1 会话存储（记忆库，docs/19）
+SESSIONS: dict[str, dict] = {}  # 进程内缓存（磁盘是真相源，重启后懒加载）
 
 # ---------------------------------------------------------------------------
 # 素材登记表。**临时素材与知识库物理隔离**：
@@ -118,11 +121,13 @@ GRAPH_SCOPE_BY_MATERIAL = {
 }
 
 # 「整讲直灌」的字符上限：超过就退回命中页模式，并且**必须报出去**（不静默降级）
-WHOLE_LECTURE_CHAR_LIMIT = 20000
+# 2026-09-29：命中页退役，一律整节直灌（用户定）。上限只是防溢出的保险丝
+#（Rosen 最大一节 93k 字符 ≈ 27k tokens，远够），真超了必须明示、不静默截。
+WHOLE_LECTURE_CHAR_LIMIT = 200000
 
 # 讲义档的输入上限：讲义要覆盖整节，问答的 20k 上限对它太紧；但 deepseek 上下文
 # 有限，超限的节**截尾并明确报出**（不静默降级——尾部页面不会出现在讲义里）。
-LECTURE_CHAR_LIMIT = 60000
+LECTURE_CHAR_LIMIT = 200000
 
 # 内存态：本进程内生成过的讲义（评分时要取回原文；md 同时落盘 data/lectures/）
 LECTURES: dict[str, dict] = {}
@@ -254,10 +259,9 @@ def api_ask():
         return jsonify({"error": f"teaching 必须是 {TEACHING_MODES + ('lecture',)}，收到 {teaching!r}"}), 400
     # 起步阶段默认给整讲：见 retrieval.search 的 whole_lecture 说明
     # （纯词面检索会漏掉"讲这个概念、但措辞不同"的那一页）
-    whole = body.get("whole_lecture")
-    if whole is None:
-        whole = os.environ.get("APP_HIT_PAGES_ONLY", "") != "1"
-    whole = bool(whole)
+    # 2026-09-29：命中页退役（用户定"一次输入一整个封装好的课件"）——一律整节直灌。
+    # body 的 whole_lecture 仍接受但不再生效；APP_HIT_PAGES_ONLY 同步作废。
+    whole = True
     # L0 知识结构是否注入（**两条件共用**，与讲法/范围同理：它不参与对照）。
     # 做成开关是为了能用同一批题跑开/关两轮，验证"图谱能不能改进讲解"这条通路。
     use_graph = body.get("use_graph")
@@ -513,6 +517,248 @@ def api_ask():
         LAST["results"] = results
         LAST["slot_answer"] = {slot: results.get(cond) or {} for slot, cond in slot_of.items()}
     return jsonify(payload)
+
+
+# ---------------------------------------------------------------------------
+# S1 会话存储 + 对话模式（多轮持续对话；docs/19 记忆库架构）
+# ---------------------------------------------------------------------------
+
+# 对话历史进上下文的字符预算：超出丢最旧一轮并明示（不静默）
+HISTORY_CHAR_BUDGET = 60000
+
+
+def _session_path(sid: str) -> Path:
+    return SESSIONS_DIR / f"{sid}.json"
+
+
+def _session_save(s: dict) -> None:
+    SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    _session_path(s["session_id"]).write_text(
+        json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
+    SESSIONS[s["session_id"]] = s
+
+
+def _session_get(sid: str) -> dict | None:
+    if sid in SESSIONS:
+        return SESSIONS[sid]
+    pth = _session_path(sid)
+    if pth.exists():
+        s = json.loads(pth.read_text(encoding="utf-8"))
+        SESSIONS[sid] = s
+        return s
+    return None
+
+
+def _history_block(turns: list[dict]) -> tuple[str, int]:
+    """会话轮次 → 对话历史文本块；超预算丢最旧并计数（不静默）。"""
+    picked: list[dict] = []
+    acc = 0
+    dropped = 0
+    for t in reversed(turns):
+        cost = len(t.get("question") or "") + len(t.get("answer") or "") + 20
+        if picked and acc + cost > HISTORY_CHAR_BUDGET:
+            dropped += 1
+            continue
+        picked.append(t)
+        acc += cost
+    picked.reverse()
+    if not picked:
+        return "", dropped
+    lines: list[str] = []
+    for tp in picked:
+        lines.append(f"学生：{tp.get('question')}")
+        # 单轮答案过长时截尾——防一轮长答案吃光历史预算
+        lines.append(f"你（讲解）：{(tp.get('answer') or '')[:4000]}")
+        lines.append("")
+    note = f"（更早的 {dropped} 轮已省略）\n" if dropped else ""
+    block = ("以下是本次会话此前的对话（供衔接；学生再问相关内容时不要当作第一次讲，"
+             "也不要整段重讲已讲过的部分）：\n\n" + note + "\n".join(lines))
+    return block, dropped
+
+
+@flask_app.post("/api/chat")
+def api_chat():
+    """对话模式：多轮持续对话，每轮一答（产品形态 = optimized 全套；A/B 对照在对照模式）。
+
+    上下文组装（每轮）：课件整节原文 + 知识结构注入 + 会话历史（S1）+ 策略适配块。
+    记忆库写入：本轮问答 append 进 S1；打分走 /api/rate_turn（写 S2）。
+    """
+    body = request.get_json(silent=True) or {}
+    material_key = (body.get("material") or DEFAULT_MATERIAL).strip()
+    mat = MATERIALS.get(material_key)
+    if mat is None:
+        return jsonify({"error": f"未知素材：{material_key!r}"}), 400
+    lecture = (body.get("lecture") or "").strip() or None
+    # 对话模式没有「追问」档——多轮本身就是追问流
+    teaching = (body.get("teaching") or "detailed").strip()
+    if teaching == "followup":
+        teaching = "detailed"
+    if teaching not in ("brief", "detailed"):
+        return jsonify({"error": "对话模式的讲法只支持 brief / detailed / lecture"}), 400
+    question = (body.get("question") or "").strip()
+    if not question:
+        return jsonify({"error": "问题为空"}), 400
+
+    sid = (body.get("session_id") or "").strip()
+    s = _session_get(sid) if sid else None
+    if sid and s is None:
+        return jsonify({"error": "session_id 不匹配（会话可能已被清理），请开新会话"}), 409
+    if s is None:
+        s = {"session_id": f"sess_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}",
+             "material": material_key, "lecture": lecture, "created":
+             datetime.now().isoformat(timespec="seconds"), "turns": []}
+    if lecture is None:
+        lecture = s.get("lecture")
+
+    # 讲义意图与 /api/ask 同一契约：先确认，不静默生成
+    if teaching == "lecture" or LECTURE_INTENT_RE.search(question):
+        if not lecture:
+            return jsonify({"error": "生成讲义需要先在「节」下拉里选一节"}), 400
+        return jsonify({"needs_confirm": True, "material": material_key,
+                        "lecture": lecture, "session_id": s["session_id"],
+                        "message": f"把《{lecture}》这一节重建成一份自足讲义？",
+                        "hint": "讲义覆盖整节、篇幅几千字（约十几秒到一分钟）。"})
+
+    t0 = time.time()
+    try:
+        chunks = load_chunks(mat["path"])
+        pool = [c for c in chunks if (lecture is None or c.lecture == lecture)]
+        if lecture and not pool:
+            return jsonify({"error": f"素材 {material_key} 里没有节 {lecture!r}"}), 400
+        context = build_context(pool)
+    except Exception as e:
+        return jsonify({"error": f"读取课件失败：{type(e).__name__}: {e}"}), 500
+
+    graph_note = ""
+    scope = GRAPH_SCOPE_BY_MATERIAL.get(material_key)
+    if scope:
+        try:
+            g = load_graph(scope)
+            inj, ids = build_injection(g, [c.chunk_id for c in pool], question)
+            if inj:
+                context = context + "\n\n" + wrap(inj)
+                graph_note = (f"已注入 {len(ids)} 个知识结构节点（主干：{ids[0]}）" if ids
+                              else "只注入了本节知识点目录")
+        except GraphError:
+            graph_note = "素材没有对应的知识结构图"
+
+    history_block, dropped = _history_block(s["turns"])
+
+    # 策略层（与 /api/ask 同一规则；决策只打日志——P3 搁置）
+    adaptation = ""
+    policy_names: list[str] = []
+    policy_hints: list[str] = []
+    policy_cold = True
+    pol = policy_mod.decide(
+        history=policy_mod.load_history(RATINGS_PATH, material_key, lecture),
+        material=material_key, lecture=lecture, teaching=teaching,
+        question=question,
+        synthesis_offered=(material_key, lecture or "") in SYNTH_OFFERED)
+    adaptation = pol["adaptation"]
+    policy_names = [x.name for x in pol["policies"]]
+    policy_hints = pol["hints"]
+    policy_cold = pol["cold"]
+    if "OFFER_SYNTHESIS" in policy_names:
+        SYNTH_OFFERED.add((material_key, lecture or ""))
+    print(f"[policy/chat] {s['session_id']} qtype={pol['question_type']} "
+          f"cold={policy_cold} policies={policy_names} hints={policy_hints}")
+
+    cfg = GenConfig.from_env()
+    if flask_app.config.get("DRY_RUN"):
+        return jsonify({
+            "session_id": s["session_id"], "dry_run": True,
+            "turns": len(s["turns"]), "ctx_chars": len(context),
+            "history_chars": len(history_block), "history_dropped": dropped,
+            "policy_names": policy_names, "hints": policy_hints,
+            "policy_cold": policy_cold,
+        })
+
+    if not cfg.api_key:
+        return jsonify({"error": "服务器没有读到 DEEPSEEK_API_KEY（检查工作区根目录 .env）"}), 500
+
+    user_ptext = chat_user_prompt(context, question, history_block)
+    r = generate("optimized", context, question, cfg=cfg, teaching=teaching,
+                 extra_system=adaptation, user_prompt_text=user_ptext)
+    if r.error:
+        return jsonify({"error": f"生成失败：{r.error}"}), 502
+
+    tpl_text, math_items, math_fails = render_math(r.text or "")
+    turn_id = f"t{len(s['turns']) + 1:02d}_{uuid.uuid4().hex[:4]}"
+    turn = {"turn_id": turn_id, "question": question, "answer": r.text,
+            "ts": datetime.now().isoformat(timespec="seconds"),
+            "teaching": teaching, "policy_names": policy_names,
+            "citations": [c.chunk_id for c in pool],
+            "truncated": r.truncated}
+    s["turns"].append(turn)
+    if lecture and s.get("lecture") != lecture:
+        s["lecture"] = lecture  # 会话内切节：以最新为准
+    _session_save(s)
+
+    return jsonify({
+        "session_id": s["session_id"], "turn_id": turn_id,
+        "text": r.text, "text_tpl": tpl_text,
+        "math": [{"token": m["token"], "mathml": m["mathml"], "ok": m["ok"],
+                  "tex": m["tex"], "block": m["block"]} for m in math_items],
+        "math_fails": math_fails,
+        "chars": len(r.text), "ctx_chars": len(context),
+        "history_chars": len(history_block), "history_dropped": dropped,
+        "truncated": r.truncated, "model": cfg.model,
+        "graph_note": graph_note,
+        "citations": [c.to_dict() for c in pool],
+        "policy_names": policy_names, "hints": policy_hints,
+        "policy_cold": policy_cold,
+        "elapsed_ms": int((time.time() - t0) * 1000),
+    })
+
+
+@flask_app.post("/api/rate_turn")
+def api_rate_turn():
+    """对话模式的每轮评分（可评可跳）。写 S2（ratings.jsonl，condition="chat"），
+    并把分数回填进 S1 的对应轮。condition 用 "chat" 与对照模式的盲测行分开统计。"""
+    body = request.get_json(silent=True) or {}
+    s = (_session_get(body.get("session_id").strip())
+         if (body.get("session_id") or "").strip() else None)
+    if s is None:
+        return jsonify({"error": "session_id 不匹配"}), 409
+    turn_id = (body.get("turn_id") or "").strip()
+    turn = next((x for x in s["turns"] if x["turn_id"] == turn_id), None)
+    if turn is None:
+        return jsonify({"error": "turn_id 不匹配"}), 409
+    try:
+        score = int(body.get("score"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "score 必须是 1–5 的整数"}), 400
+    if not 1 <= score <= 5:
+        return jsonify({"error": "score 必须在 1–5 之间"}), 400
+    reason = (body.get("reason") or "").strip()
+
+    row = {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "trace_id": turn_id,
+        "session_id": s["session_id"],
+        "question": turn["question"],
+        "lecture": s.get("lecture"),
+        "material": s.get("material"),
+        "teaching": turn.get("teaching"),
+        "slot": "",
+        "condition": "chat",
+        "blind": False,
+        "score": score,
+        "reason": reason,
+        "model": None,
+        "citations": turn.get("citations", []),
+        "matched_terms": [],
+        "answer": turn.get("answer", ""),
+        "answer_chars": len(turn.get("answer") or ""),
+        "truncated": bool(turn.get("truncated")),
+        "error": None,
+    }
+    with RATINGS_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    turn["score"] = score
+    turn["reason"] = reason
+    _session_save(s)
+    return jsonify({"ok": True, "saved": row["ts"], "path": str(RATINGS_PATH)})
 
 
 @flask_app.post("/api/reveal")

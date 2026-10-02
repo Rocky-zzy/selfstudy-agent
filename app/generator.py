@@ -317,6 +317,25 @@ _LECTURE_TASK = """下面是《{section}》这一节的课件原文（你唯一�
 请把《{section}》这一节重建成一份自足的自学讲义。"""
 
 
+_CHAT_TASK = """你是一个课程自学辅助助手。下面是整节的课件原文（你唯一的依据，但它不等于本次要讲的范围），
+以及本次会话此前的对话记录。
+
+<<<COURSEWARE>>>
+{context}
+<<<END COURSEWARE>>>
+
+{history}<<<STUDENT QUESTION>>>
+{question}
+<<<END STUDENT QUESTION>>>"""
+
+
+def chat_user_prompt(context: str, question: str, history_block: str = "") -> str:
+    """对话模式的 user prompt：课件整节 + 会话历史块 + 本轮问题。"""
+    return (_CHAT_TASK.replace("{context}", context, 1)
+            .replace("{history}", history_block or "", 1)
+            .replace("{question}", question, 1))
+
+
 def lecture_system_prompt() -> str:
     """讲义档的 system prompt（产品功能，**不参与 A/B 对照**）。"""
     return _LECTURE_SYSTEM
@@ -501,6 +520,7 @@ def generate(
     client=None,
     teaching: str = DEFAULT_TEACHING,
     extra_system: str = "",
+    user_prompt_text: str = "",
 ) -> GenResult:
     """生成一段讲解。
 
@@ -516,7 +536,8 @@ def generate(
     # extra_system：阶段二策略层的共用适配块（两条件同拿；raw 不收，见 system_prompt_for）
     system = system_prompt_for(condition, cfg.strip_opt_constraints, teaching,
                                extra=extra_system)
-    user = user_prompt(context, question)
+    # user_prompt_text：对话模式等需要自定义 user prompt 的通路（空串=默认模板）
+    user = user_prompt_text or user_prompt(context, question)
     client = client or _client(cfg)
 
     budget = cfg.max_tokens

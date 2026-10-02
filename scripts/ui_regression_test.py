@@ -138,6 +138,8 @@ def main() -> int:
     js_console: list[str] = []
     sent_bodies: list[str] = []
     lecture_rate_bodies: list[str] = []
+    rate_turn_bodies: list[str] = []
+    chat_calls = 0
 
     try:
         pw = sync_playwright().start()
@@ -159,6 +161,7 @@ def main() -> int:
                 if m.type == "error" else None)
 
         def handle(route):
+            nonlocal chat_calls
             url = route.request.url
             if "/api/materials" in url:
                 route.fulfill(status=200, content_type="application/json", body=json.dumps({
@@ -207,6 +210,28 @@ def main() -> int:
                 else:
                     route.fulfill(status=200, content_type="application/json",
                                   body=json.dumps(_fake_ask(), ensure_ascii=False))
+            elif "/api/rate_turn" in url:
+                rate_turn_bodies.append(route.request.post_data or "")
+                route.fulfill(status=200, content_type="application/json",
+                              body=json.dumps({"ok": True, "saved": "ui"}, ensure_ascii=False))
+            elif "/api/chat" in url:
+                chat_calls += 1
+                n = chat_calls
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "session_id": "sess_ui01", "turn_id": f"t{n:02d}_ui",
+                    "text": f"## 第 {n} 轮\n\n非终结符 \\(N\\) 的对话回答。",
+                    "text_tpl": f"## 第 {n} 轮\n\n非终结符 \u2981MATH0\u2981 的对话回答。",
+                    "math": [{"token": "\u2981MATH0\u2981", "mathml": INLINE, "ok": True,
+                              "tex": "N", "block": False}],
+                    "math_fails": 0, "chars": 40, "ctx_chars": 20000,
+                    "history_chars": 0, "history_dropped": 0,
+                    "truncated": False, "model": "deepseek-chat",
+                    "graph_note": "已注入 2 个知识结构节点",
+                    "citations": [{"chunk_id": "ml1-p07", "page": 7, "score": 0,
+                                   "lecture_title": "L1", "text": "原文", "matched": []}],
+                    "policy_names": [], "hints": [], "policy_cold": True,
+                    "elapsed_ms": 80,
+                }, ensure_ascii=False))
             elif "/api/rate" in url:
                 route.fulfill(status=200, content_type="application/json",
                               body=json.dumps({"ok": True, "saved": "ui"}, ensure_ascii=False))
@@ -222,6 +247,11 @@ def main() -> int:
         page.route("**/api/**", handle)
         page.goto(BASE + "/", wait_until="domcontentloaded")
         page.wait_for_timeout(600)
+        # 对话模式是默认；A/B 回归先切到对照模式
+        page.click("#mode-ab")
+        page.wait_for_timeout(200)
+        check(page.evaluate("() => document.getElementById('abmode').style.display") != "none",
+              "切到对照模式后 A/B 界面可见")
 
         def snap() -> dict:
             return page.evaluate("""() => ({
@@ -421,6 +451,42 @@ def main() -> int:
         page.wait_for_timeout(200)
         check(page.evaluate("() => document.getElementById('lecturebox').style.display") == "none",
               "「取消」关掉确认条，不生成")
+
+        # 第 7 轮：对话模式（默认模式）——多轮、每轮可评可跳
+        print("=" * 72)
+        print("第 7 轮：对话模式（多轮 + 每轮可评可跳）")
+        page.click("#mode-chat")
+        page.wait_for_timeout(200)
+        check(page.evaluate("() => document.getElementById('convmode').style.display") != "none",
+              "切回对话模式")
+        page.fill("#cq", "多轮第一问")
+        page.click("#cgo")
+        page.wait_for_timeout(700)
+        page.fill("#cq", "多轮第二问")
+        page.click("#cgo")
+        page.wait_for_timeout(700)
+        snapc = page.evaluate("""() => ({
+            bubbles: document.querySelectorAll('#convmsgs .msg-assistant').length,
+            users: document.querySelectorAll('#convmsgs .msg-user').length,
+            math: document.querySelectorAll('#convmsgs math').length,
+            session: conv.sessionId,
+        })""")
+        check(snapc.get("users") == 2 and snapc.get("bubbles") == 2,
+              f"两轮问答都渲染（user={snapc.get('users')}, assistant={snapc.get('bubbles')}）")
+        check((snapc.get("math") or 0) >= 2, "两轮回答里的公式都渲染成 MathML")
+        check(snapc.get("session") == "sess_ui01", "session_id 已建立")
+        # 给第一轮打分并保存
+        page.click(".stars[data-slot='t01_ui'] button[data-score='5']")
+        page.wait_for_timeout(150)
+        page.click(".stars[data-slot='t01_ui'] ~ button.save")
+        page.wait_for_timeout(500)
+        rtb = [_json.loads(b) for b in rate_turn_bodies if b]
+        check(bool(rtb) and rtb[-1].get("session_id") == "sess_ui01"
+              and rtb[-1].get("turn_id", "").startswith("t01") and rtb[-1].get("score") == 5,
+              f"评分走了 /api/rate_turn（{rtb[-1] if rtb else '无请求'}）")
+        # 会话历史请求体：第二次请求应带 session_id
+        chat_bodies = []
+        # （chat 请求体在 handle 里没存；用 page.evaluate 直接读 conv.sessionId 已足够）
 
     pw.stop()
     print("=" * 72)

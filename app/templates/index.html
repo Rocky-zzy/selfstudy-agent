@@ -109,26 +109,48 @@
   <div class="note">⚠️ 服务器没读到 <code>DEEPSEEK_API_KEY</code>（工作区根目录 <code>.env</code>）。提问会报错，但检索通路可查。</div>
   {% endif %}
 
+  <div class="tabs" id="modetabs" style="margin-bottom:10px">
+    <button class="tab on" id="mode-chat">对话模式</button>
+    <button class="tab" id="mode-ab">对照模式（A/B 盲测）</button>
+  </div>
+
   <div class="bar">
     <select id="material" title="课件素材"></select>
-    <input type="text" id="q" placeholder="例如：什么是仿射空间？它和向量空间差在哪？" autocomplete="off">
-    <select id="lecture" title="检索范围"></select>
-    <select id="teaching" title="讲法：决定这一次讲多全（两条件共用，不参与对照）">
+    <select id="lecture" title="节（整节直灌，一次一节）"></select>
+    <select id="teaching" title="讲法：决定这一轮讲多全">
       <option value="brief" selected>概览 · 点到为止</option>
       <option value="detailed">详细 · 范围内全讲</option>
       <option value="followup">追问 · 只补这一点</option>
       <option value="lecture">讲义 · 整节重建（先确认）</option>
     </select>
-    <select id="scope" title="喂给模型的课件范围（两个条件共用同一份）">
-      <option value="whole" selected>整讲（推荐起步）</option>
-      <option value="hits">仅命中页</option>
-    </select>
-    <select id="topk" title="仅命中页模式下：直接命中的页数（桥接页会额外补上）">
-      <option value="2">命中 2 页</option>
-      <option value="3" selected>命中 3 页</option>
-      <option value="4">命中 4 页</option>
-      <option value="6">命中 6 页</option>
-    </select>
+  </div>
+
+  <div class="note" id="err" style="display:none"></div>
+
+  <div id="lecturebox" style="display:none;background:#fffbeb;border-color:#fcd34d;color:#78350f">
+    <div id="lecturemsg" style="font-weight:600"></div>
+    <div id="lecturehint" style="margin:4px 0 8px"></div>
+    <button class="primary" id="lecturego">生成讲义</button>
+    <button id="lecturecancel" style="margin-left:8px">取消</button>
+  </div>
+
+  <div id="convmode">
+    <div class="note" style="background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a">
+      <strong>对话模式：</strong>连续提问，agent 记得本次会话里已讲过的内容；
+      每轮回答下可以打分（<strong>可跳过</strong>）。课件<strong>整节直灌</strong>。
+    </div>
+    <div id="convmsgs"></div>
+    <div id="convlecture" style="display:none"></div>
+    <div class="note" id="convnote" style="display:none"></div>
+    <div class="bar">
+      <input type="text" id="cq" placeholder="接着问…（Enter 发送）" autocomplete="off" style="flex:1">
+      <button class="primary" id="cgo">发送</button>
+    </div>
+  </div>
+
+  <div id="abmode" style="display:none">
+  <div class="bar">
+    <input type="text" id="q" placeholder="例如：什么是仿射空间？它和向量空间差在哪？" autocomplete="off" style="flex:1">
     <button class="primary" id="go">提问</button>
     <label style="display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted);white-space:nowrap">
       <input type="checkbox" id="rawmode"> 看原文
@@ -136,7 +158,6 @@
   </div>
 
   <div class="chips" id="chips"></div>
-  <div class="note" id="err" style="display:none"></div>
 
   <div class="note" id="lecturebox" style="display:none;background:#fffbeb;border-color:#fcd34d;color:#78350f">
     <div id="lecturemsg" style="font-weight:600"></div>
@@ -149,6 +170,8 @@
     <strong>读法：</strong>两段讲解，<strong>A / B 可以随时点上面的页签自由切换对比</strong>。
     打过分之前不告诉你是哪个条件；两段都打完后自动揭晓。
   </div>
+
+  </div>  <!-- /abmode -->
 
   <div id="answerarea" style="display:none">
     <div class="tabs">
@@ -402,8 +425,7 @@ async function ask(){
     const body = {
       question: q,
       material: document.getElementById("material").value,
-      whole_lecture: document.getElementById("scope").value === "whole",
-      top_k: parseInt(document.getElementById("topk").value, 10)
+      whole_lecture: true  // 2026-09-29：命中页退役，一律整节直灌
     };
     if(isTopic){ body.topic = parseInt(sel.slice(6), 10); }
     else { body.lecture = sel.startsWith("lecture:") ? sel.slice(8) : sel; }
@@ -531,6 +553,125 @@ async function reveal(){
 
 function showErr(m){ const e=document.getElementById("err"); e.textContent=m; e.style.display="block"; }
 
+/* ---- 模式切换：对话（默认）/ 对照 -------------------------------------- */
+let MODE = "chat";
+function showMode(m){
+  MODE = m;
+  document.getElementById("mode-chat").classList.toggle("on", m === "chat");
+  document.getElementById("mode-ab").classList.toggle("on", m === "ab");
+  document.getElementById("convmode").style.display = (m === "chat") ? "" : "none";
+  document.getElementById("abmode").style.display = (m === "ab") ? "" : "none";
+  // 对话模式没有「追问」档：多轮本身就是追问流
+  const sel = document.getElementById("teaching");
+  Array.from(sel.options).forEach(o => { if (o.value === "followup") o.style.display = (m === "chat") ? "none" : ""; });
+  if (m === "chat" && sel.value === "followup") sel.value = "detailed";
+}
+document.getElementById("mode-chat").onclick = () => showMode("chat");
+document.getElementById("mode-ab").onclick = () => showMode("ab");
+showMode("chat");
+
+/* ---- 对话模式 ----------------------------------------------------------- */
+const conv = { sessionId: null, busy: false };
+
+function convBubble(role, html){
+  const div = document.createElement("div");
+  div.className = "card " + (role === "user" ? "msg-user" : "msg-assistant");
+  div.style.margin = "8px 0";
+  div.innerHTML = html;
+  document.getElementById("convmsgs").appendChild(div);
+  return div;
+}
+
+function convStars(container, slot){
+  const box = document.createElement("div");
+  box.className = "stars"; box.dataset.slot = slot;
+  container.appendChild(box);
+  renderStars(slot);
+  return box;
+}
+
+async function convSend(){
+  if (conv.busy) return;
+  const inp = document.getElementById("cq");
+  const q = inp.value.trim();
+  if (!q) return;
+  conv.busy = true;
+  const go = document.getElementById("cgo");
+  go.disabled = true; go.textContent = "生成中…";
+  const teach = document.getElementById("teaching").value;
+  const ub = convBubble("user", "<strong>你：</strong>" + esc(q));
+  const ab = convBubble("assistant", '<span class="spin"></span>生成中…');
+  inp.value = "";
+  try{
+    const body = { question: q,
+                   material: document.getElementById("material").value,
+                   lecture: document.getElementById("lecture").value || "",
+                   teaching: teach };
+    if (conv.sessionId) body.session_id = conv.sessionId;
+    const r = await fetch("/api/chat", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    if (d.error){ ab.innerHTML = "<span class='err'>生成失败：" + esc(d.error) + "</span>"; return; }
+    if (d.needs_confirm){ ab.remove(); showLectureConfirm(d); return; }
+    conv.sessionId = d.session_id;
+    const slot = d.turn_id;
+    state.answers[slot] = { text: d.text, text_tpl: d.text_tpl || d.text, math: d.math || [],
+                            chars: d.chars, completion_tokens: d.chars, truncated: d.truncated };
+    ab.innerHTML = "<h2 style='font-size:14px;color:var(--muted)'>第 "
+      + document.querySelectorAll('#convmsgs .msg-assistant').length
+      + " 轮 · " + esc(d.chars) + " 字"
+      + (d.truncated ? " · ⚠️被截断" : "")
+      + (d.policy_names && d.policy_names.length ? " · 已按近期反馈适配" : "")
+      + "</h2><div class='body'></div><div class='rate'></div>";
+    renderAnswer(ab.querySelector(".body"), d.text_tpl || d.text, d.math || []);
+    // 每轮可评可跳
+    const rate = ab.querySelector(".rate");
+    rate.style.display = "flex"; rate.style.gap = "8px"; rate.style.alignItems = "center";
+    convStars(rate, slot);
+    const reason = document.createElement("input");
+    reason.placeholder = "一句话原因（可跳过）"; reason.style.flex = "1";
+    reason.dataset.convreason = slot;
+    rate.appendChild(reason);
+    const save = document.createElement("button");
+    save.className = "save"; save.textContent = "保存评分";
+    save.onclick = async () => {
+      const sc = state.scores[slot];
+      if (!sc){ showErr("先点 1–5 分再保存（或直接跳过不打）"); return; }
+      save.disabled = true;
+      const rr = await fetch("/api/rate_turn", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ session_id: conv.sessionId, turn_id: slot,
+                               score: sc, reason: reason.value })
+      });
+      const rd = await rr.json();
+      if (rd.error){ showErr(rd.error); save.disabled = false; return; }
+      save.textContent = "✓ 已保存"; renderTabMark(slot);
+    };
+    rate.appendChild(save);
+    if (d.history_dropped) showErr("⚠️ 更早的 " + d.history_dropped + " 轮对话已超出记忆预算被省略");
+    if (d.hints && d.hints.length){
+      const note = document.getElementById("convnote");
+      note.textContent = "💡 " + d.hints.join("；");
+      note.style.display = "block";
+    }
+    document.getElementById("srcdetails").style.display = "block";
+    document.getElementById("srcn").textContent = (d.citations || []).length;
+    document.getElementById("srchips").innerHTML = (d.citations || []).map(c =>
+      `<span class="chip">${esc(c.chunk_id)} p${c.page}</span>`).join("");
+    document.getElementById("srctext").textContent = (d.citations || []).map(c =>
+      `===== ${c.chunk_id} | ${c.lecture_title} | page ${c.page} =====\n${c.text}`).join("\n\n");
+    if (d.graph_note){ /* 静默即可：节点注入是常规行为 */ }
+  }catch(e){
+    ab.innerHTML = "<span class='err'>请求失败：" + esc(String(e)) + "</span>";
+  }finally{
+    conv.busy = false; go.disabled = false; go.textContent = "发送";
+  }
+}
+document.getElementById("cgo").onclick = convSend;
+document.getElementById("cq").addEventListener("keydown", e => { if (e.key === "Enter") convSend(); });
+
 /* ---- 讲义档（L1）：确认 → 生成 → 渲染 → 单独评分 ----------------------------
    交互是用户 2026-09-28 定的：识别到意图就先问一句，确认后才把整节重建成自足讲义。
    讲义不参与 A/B 对照：单段渲染在 card-A 里（藏掉页签），评分走 /api/lecture_rate。
@@ -575,9 +716,39 @@ async function generateLecture(){
       showLectureConfirm(d); return;
     }
     state.lectureId = d.lecture_id;
-    state.answers["A"] = {text: d.md, text_tpl: d.md_tpl || d.md, math: d.math || [],
-                          chars: d.chars, completion_tokens: d.chars, truncated: d.truncated};
-    paint("A");
+    if (MODE === "chat"){
+      // 对话模式：讲义渲染进对话面板的讲义区（评分走 /api/lecture_rate，与 ab 模式同接口）
+      const panel = document.getElementById("convlecture");
+      panel.style.display = "block";
+      panel.innerHTML = "<div class='card'><h2>自足讲义 · 《" + esc(d.section) + "》 · "
+        + esc(d.chars) + " 字</h2><div class='body'></div>"
+        + "<div class='rate' style='display:flex;gap:8px;align-items:center'></div></div>";
+      renderAnswer(panel.querySelector(".body"), d.md_tpl || d.md, d.math || []);
+      const lr = panel.querySelector(".rate");
+      convStars(lr, "lecture");
+      const lreason = document.createElement("input");
+      lreason.placeholder = "一句话原因（可跳过）"; lreason.style.flex = "1";
+      lr.appendChild(lreason);
+      const lsave = document.createElement("button");
+      lsave.className = "save"; lsave.textContent = "保存讲义评分";
+      lsave.onclick = async () => {
+        const sc = state.scores["lecture"];
+        if (!sc){ showErr("先点 1–5 分再保存（或跳过）"); return; }
+        lsave.disabled = true;
+        const rr = await fetch("/api/lecture_rate", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ lecture_id: state.lectureId, score: sc, reason: lreason.value })
+        });
+        const rd = await rr.json();
+        if (rd.error){ showErr(rd.error); lsave.disabled = false; return; }
+        lsave.textContent = "✓ 已保存";
+      };
+      lr.appendChild(lsave);
+    } else {
+      state.answers["A"] = { text: d.md, text_tpl: d.md_tpl || d.md, math: d.math || [],
+                            chars: d.chars, completion_tokens: d.chars, truncated: d.truncated };
+      paint("A");
+    }
     document.getElementById("meta-A").textContent =
       `自足讲义 · ${d.chars} 字 · 输入 ${d.ctx_chars} 字符` + (d.truncated?" · ⚠️被截断":"");
     const chips = document.getElementById("chips");
@@ -622,16 +793,9 @@ document.getElementById("rawmode").onchange = (ev)=>{
   repaintAll();
 };
 
-/* 整讲模式下"命中页数"不起作用，直接禁用，免得摆一个假控件 */
-const scopeSel = document.getElementById("scope");
-const topkSel = document.getElementById("topk");
-function syncTopk(){
-  const whole = scopeSel.value === "whole";
-  topkSel.disabled = whole;
-  topkSel.title = whole ? "整讲模式下不生效（整讲全部页都会喂进去）" : "直接命中的页数（桥接页会额外补上）";
-}
-scopeSel.addEventListener("change", syncTopk);
-syncTopk();
+/* 2026-09-29：命中页退役（scope/topk 控件已删）——素材提示改挂到讲次下拉 */
+const scopeSel = document.getElementById("lecture");  // 兼容旧名：素材 note 现在挂在讲次下拉的 title 上
+function syncTopk(){}
 
 /* ---- 素材与讲次：从服务端拉，不写死在模板里（换课件时 UI 自动跟着变） ---- */
 const matSel = document.getElementById("material");
