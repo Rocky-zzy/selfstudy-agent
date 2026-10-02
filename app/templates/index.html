@@ -142,6 +142,10 @@
     <div id="convmsgs"></div>
     <div id="convlecture" style="display:none"></div>
     <div class="note" id="convnote" style="display:none"></div>
+    <div style="margin:6px 0">
+      <button id="profiletoggle" style="font-size:13px">我的画像（内测）</button>
+      <div id="profilepanel" style="display:none;border:1px solid #e5e7eb;border-radius:8px;padding:10px;margin-top:6px;background:#fafafa"></div>
+    </div>
     <div class="bar">
       <input type="text" id="cq" placeholder="接着问…（Enter 发送）" autocomplete="off" style="flex:1">
       <button class="primary" id="cgo">发送</button>
@@ -569,6 +573,79 @@ function showMode(m){
 document.getElementById("mode-chat").onclick = () => showMode("chat");
 document.getElementById("mode-ab").onclick = () => showMode("ab");
 showMode("chat");
+
+/* ---- 我的画像（内测 OLM，docs/20 §3.3/§3.4）----------------------------- */
+/* 只读呈现 + 每行可纠正（👍对/👎不对）。画像不参与讲解（标杆锚定 §7.2），
+   这里只是让你能看到系统记了什么、纠正错的——纠正是最高价值的数据。 */
+async function loadProfile(){
+  const panel = document.getElementById("profilepanel");
+  panel.textContent = "加载中…";
+  try{
+    const r = await fetch("/api/profile/summary?llm=1");
+    const d = await r.json();
+    panel.textContent = "";
+    if(d.error){ panel.textContent = "画像加载失败：" + d.error; return; }
+    const hint = document.createElement("div");
+    hint.style.cssText = "font-size:12px;color:#6b7280;margin-bottom:6px";
+    hint.textContent = "每条可纠正（👍对／👎不对），纠正会被记住并改变下次显示；带 ⚠ 的是 LLM 假设，仅供参考，不影响讲解。";
+    panel.appendChild(hint);
+    (d.lines || []).forEach((line, i) => {
+      const row = document.createElement("div");
+      row.className = "prow";
+      row.style.cssText = "display:flex;align-items:flex-start;gap:6px;margin:4px 0;font-size:13px";
+      const span = document.createElement("span");
+      span.style.flex = "1";
+      span.textContent = line;
+      row.appendChild(span);
+      const ref = (d.refs || [])[i];
+      if(ref){
+        const mk = (txt, title, verdict) => {
+          const b = document.createElement("button");
+          b.textContent = txt; b.title = title; b.style.fontSize = "12px";
+          b.onclick = async () => {
+            const parts = ref.split("/");
+            const rr = await fetch("/api/profile/correct", {method: "POST",
+              headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({family: parts[0], key: parts.slice(1).join("/") || "", verdict, note: ""})});
+            if(rr.ok){ await loadProfile(); }
+          };
+          return b;
+        };
+        row.appendChild(mk("👍", "这条对", "对"));
+        row.appendChild(mk("👎", "这条不对", "不对"));
+      }
+      panel.appendChild(row);
+    });
+    const hyp = d.hypotheses;
+    if(hyp && Array.isArray(hyp.hypotheses) && hyp.hypotheses.length){
+      const hd = document.createElement("div");
+      hd.style.cssText = "margin-top:8px;padding-top:6px;border-top:1px dashed #e5e7eb;font-size:12px;color:#374151";
+      hd.textContent = "假设（LLM 读你的评分原因，仅供参考）：";
+      panel.appendChild(hd);
+      hyp.hypotheses.forEach(hh => {
+        const div = document.createElement("div");
+        div.style.cssText = "font-size:13px;margin:3px 0";
+        div.textContent = "· " + hh.statement
+          + (hh.quote_verified ? "（原话：" + hh.quote + "）" : "（原话不可回溯）")
+          + (hh.hard_match ? " ✔ 与行为记录一致" : " ⚠ 未与行为记录互证");
+        panel.appendChild(div);
+      });
+    } else if(hyp && hyp.error){
+      const div = document.createElement("div");
+      div.style.cssText = "font-size:12px;color:#9ca3af;margin-top:6px";
+      div.textContent = "（假设生成失败：" + hyp.error + "）";
+      panel.appendChild(div);
+    }
+  }catch(e){
+    panel.textContent = "画像加载失败：" + e;
+  }
+}
+document.getElementById("profiletoggle").onclick = () => {
+  const panel = document.getElementById("profilepanel");
+  const showing = panel.style.display !== "none";
+  panel.style.display = showing ? "none" : "";
+  if(!showing) loadProfile();
+};
 
 /* ---- 对话模式 ----------------------------------------------------------- */
 const conv = { sessionId: null, busy: false };

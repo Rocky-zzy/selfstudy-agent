@@ -379,6 +379,15 @@ def rebuild(user_id: str = DEFAULT_USER,
     baseline["score_dist"] = score_dist
     baseline["policy"] = "personal" if n_sessions >= N_PERSONAL else "global"
 
+    # OLM 通用否认（teaching/lean 与 followup_direction 的特例在各自段落处理；
+    # 其余族的 key 直接从 value 里剔除——原始证据仍在 evidence 里，可审计）
+    for fam_name in ("terminology", "synthesis"):
+        dk = denied_keys.get(fam_name, set())
+        if dk:
+            fam = prefs[fam_name]
+            fam["value"] = {k: v for k, v in fam["value"].items() if k not in dk}
+            fam["user_denied"] = True
+
     # 置信度：有条目=0.3（硬通道单通道，M19：未经互证不许高）；用户确认过=+0.3
     for name, fam in prefs.items():
         if fam["value"]:
@@ -512,12 +521,15 @@ def summarize(p: dict) -> dict:
     prefs = p.get("preferences") or {}
     b = p.get("baseline") or {}
     lines: list[str] = []
+    # refs 与 lines 等长：可纠正的行带 "family/key"（前端据此发 /api/profile/correct）
+    refs: list[str | None] = []
     denied: list[str] = []
 
     tv = (prefs.get("teaching") or {}).get("value") or {}
     if tv.get("user_denied"):
         denied.append("teaching/lean")
         lines.append("讲法：你否认过这条倾向，已忽略。")
+        refs.append(None)
     elif tv.get("lean"):
         o = tv.get("outcome") or {}
         hi = tv["lean"]
@@ -530,8 +542,10 @@ def summarize(p: dict) -> dict:
         lines.append(f"讲法：最近更吃「{TEACHING_LABELS.get(hi, hi)}」档"
                      f"（加权均分 {o[hi].get('weighted_mean')} vs {cmp_txt}；"
                      f"近 21 天：{recent_txt}）。依据：{tv.get('lean_basis', '')}")
+        refs.append("teaching/lean")
     else:
         lines.append("讲法：还没有足够的评分差异，不预设倾向（冷启动守卫）。")
+        refs.append(None)
 
     fv = (prefs.get("followup_direction") or {}).get("value") or {}
     counts = fv.get("counts") or {}
@@ -545,29 +559,35 @@ def summarize(p: dict) -> dict:
         promoted = fv.get("promoted") or []
         extra = "（跨 ≥3 章出现，已算稳定特征）" if any(d in promoted for d, _ in top) else ""
         lines.append(f"追问方向：更常问{names}类问题{extra}。")
+        refs.append(None)  # 聚合行不可整行否认；单方向否认走数据侧
     for d in sorted(denied_dirs):
         denied.append(f"followup_direction/{d}")
         lines.append(f"追问方向「{d}」：你否认过，已忽略。")
+        refs.append(None)
 
     syn = (prefs.get("synthesis") or {}).get("value") or {}
     if syn.get("lecture_generated"):
         lines.append(f"综合件：生成过 {syn['lecture_generated']} 次讲义。")
+        refs.append("synthesis/lecture_generated")
     term = (prefs.get("terminology") or {}).get("value") or {}
     if term.get("term_friction"):
         lines.append(f"术语：原因栏提到术语 {term['term_friction']} 次。")
+        refs.append("terminology/term_friction")
     rh = (prefs.get("rhythm") or {}).get("value") or {}
     if rh.get("n_sessions"):
         gap = rh.get("mean_gap_days")
         lines.append("节奏：共 "
                      f"{rh['n_sessions']} 次学习会话"
                      + (f"，平均间隔 {gap} 天。" if gap is not None else "。"))
+        refs.append(None)
     lines.append("基线：" + (
         f"已攒 {b.get('n_sessions', 0)} 个会话，个人基线启用。"
         if b.get("policy") == "personal"
         else f"才 {b.get('n_sessions', 0)} 个会话，先用全局默认（攒够 {N_PERSONAL} 个换个人基线）。"))
+    refs.append(None)
 
     return {"user_id": p.get("user_id"), "generated_at": _now(),
-            "lines": lines, "denied": denied}
+            "lines": lines, "refs": refs, "denied": denied}
 
 
 def profile_path(user_id: str = DEFAULT_USER) -> Path:

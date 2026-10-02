@@ -139,6 +139,7 @@ def main() -> int:
     sent_bodies: list[str] = []
     lecture_rate_bodies: list[str] = []
     rate_turn_bodies: list[str] = []
+    correct_bodies: list[str] = []
     chat_calls = 0
 
     try:
@@ -212,6 +213,18 @@ def main() -> int:
                                   body=json.dumps(_fake_ask(), ensure_ascii=False))
             elif "/api/rate_turn" in url:
                 rate_turn_bodies.append(route.request.post_data or "")
+                route.fulfill(status=200, content_type="application/json",
+                              body=json.dumps({"ok": True, "saved": "ui"}, ensure_ascii=False))
+            elif "/api/profile/summary" in url:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "lines": ["讲法：还没有足够的评分差异，不预设倾向（冷启动守卫）。",
+                              "术语：原因栏提到术语 1 次。"],
+                    "refs": [None, "terminology/term_friction"],
+                    "denied": [], "user_id": "default",
+                    "hypotheses": {"skipped": "dry-run"},
+                }, ensure_ascii=False))
+            elif "/api/profile/correct" in url:
+                correct_bodies.append(route.request.post_data or "")
                 route.fulfill(status=200, content_type="application/json",
                               body=json.dumps({"ok": True, "saved": "ui"}, ensure_ascii=False))
             elif "/api/chat" in url:
@@ -487,6 +500,24 @@ def main() -> int:
         # 会话历史请求体：第二次请求应带 session_id
         chat_bodies = []
         # （chat 请求体在 handle 里没存；用 page.evaluate 直接读 conv.sessionId 已足够）
+
+        # 第 8 轮：我的画像（内测 OLM）——展开、渲染行、可纠正行发 correct 请求
+        print("第 8 轮：我的画像面板（展开 → 渲染 → 纠正请求）")
+        page.click("#profiletoggle")
+        page.wait_for_timeout(600)
+        check(page.evaluate("() => document.getElementById('profilepanel').style.display") != "none",
+              "点开后画像面板可见")
+        rows = page.locator("#profilepanel .prow")
+        check(rows.count() == 2, f"summary 行全部渲染（{rows.count()} 行）")
+        # 只有带 ref 的行（第 2 行）有 👍/👎
+        check(page.locator("#profilepanel button[title='这条不对']").count() == 1,
+              "可纠正行才有 👍/👎（refs=None 的行没有按钮）")
+        page.locator("#profilepanel button[title='这条不对']").first.click()
+        page.wait_for_timeout(500)
+        cb = [_json.loads(b) for b in correct_bodies if b]
+        check(bool(cb) and cb[-1].get("family") == "terminology"
+              and cb[-1].get("key") == "term_friction" and cb[-1].get("verdict") == "不对",
+              f"纠正走了 /api/profile/correct 且带上 family/key（{cb[-1] if cb else '无请求'}）")
 
     pw.stop()
     print("=" * 72)

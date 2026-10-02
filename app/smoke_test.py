@@ -658,6 +658,19 @@ def main() -> int:
         s = profile_mod.summarize(pB)
         check(bool(s.get("lines")) and any("已忽略" in ln for ln in s["lines"]),
               f"summary 人话行且标注被否认条目（{s['lines'][:1]}）")
+        check(len(s.get("refs") or []) == len(s.get("lines") or []),
+              "summary 的 refs 与 lines 等长（前端按行发纠正请求的依据）")
+        # 通用否认（terminology/synthesis 族）：key 剔除 + user_denied
+        with cpath.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": "2026-10-02T12:31:00", "family": "terminology",
+                                "key": "term_friction", "verdict": "不对",
+                                "note": "[smoke test]"}, ensure_ascii=False) + "\n")
+        pC = profile_mod.rebuild(user_id="m1", sessions_dir=sdir2,
+                                 ratings_path=rpath2, corrections_path=cpath,
+                                 save=False)
+        tmC = pC["preferences"]["terminology"]
+        check(not tmC["value"].get("term_friction") and tmC.get("user_denied") is True,
+              "通用否认：术语条目剔除 + user_denied（原始证据仍在 evidence）")
     finally:
         shutil.rmtree(tmp2, ignore_errors=True)
 
