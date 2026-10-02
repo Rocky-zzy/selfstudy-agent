@@ -21,7 +21,9 @@ APP_DIR = Path(__file__).resolve().parent
 ROOT = APP_DIR.parent
 sys.path.insert(0, str(APP_DIR))
 
-from demo_app import DATA_DIR, RATINGS_PATH, flask_app, load_dotenv  # noqa: E402
+from demo_app import (  # noqa: E402
+    DATA_DIR, RATINGS_PATH, SESSIONS_DIR, flask_app, load_dotenv,
+)
 from generator import GenConfig  # noqa: E402
 
 OK, BAD = "  [OK] ", "  [!!] "
@@ -484,6 +486,111 @@ def main() -> int:
                                     "question": "x", "teaching": "brief",
                                     "session_id": "sess_不存在的会话"})
     check(r.status_code == 409, "chat 对不存在的 session 报 409")
+    # 自清理：dry-run 契约保存的是空骨架（不含轮次），测试后删掉——
+    # 不然骨架会被画像 baseline 当成真实会话（n_sessions 虚高，静默污染）。
+    _skel = SESSIONS_DIR / f"{_sid}.json"
+    if _skel.exists():
+        try:
+            _skel_data = json.loads(_skel.read_text(encoding="utf-8"))
+            if not _skel_data.get("turns"):
+                _skel.unlink()
+                check(True, "smoke 自清理：dry-run 空骨架已删（不污染真实 S1/baseline）")
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    print("=" * 72)
+    print("3h) 画像 M0 骨架：派生视图 + 硬信号通道（docs/20 v3，无 LLM、不碰生成）")
+    # 模块名避开 stdlib 的 profile（profiler）；app/ 在 sys.path 首位，仍防将来踩坑
+    import student_profile as profile_mod
+
+    # (1) schema：四区块 + baseline
+    p0 = profile_mod.default_profile()
+    check(all(k in p0 for k in ("preferences", "cognition", "process",
+                                "metacognition", "baseline")),
+          "画像 schema：preferences/cognition/process/metacognition/baseline 齐全")
+
+    # (2)-(7) 在临时目录里造原始存储（S1 两会话 + S2 三行，其一为 smoke 行）
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="profile_smoke_"))
+    try:
+        sdir = tmp / "sessions"
+        sdir.mkdir()
+        (sdir / "sess_a.json").write_text(json.dumps({
+            "session_id": "sess_a", "material": "rosen-ch1", "lecture": "1.1",
+            "created": "2026-10-01T10:00:00",
+            "turns": [
+                {"turn_id": "t01", "question": "什么是命题的否定？",
+                 "answer": "……", "teaching": "detailed"},
+                {"turn_id": "t02", "question": "我还是不明白，再讲一遍量词的否定",
+                 "answer": "……", "teaching": "detailed"},
+            ]}, ensure_ascii=False), encoding="utf-8")
+        (sdir / "sess_b.json").write_text(json.dumps({
+            "session_id": "sess_b", "material": "rosen-ch1", "lecture": "1.2",
+            "created": "2026-10-02T10:00:00",
+            "turns": [
+                {"turn_id": "t01", "question": "给个代码例子看看",
+                 "answer": "……", "teaching": "brief"},
+            ]}, ensure_ascii=False), encoding="utf-8")
+        rpath = tmp / "ratings.jsonl"
+        _rows = [
+            {"ts": "2026-10-01T10:05:00", "trace_id": "tr1", "condition": "chat",
+             "teaching": "detailed", "score": 4, "reason": "", "material": "rosen-ch1"},
+            {"ts": "2026-10-01T10:06:00", "trace_id": "tr2", "condition": "chat",
+             "teaching": "brief", "score": 2, "reason": "[smoke test] 应被排除",
+             "material": "rosen-ch1"},
+            {"ts": "2026-10-02T10:05:00", "trace_id": "tr3", "condition": "lecture",
+             "teaching": "lecture", "score": 5, "reason": "术语讲得很清楚",
+             "material": "rosen-ch1"},
+        ]
+        rpath.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in _rows),
+            encoding="utf-8")
+
+        p1 = profile_mod.rebuild(user_id="smoke", sessions_dir=sdir,
+                                 ratings_path=rpath, save=False)
+        # 幂等：同一份原始数据重建两次，结果完全一致（派生视图的铁律）
+        p2 = profile_mod.rebuild(user_id="smoke", sessions_dir=sdir,
+                                 ratings_path=rpath, save=False)
+        check(p1 == p2, "重建幂等：两次结果完全一致（画像不含任何不可再生态）")
+
+        tval = p1["preferences"]["teaching"]["value"]
+        check(tval.get("detailed") == 1 and "brief" not in tval,
+              f"P1 讲法分布只数真实评分行（{tval}；smoke 行与 lecture 行不进此口径）")
+        check(p1["preferences"]["synthesis"]["value"].get("lecture_generated") == 1,
+              "P3 综合件：讲义生成计数 1")
+        check(p1["preferences"]["terminology"]["value"].get("term_friction") == 1,
+              "P4 术语：原因栏命中 1 次")
+        dirs = p1["preferences"]["followup_direction"]["value"]
+        check(dirs.get("code") == 1 and dirs.get("example") == 1,
+              f"P2 追问方向多标签计数（{dirs}）")
+        check(p1["process"]["question_types"].get("confusion") == 1,
+              "问型计数：confusion 1 次（与策略层同一规则源）")
+        c11 = (p1["cognition"]["sections"].get("1.1") or {})
+        c12 = (p1["cognition"]["sections"].get("1.2") or {})
+        check(c11.get("hypothesis") == "证据提示困惑",
+              f"节 1.1 接触假设 = 证据提示困惑（实际 {c11.get('hypothesis')!r}）")
+        check(c12.get("hypothesis") == "接触未反应",
+              f"节 1.2 接触假设 = 接触未反应（实际 {c12.get('hypothesis')!r}）")
+        evs = [e for fam in p1["preferences"].values()
+               for e in fam.get("evidence", [])]
+        check(bool(evs) and all(e.get("src") in ("s1", "s2") for e in evs),
+              f"偏好条目全部带 s1/s2 证据指针（共 {len(evs)} 条）")
+        b = p1["baseline"]
+        check(b["n_sessions"] == 2 and b["policy"] == "global",
+              f"baseline：n_sessions={b['n_sessions']}，未攒够 N_PERSONAL → {b['policy']}")
+        check(b["score_dist"].get("4") == 1 and b["score_dist"].get("5") == 1
+              and b["score_dist"].get("2", 0) == 0,
+              f"baseline 分数分布排除 smoke 行（{b['score_dist']}）")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # (8) 读接口：GET /api/profile 可用（M1 OLM 的地基；M0 只读）
+    r = cli.get("/api/profile")
+    check(r.status_code == 200, f"GET /api/profile -> {r.status_code}")
+    pj = r.get_json() or {}
+    check("preferences" in pj and "baseline" in pj,
+          "/api/profile 返回画像（preferences/baseline 在场）")
 
     if no_model:
         print("=" * 72)

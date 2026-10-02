@@ -50,6 +50,7 @@ from graph_inject import (  # noqa: E402
     wrap,
 )
 import policy as policy_mod  # noqa: E402  阶段二策略层（规则版）
+import student_profile as profile_mod  # noqa: E402  阶段三画像（M0：纯记录，不碰生成）
 
 DATA_DIR = ROOT / "data"
 RATINGS_PATH = DATA_DIR / "ratings.jsonl"
@@ -713,6 +714,18 @@ def api_chat():
     })
 
 
+def _profile_refresh() -> None:
+    """评分落盘后重建画像（S1+S2 → 派生视图，幂等；docs/00 步骤 8）。
+
+    失败只打日志——画像任何问题都不许影响评分主流程。M0 阶段画像对生成零影响。
+    """
+    try:
+        profile_mod.rebuild()
+        print("[profile] 已从 S1+S2 重建画像")
+    except Exception as e:
+        print(f"[profile] 重建失败（不影响评分）：{type(e).__name__}: {e}")
+
+
 @flask_app.post("/api/rate_turn")
 def api_rate_turn():
     """对话模式的每轮评分（可评可跳）。写 S2（ratings.jsonl，condition="chat"），
@@ -760,6 +773,7 @@ def api_rate_turn():
     turn["score"] = score
     turn["reason"] = reason
     _session_save(s)
+    _profile_refresh()
     return jsonify({"ok": True, "saved": row["ts"], "path": str(RATINGS_PATH)})
 
 
@@ -837,6 +851,7 @@ def api_rate():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with RATINGS_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    _profile_refresh()
     return jsonify({"ok": True, "saved": row["ts"], "path": str(RATINGS_PATH)})
 
 
@@ -978,7 +993,19 @@ def api_lecture_rate():
     }
     with RATINGS_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    _profile_refresh()
     return jsonify({"ok": True, "saved": row["ts"], "path": str(RATINGS_PATH)})
+
+
+@flask_app.get("/api/profile")
+def api_profile():
+    """学生画像（派生视图，只读）。
+
+    M0 阶段（docs/00 步骤 8）：仅供用户本人查看与自检（OLM 的地基），**不参与
+    生成**——标杆锚定（docs/20 §7.2）的消费机制先设计、后接通、再实测。
+    每次读取都先对 S1+S2 重建一遍：派生视图永不允许比真相源旧。
+    """
+    return jsonify(profile_mod.get_or_rebuild())
 
 
 @flask_app.get("/api/stats")
