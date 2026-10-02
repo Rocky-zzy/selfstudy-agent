@@ -61,3 +61,6 @@ data/lectures/
 
 # S1 会话存储（对话记忆，运行态不入库）
 data/sessions/
+
+# 阶段三学生画像（派生视图，运行态不入库；可随时从 S1+S2 重建）
+data/profile/
