@@ -631,6 +631,7 @@ def api_chat():
         return jsonify({"error": f"读取课件失败：{type(e).__name__}: {e}"}), 500
 
     graph_note = ""
+    graph_ids: list[str] = []  # M2-a：本轮讲解的知识结构节点（ids[0]=主干），随 turn 落 S1
     scope = GRAPH_SCOPE_BY_MATERIAL.get(material_key)
     if scope:
         try:
@@ -638,6 +639,7 @@ def api_chat():
             inj, ids = build_injection(g, [c.chunk_id for c in pool], question)
             if inj:
                 context = context + "\n\n" + wrap(inj)
+                graph_ids = ids
                 graph_note = (f"已注入 {len(ids)} 个知识结构节点（主干：{ids[0]}）" if ids
                               else "只注入了本节知识点目录")
         except GraphError:
@@ -691,6 +693,7 @@ def api_chat():
             "ts": datetime.now().isoformat(timespec="seconds"),
             "teaching": teaching, "policy_names": policy_names,
             "citations": [c.chunk_id for c in pool],
+            "graph_targets": graph_ids,
             "truncated": r.truncated}
     s["turns"].append(turn)
     if lecture and s.get("lecture") != lecture:

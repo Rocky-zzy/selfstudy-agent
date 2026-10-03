@@ -243,6 +243,9 @@ def rebuild(user_id: str = DEFAULT_USER,
             s_evidence: list[dict] = []
             has_confusion = False
             has_good_self_score = False
+            # M2-a：节点级接触状态机（硬信号通道）。graph_targets 是讲解时系统已知的
+            # "这轮在讲哪些节点"（ids[0]=主干）。旧会话没有该字段 → 自然跳过，向后兼容。
+            node_flags: dict[str, dict] = {}
             for t in turns:
                 q = t.get("question") or ""
                 qt = _classify_question(q, t.get("teaching") or "")
@@ -262,8 +265,30 @@ def rebuild(user_id: str = DEFAULT_USER,
                         fam["value"]["lectures"][d][lec] = \
                             fam["value"]["lectures"][d].get(lec, 0) + 1
                     fam["evidence"].append(ptr)
+                # 节点级信号：接触记到全部注入节点；困惑/好自评只记主干（ids[0]）
+                targets = [x for x in (t.get("graph_targets") or []) if x]
+                if targets:
+                    for tid in targets:
+                        node_flags.setdefault(
+                            tid, {"confusion": False, "good": False, "evidence": []})
+                        node_flags[tid]["evidence"].append(ptr)
+                    if qt == "confusion":
+                        node_flags[targets[0]]["confusion"] = True
+                    if isinstance(t.get("score"), int) and t["score"] >= 4:
+                        node_flags[targets[0]]["good"] = True
                 if isinstance(t.get("score"), int) and t["score"] >= 4:
                     has_good_self_score = True
+
+            # 节点级假设落位（M19：硬信号单通道，置信度封顶 0.3，等 M2-b LLM 通道互证）
+            for tid, fl in node_flags.items():
+                prev = p["cognition"]["nodes"].get(tid) or {}
+                hyp = ("证据提示困惑" if fl["confusion"]
+                       else ("自评支持理解" if fl["good"] else "接触未反应"))
+                p["cognition"]["nodes"][tid] = {
+                    "hypothesis": hyp, "confidence": 0.3,
+                    "evidence": list(prev.get("evidence") or []) + fl["evidence"],
+                    "updated_at": now,
+                }
 
             # 节级接触假设（A 层 v0；节点级归属是 M2 的管道）
             if lec:

@@ -720,6 +720,52 @@ def main() -> int:
     hyp = (r.get_json() or {}).get("hypotheses") or {}
     check(hyp.get("skipped") == "dry-run", f"dry-run 明示跳过软通道（{hyp}）")
 
+    print("-" * 72)
+    print("3k) 画像 M2-a：节点级接触状态机（graph_targets 硬信号通道；LLM 通道是 M2-b）")
+    tmpk = Path(tempfile.mkdtemp(prefix="profile_m2a_"))
+    try:
+        sk = tmpk / "sessions"
+        sk.mkdir()
+        (sk / "s1.json").write_text(json.dumps({
+            "session_id": "s1", "material": "m", "lecture": "1.4",
+            "created": "2026-10-03T10:00:00",
+            "turns": [
+                {"turn_id": "t01", "question": "量词这一段我没懂", "answer": "……",
+                 "teaching": "detailed",
+                 "graph_targets": ["s14__predicate", "s13__propositional_function"]},
+                {"turn_id": "t02", "question": "懂了，谢谢", "answer": "……",
+                 "teaching": "detailed", "graph_targets": ["s14__predicate"],
+                 "score": 4},
+            ]}, ensure_ascii=False), encoding="utf-8")
+        pK = profile_mod.rebuild(user_id="m2a", sessions_dir=sk,
+                                 ratings_path=tmpk / "r.jsonl",
+                                 corrections_path=tmpk / "c.jsonl", save=False)
+        nd = pK["cognition"]["nodes"]
+        check(nd.get("s14__predicate", {}).get("hypothesis") == "证据提示困惑",
+              f"主干节点：困惑信号优先于后续好自评（{nd.get('s14__predicate', {}).get('hypothesis')}）")
+        check(nd.get("s13__propositional_function", {}).get("hypothesis") == "接触未反应",
+              "被展开的次要节点：只记接触（困惑只归主干）")
+        ev = nd.get("s14__predicate", {}).get("evidence") or []
+        check(len(ev) == 2 and all(e.get("src") == "s1" for e in ev),
+              f"节点证据指针齐全（{len(ev)} 条，均可溯源到轮次）")
+        check("1.4" in (pK["cognition"]["sections"] or {}),
+              "节级聚合照常工作（旧字段向后兼容）")
+        # 向后兼容：没有 graph_targets 的旧会话不产生节点记录
+        tmpk2 = tmpk / "old"
+        (tmpk2 / "sessions").mkdir(parents=True)
+        (tmpk2 / "sessions" / "s0.json").write_text(json.dumps({
+            "session_id": "s0", "material": "m", "lecture": "1.1",
+            "created": "2026-10-01T10:00:00",
+            "turns": [{"turn_id": "t01", "question": "什么是命题", "answer": "……",
+                       "teaching": "brief"}]}, ensure_ascii=False), encoding="utf-8")
+        pOld = profile_mod.rebuild(user_id="m2a_old", sessions_dir=tmpk2 / "sessions",
+                                   ratings_path=tmpk2 / "r.jsonl",
+                                   corrections_path=tmpk2 / "c.jsonl", save=False)
+        check(pOld["cognition"]["nodes"] == {},
+              "旧会话（无 graph_targets 字段）→ nodes 为空，不报错不脑补")
+    finally:
+        shutil.rmtree(tmpk, ignore_errors=True)
+
     if no_model:
         print("=" * 72)
         print("--no-model：跳过真实模型调用")
