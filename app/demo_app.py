@@ -1014,6 +1014,7 @@ def api_profile_summary():
     每行带依据，被用户否认的条目标注"已忽略"。只读，不参与生成。
 
     ?llm=1 追加软通道假设（读原因栏，展示用、不落盘——student_profile 模块头）；
+    软通道走 GLM 辅助通道（app/llm.py，用户 2026-10-03 拍板的分工）；
     dry-run 下明确 skipped（不烧钱），失败降级为 hypotheses.error 不影响基础行。
     """
     prof = profile_mod.get_or_rebuild()
@@ -1022,14 +1023,7 @@ def api_profile_summary():
         if flask_app.config.get("DRY_RUN"):
             out["hypotheses"] = {"skipped": "dry-run"}
         else:
-            cfg = GenConfig.from_env()
-            if not cfg.api_key:
-                out["hypotheses"] = {"error": "服务器没有读到 DEEPSEEK_API_KEY"}
-            else:
-                try:
-                    out["hypotheses"] = profile_mod.soft_hypotheses(prof, cfg)
-                except Exception as e:
-                    out["hypotheses"] = {"error": f"{type(e).__name__}: {e}"}
+            out["hypotheses"] = profile_mod.soft_hypotheses(prof)
     return jsonify(out)
 
 

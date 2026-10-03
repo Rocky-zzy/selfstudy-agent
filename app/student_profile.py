@@ -495,20 +495,22 @@ def merge_soft(p: dict, hyps: list[dict], reasons: list[str]) -> list[dict]:
     return out
 
 
-def soft_hypotheses(p: dict, cfg, ratings_path: Path = RATINGS_PATH,
+def soft_hypotheses(p: dict, cfg=None, ratings_path: Path = RATINGS_PATH,
                     max_reasons: int = 30) -> dict:
-    """跑一次软通道：原因栏 → LLM → 偏好假设（带互证标记）。不落盘。"""
-    from generator import _client  # 延迟导入：本模块无 LLM 依赖也要能 import
+    """跑一次软通道：原因栏 → LLM → 偏好假设（带互证标记）。不落盘。
+
+    走 GLM 辅助通道（app/llm.py；用户 2026-10-03 拍板：辅助推断一律 GLM，
+    讲解生成才用 deepseek）。
+    """
+    import llm as llm_mod  # 辅助通道模块（无 GLM key 时返回明确 error，不借用 DS）
 
     reasons = recent_reasons(ratings_path, max_reasons)
     if not reasons:
         return {"hypotheses": [], "note": "原因栏还没有文本，无假设可提"}
-    client = _client(cfg)
-    resp = client.chat.completions.create(
-        model=cfg.model, temperature=0.2, max_tokens=800,
-        messages=[{"role": "system", "content": SOFT_SYSTEM},
-                  {"role": "user", "content": soft_prompt(reasons)}])
-    text = resp.choices[0].message.content or ""
+    cfg = cfg or llm_mod.aux_config()
+    text, err = llm_mod.chat(cfg, SOFT_SYSTEM, soft_prompt(reasons))
+    if err:
+        return {"error": err}
     hyps = merge_soft(p, parse_soft_response(text), reasons)
     return {"hypotheses": hyps, "n_reasons": len(reasons), "model": cfg.model}
 
