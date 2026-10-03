@@ -47,6 +47,12 @@ LEAN_MIN_DIFF = 1.0        # 加权均分差 ≥1.0 才算倾向
 TEACHING_LABELS = {"brief": "概览", "detailed": "详细", "followup": "追问"}
 FAMILIES = ("teaching", "followup_direction", "synthesis", "terminology", "rhythm")
 
+# —— M2 参数（docs/20 §3.1 A2 误解档案；docs/00 步骤 8）——
+MC_HOPS = 2            # 候选缩小：主干节点 + 前置链 2 层（用户 2026-10-03 批准的结构过滤）
+MC_MAX_CANDIDATES = 40  # 候选上限（保险丝；正常 <30）
+MC_ANSWER_TRUNC = 4000  # 推断输入里讲解全文的截断（与对话历史块同口径）
+CONFIRM_MIN_SESSIONS = 2  # 跨 ≥2 个独立会话再犯 →「已确认」（docs/20 §3.1 状态机）
+
 # P2 追问方向的关键词规则（v0 硬通道；多标签：一问可同时命中多个方向）。
 # 层次：L-深（个性层）的分布，只计数不做类型标签（docs/20 §7.1）。
 DIRECTION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -421,6 +427,36 @@ def rebuild(user_id: str = DEFAULT_USER,
             fam["updated_at"] = now
             fam["confidence"] = min(0.3 + (0.3 if name in confirmed_families else 0.0), 0.9)
     p["process"]["question_types"] = qtypes
+    # S4：误解推断缓存 → cognition.misconceptions（确定性重放；只有「疑似」入库；
+    # 同一易错点跨 ≥CONFIRM_MIN_SESSIONS 个独立会话再犯 →「已确认」，docs/20 §3.1）
+    mc_rows = load_inferences(s4_path, "misconception")
+    if mc_rows:
+        per_key: dict[str, dict] = {}
+        for row in mc_rows:
+            ref = row.get("inputs_ref") or {}
+            sid = str(ref.get("session") or "")
+            for item in (row.get("output") or {}).get("items") or []:
+                if item.get("verdict") != "疑似":
+                    continue
+                k = str(item.get("key") or "")
+                e = per_key.setdefault(k, {"sessions": set(), "evidence": [], "conf": 0.0})
+                e["sessions"].add(sid)
+                e["evidence"].append({"session": sid, "turn": ref.get("turn"),
+                                      "quote": item.get("quote"),
+                                      "confidence": item.get("confidence", 0.5),
+                                      "ts": row.get("ts")})
+                try:
+                    e["conf"] = max(e["conf"], float(item.get("confidence") or 0.5))
+                except (TypeError, ValueError):
+                    pass
+        for k, e in per_key.items():
+            p["cognition"]["misconceptions"][k] = {
+                "status": "已确认" if len(e["sessions"]) >= CONFIRM_MIN_SESSIONS else "疑似",
+                "confidence": e["conf"],
+                "n_sessions": len(e["sessions"]),
+                "evidence": e["evidence"],
+                "updated_at": now,
+            }
     # S4：辅助推断缓存 → 展示用假设（确定性重放；执行者=ZCode 子代理，应用不调 LLM）
     p["display_hypotheses"] = soft_from_cache(p, s4_path, Path(ratings_path))
     p["updated_at"] = now
@@ -621,6 +657,183 @@ def soft_from_cache(p: dict, s4_path: Path | None = None,
             "hypotheses": merge_soft(p, row.get("output") or [], reasons)}
 
 
+# ---------------------------------------------------------------------------
+# M2-b：误解档案管道（docs/20 §3.1 A2；Eedi 三段式的结构过滤变体，用户已批准）。
+# 生成假设→确认由 ZCode 子代理执行（GLM token）；应用做确定性的事：
+# 选触发轮、算候选集（节点归属+前置链，不引入嵌入）、算指纹、机械验证、写 S4。
+# ---------------------------------------------------------------------------
+
+_MC_GRAPH_CACHE: dict[str, dict | None] = {}
+
+
+def _graph(scope: str) -> dict | None:
+    """带缓存的图加载；图缺失/损坏 → None（该素材无候选，不挡重建，不报错）。"""
+    if scope not in _MC_GRAPH_CACHE:
+        try:
+            from graph_inject import load_graph
+            _MC_GRAPH_CACHE[scope] = load_graph(scope)
+        except Exception:
+            _MC_GRAPH_CACHE[scope] = None
+    return _MC_GRAPH_CACHE[scope]
+
+
+def _scope_for(material: str) -> str | None:
+    try:
+        from graph_inject import GRAPH_SCOPE_BY_MATERIAL
+        return GRAPH_SCOPE_BY_MATERIAL.get(material)
+    except Exception:
+        return None
+
+
+def misconception_candidates(graph: dict, node_id: str, hops: int = MC_HOPS) -> list[dict]:
+    """候选集 = 主干节点自己的易错点 + 前置链 hops 层内的易错点。
+
+    结构过滤替代嵌入检索（用户 2026-10-03 批准的偏离；代价=管道效度必须由
+    M2-c 反事实测试自证）。BFS 顺序去重，上限 MC_MAX_CANDIDATES。
+    key 格式："节点id#序号"（图里易错点没有独立 id，序号即身份）。
+    """
+    nodes = {n.get("id"): n for n in graph.get("nodes") or []}
+    out: list[dict] = []
+    seen: set[str] = set()
+    frontier = [node_id]
+    visited: set[str] = set()
+    for _ in range(hops + 1):
+        nxt: list[str] = []
+        for nid in frontier:
+            if not nid or nid in visited or nid not in nodes:
+                continue
+            visited.add(nid)
+            for i, text in enumerate(nodes[nid].get("misconceptions") or []):
+                key = f"{nid}#{i}"
+                if key not in seen:
+                    seen.add(key)
+                    out.append({"key": key, "text": text, "node": nid})
+            nxt.extend(nodes[nid].get("prerequisites") or [])
+        if not nxt:
+            break
+        frontier = nxt
+    return out[:MC_MAX_CANDIDATES]
+
+
+def _qualifying_mc_turn(s: dict) -> dict | None:
+    """触发条件（docs/20 §3.3 成本控制）：confusion 问型或评分≤2，且有节点归属；
+    每会话只取第一个（确定性，每会话最多推断 1 次）。"""
+    for t in s.get("turns") or []:
+        targets = [x for x in (t.get("graph_targets") or []) if x]
+        if not targets:
+            continue  # M2-a 之前的旧轮次无归属，跳过（不脑补归属）
+        qt = _classify_question(t.get("question") or "", t.get("teaching") or "")
+        low = isinstance(t.get("score"), int) and t["score"] <= 2
+        if qt == "confusion" or low:
+            return t
+    return None
+
+
+def _mc_dialogue(s: dict, t: dict) -> str:
+    parts = [f"学生：{t.get('question') or ''}",
+             f"讲解：{(t.get('answer') or '')[:MC_ANSWER_TRUNC]}"]
+    if isinstance(t.get("score"), int):
+        parts.append(f"学生自评：{t['score']}/5")
+    if t.get("reason"):
+        parts.append(f"学生解释：{t['reason']}")
+    return "\n".join(parts)
+
+
+def _mc_fingerprint(session_id: str, turn_id: str, dialogue: str,
+                    candidates: list[dict]) -> str:
+    import hashlib
+    payload = "\n---\n".join(
+        [session_id, turn_id, dialogue]
+        + [f"{c['key']}\n{c['text']}" for c in candidates])
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def pending_misconceptions(sessions_dir: Path = SESSIONS_DIR,
+                           s4_path: Path | None = None) -> list[dict]:
+    """待推断的误解任务（确定性）：触发轮 + 候选集 + 对话原文 + 指纹；有缓存则跳过。"""
+    known = {r.get("fingerprint") for r in load_inferences(s4_path, "misconception")}
+    if not Path(sessions_dir).exists():
+        return []
+    tasks: list[dict] = []
+    for f in sorted(Path(sessions_dir).glob("*.json")):
+        try:
+            s = json.loads(f.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        t = _qualifying_mc_turn(s)
+        if t is None:
+            continue
+        scope = _scope_for(s.get("material") or "")
+        if not scope:
+            continue
+        g = _graph(scope)
+        if not g:
+            continue
+        targets = [x for x in (t.get("graph_targets") or []) if x]
+        cands = misconception_candidates(g, targets[0])
+        if not cands:
+            continue
+        dialogue = _mc_dialogue(s, t)
+        sid = s.get("session_id") or f.stem
+        fp = _mc_fingerprint(sid, t.get("turn_id") or "", dialogue, cands)
+        if fp in known:
+            continue
+        tasks.append({"kind": "misconception", "fingerprint": fp,
+                      "session": sid, "turn": t.get("turn_id") or "",
+                      "node": targets[0], "dialogue": dialogue,
+                      "candidates": cands,
+                      "score": t.get("score"), "reason": t.get("reason") or ""})
+    return tasks
+
+
+def apply_misconception(results: list[dict], fingerprint: str,
+                        model: str = "zcode-glm-subagent",
+                        path: Path | None = None,
+                        sessions_dir: Path = SESSIONS_DIR) -> dict:
+    """机械验证子代理的误解判定并写入 S4（append-only）。
+
+    验证（全部机械，代码说了算）：key 必须在候选集内、quote 必须逐字在对话原文里、
+    只有 verdict=「疑似」入档案（「不像」只留在产出行里供审计）。
+    path 是 S4 文件——写入、去重检查、pending 匹配**必须用同一个文件**
+    （第一版读写用了两个参数，重复检查查了别的文件，幂等闸门静默失效——已修）。
+    """
+    s4f = Path(path) if path else S4_PATH
+    task = next((t for t in pending_misconceptions(sessions_dir, s4f)
+                 if t["fingerprint"] == fingerprint), None)
+    if task is None:
+        return {"ok": False, "error": "无匹配的待推断任务（指纹不匹配或已缓存）"}
+    if any(r.get("fingerprint") == fingerprint
+           for r in load_inferences(s4f, "misconception")):
+        return {"ok": False, "error": "该指纹已有缓存（重复 apply，拒绝）"}
+    valid_keys = {c["key"] for c in task["candidates"]}
+    accepted: list[dict] = []
+    rejected: list[dict] = []
+    for item in results or []:
+        it = dict(item)
+        if it.get("verdict") != "疑似":
+            continue
+        if it.get("key") not in valid_keys:
+            rejected.append({**it, "reject_reason": "key 不在候选集内"})
+            continue
+        if not (it.get("quote") and it["quote"] in task["dialogue"]):
+            rejected.append({**it, "reject_reason": "quote 不在对话原文里（不脑补红线）"})
+            continue
+        accepted.append({"key": it["key"], "verdict": "疑似", "quote": it["quote"],
+                         "confidence": it.get("confidence", 0.5),
+                         "note": str(it.get("note") or "")})
+    if accepted:
+        s4f.parent.mkdir(parents=True, exist_ok=True)
+        row = {"kind": "misconception", "fingerprint": fingerprint, "ts": _now(),
+               "model": model,
+               "inputs_ref": {"session": task["session"], "turn": task["turn"],
+                              "node": task["node"]},
+               "output": {"items": accepted}}
+        with s4f.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return {"ok": True, "accepted": len(accepted), "rejected": rejected,
+            "fingerprint": fingerprint}
+
+
 def summarize(p: dict) -> dict:
     """画像 → 人话版（OLM 呈现的地基，docs/20 §3.3；内测期对用户本人开放）。
 
@@ -687,6 +900,13 @@ def summarize(p: dict) -> dict:
         lines.append("节奏：共 "
                      f"{rh['n_sessions']} 次学习会话"
                      + (f"，平均间隔 {gap} 天。" if gap is not None else "。"))
+        refs.append(None)
+    mc = ((p.get("cognition") or {}).get("misconceptions") or {})
+    if mc:
+        n_sus = sum(1 for v in mc.values() if v.get("status") == "疑似")
+        n_conf = sum(1 for v in mc.values() if v.get("status") == "已确认")
+        lines.append(f"误解档案：疑似 {n_sus} 条、已确认 {n_conf} 条"
+                     f"（每条都带对话原话依据，明细在 /api/profile 的 cognition.misconceptions）。")
         refs.append(None)
     lines.append("基线：" + (
         f"已攒 {b.get('n_sessions', 0)} 个会话，个人基线启用。"

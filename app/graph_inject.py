@@ -77,6 +77,15 @@ def load_graph(scope: str = "L01") -> dict:
     return g
 
 
+# 素材 → L0 图 scope 的**单一来源**（demo_app 的注入与 student_profile 的误解归属
+# 都用它——两处各写一份会静默分叉，错题本 E 组的老坑）。
+# 按素材定图，不按讲号推导：Rosen 的"讲"是 1.1/1.2，按讲号推导会让图静默失效。
+GRAPH_SCOPE_BY_MATERIAL = {
+    "kb": "L01",
+    "rosen-ch1": "rosen-ch1",
+}
+
+
 def _longest_common_run(a: str, b: str) -> int:
     """a、b 的最长公共子串长度（用于标题匹配；不引第三方库）。"""
     if not a or not b:

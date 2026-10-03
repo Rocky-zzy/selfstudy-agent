@@ -829,6 +829,86 @@ def main() -> int:
     finally:
         shutil.rmtree(tmpk, ignore_errors=True)
 
+    print("-" * 72)
+    print("3l) 画像 M2-b：误解档案管道（pending→apply 机械验证→S4 重放；执行者=子代理）")
+    tmpl = Path(tempfile.mkdtemp(prefix="profile_m2b_"))
+    try:
+        sl = tmpl / "sessions"
+        sl.mkdir()
+        (sl / "s1.json").write_text(json.dumps({
+            "session_id": "s1", "material": "rosen-ch1", "lecture": "1.1",
+            "created": "2026-10-03T11:00:00",
+            "turns": [{"turn_id": "t01",
+                       "question": "What time is it? 这种句子我以为是命题，我不明白为什么不是",
+                       "answer": "命题的定义是……（讲解原文）", "teaching": "detailed",
+                       "graph_targets": ["s11__proposition"]}]},
+            ensure_ascii=False), encoding="utf-8")
+        (sl / "s2.json").write_text(json.dumps({
+            "session_id": "s2", "material": "rosen-ch1", "lecture": "1.1",
+            "created": "2026-10-04T11:00:00",
+            "turns": [{"turn_id": "t01",
+                       "question": "反问句我也当成命题了，反问句哪来的真假，我不明白",
+                       "answer": "关键在真值……（讲解原文）", "teaching": "detailed",
+                       "graph_targets": ["s11__proposition"]}]},
+            ensure_ascii=False), encoding="utf-8")
+        s4l = tmpl / "s4.jsonl"
+        pen = profile_mod.pending_misconceptions(sessions_dir=sl, s4_path=s4l)
+        check(len(pen) == 2 and all(t["candidates"] for t in pen),
+              f"pending：两个触发会话各一个任务（{len(pen)}）")
+        check(all(c["key"].startswith("s11__proposition#") for c in pen[0]["candidates"]),
+              f"候选集来自节点归属（{[c['key'] for c in pen[0]['candidates']]}）")
+        # 前置链缩小（真实图）：s11__compound_proposition 的候选应含自身+前置 s11__proposition
+        cands2 = profile_mod.misconception_candidates(
+            profile_mod._graph("rosen-ch1"), "s11__compound_proposition")
+        owners = {c["key"].split("#")[0] for c in cands2}
+        check("s11__proposition" in owners and "s11__compound_proposition" in owners,
+              "候选集 = 主干自身 + 前置链（结构过滤，无嵌入依赖）")
+        fp0, fp1 = pen[0]["fingerprint"], pen[1]["fingerprint"]
+        # apply 机械验证：坏 quote / 坏 key 全拒
+        r_bad = profile_mod.apply_misconception(
+            [{"key": pen[0]["candidates"][0]["key"], "verdict": "疑似",
+              "quote": "对话里没有这句话"}], fp0, path=s4l, sessions_dir=sl)
+        check(r_bad["ok"] is True and r_bad["accepted"] == 0 and r_bad["rejected"],
+              "apply：quote 不在对话原文 → 拒（不脑补红线）")
+        r_key = profile_mod.apply_misconception(
+            [{"key": "s99__nope#0", "verdict": "疑似",
+              "quote": pen[0]["dialogue"][:5]}], fp0, path=s4l, sessions_dir=sl)
+        check(r_key["ok"] is True and r_key["accepted"] == 0 and r_key["rejected"],
+              "apply：key 不在候选集 → 拒（LLM 无权发明清单外误解）")
+        good_key = pen[0]["candidates"][0]["key"]
+        r_ok = profile_mod.apply_misconception(
+            [{"key": good_key, "verdict": "疑似", "quote": "我不明白为什么不是",
+              "confidence": 0.6}], fp0, model="zcode-glm-test",
+            path=s4l, sessions_dir=sl)
+        check(r_ok["accepted"] == 1, f"apply：合法判定入库（key={good_key}）")
+        r_dup = profile_mod.apply_misconception(
+            [{"key": good_key, "verdict": "疑似", "quote": "我不明白为什么不是"}],
+            fp0, path=s4l, sessions_dir=sl)
+        check(r_dup["ok"] is False, "同指纹重复 apply → 拒（幂等）")
+        # 第二个独立会话同 key 再犯 → 重建后状态应为「已确认」
+        good_key2 = pen[1]["candidates"][0]["key"]
+        check(good_key2 == good_key, "两个会话的候选集键一致（同节点）")
+        r_ok2 = profile_mod.apply_misconception(
+            [{"key": good_key2, "verdict": "疑似", "quote": "反问句哪来的真假",
+              "confidence": 0.6}], fp1, path=s4l, sessions_dir=sl)
+        check(r_ok2["accepted"] == 1, "第二会话同误解再次入库")
+        pL = profile_mod.rebuild(user_id="m2b", sessions_dir=sl,
+                                 ratings_path=tmpl / "r.jsonl",
+                                 corrections_path=tmpl / "c.jsonl",
+                                 s4_path=s4l, save=False)
+        mc = pL["cognition"]["misconceptions"]
+        check(mc.get(good_key, {}).get("status") == "已确认",
+              f"跨 2 个独立会话再犯 → 已确认（{mc.get(good_key, {}).get('status')}）")
+        check(len(mc[good_key]["evidence"]) == 2 and mc[good_key]["n_sessions"] == 2,
+              "证据链含两个会话的逐字引文")
+        ssum = profile_mod.summarize(pL)
+        check(any("误解档案" in ln for ln in ssum["lines"]),
+              f"summary 出现误解档案行（{[ln for ln in ssum['lines'] if '误解' in ln]}）")
+        check(profile_mod.pending_misconceptions(sessions_dir=sl, s4_path=s4l) == [],
+              "两个任务都已有缓存 → pending 清零")
+    finally:
+        shutil.rmtree(tmpl, ignore_errors=True)
+
     if no_model:
         print("=" * 72)
         print("--no-model：跳过真实模型调用")

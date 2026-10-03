@@ -46,30 +46,29 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.cmd == "pending":
-        pen = sp.pending_soft(n=args.n)
-        if pen is None:
-            print(json.dumps({"note": "无待推断（缓存已覆盖当前原因集合，或原因栏还没有文本）"},
-                             ensure_ascii=False, indent=1))
-            return 0
+        pen_soft = sp.pending_soft(n=args.n)
+        pen_mc = sp.pending_misconceptions()
+        for t in pen_mc:
+            t["task_note"] = ("对照候选易错点清单，判断这段对话是否显示学生持有该误解；"
+                              "verdict 只用「疑似/不像」；quote 必须逐字摘自对话原文；"
+                              "没有命中就返回空 items [];不脑补、不发明清单外的误解。")
         print(json.dumps({
-            "kind": pen["kind"],
-            "fingerprint": pen["fingerprint"],
-            "reasons": pen["reasons"],
-            "task": "对每条原因判断是否透露偏好假设；quote 必须逐字摘录原文；"
-                    "没有可提取的就返回空数组 []。",
-            "output_format": {"fingerprint": pen["fingerprint"],
-                              "results": [{"family": "teaching|followup_direction|"
-                                                    "synthesis|terminology|rhythm",
-                                           "key": "简短关键词", "statement": "一句人话假设",
-                                           "quote": "原因栏原话（逐字）",
-                                           "confidence": 0.5}]},
+            "soft": pen_soft or {"note": "无待推断"},
+            "misconception": pen_mc or {"note": "无待推断"},
         }, ensure_ascii=False, indent=1))
         return 0
 
     if args.cmd == "apply":
         raw = json.loads(Path(args.file).read_text(encoding="utf-8"))
-        out = sp.apply_soft(raw.get("results") or [], raw.get("fingerprint") or "",
-                            model=args.model)
+        kind = raw.get("kind") or "soft"
+        if kind == "misconception":
+            out = sp.apply_misconception(raw.get("results") or [],
+                                         raw.get("fingerprint") or "",
+                                         model=args.model)
+        else:
+            out = sp.apply_soft(raw.get("results") or [],
+                                raw.get("fingerprint") or "",
+                                model=args.model)
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 0 if out.get("ok") else 1
     return 2

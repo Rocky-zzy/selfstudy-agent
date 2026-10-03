@@ -43,6 +43,7 @@ from generator import (  # noqa: E402
 from retrieval import build_context, list_lectures, load_chunks, search  # noqa: E402
 from mathrender import render_math  # noqa: E402
 from graph_inject import (  # noqa: E402
+    GRAPH_SCOPE_BY_MATERIAL,
     GraphError,
     build_injection,
     build_lecture_injection,
@@ -114,12 +115,8 @@ MATERIALS: dict[str, dict] = {
 }
 DEFAULT_MATERIAL = "rosen-ch1"
 
-# 素材 → L0 知识结构图（`data/graph/<scope>.json`）。
-# 按素材定图，不按讲号推导：Rosen 的"讲"是 1.1/1.2，按讲号推导会让图**静默失效**。
-GRAPH_SCOPE_BY_MATERIAL = {
-    "kb": "L01",
-    "rosen-ch1": "rosen-ch1",
-}
+# 素材 → L0 图 scope 的映射已上收 graph_inject.GRAPH_SCOPE_BY_MATERIAL
+#（单一来源：注入与画像的误解归属共用一份，防静默分叉）。
 
 # 「整讲直灌」的字符上限：超过就退回命中页模式，并且**必须报出去**（不静默降级）
 # 2026-09-29：命中页退役，一律整节直灌（用户定）。上限只是防溢出的保险丝
