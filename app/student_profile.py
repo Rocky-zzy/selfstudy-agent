@@ -32,6 +32,7 @@ SESSIONS_DIR = ROOT / "data" / "sessions"      # S1（真相源之一）
 RATINGS_PATH = ROOT / "data" / "ratings.jsonl"  # S2（真相源之二）
 PROFILE_DIR = ROOT / "data" / "profile"         # 派生视图（运行态，不入库）
 CORRECTIONS_PATH = PROFILE_DIR / "olm_corrections.jsonl"  # S3（append-only）
+S4_PATH = PROFILE_DIR / "llm_inferences.jsonl"  # S4：辅助推断缓存（append-only）
 
 PROFILE_VERSION = 2
 DEFAULT_USER = "default"   # 内测期单用户
@@ -195,8 +196,9 @@ def rebuild(user_id: str = DEFAULT_USER,
             sessions_dir: Path = SESSIONS_DIR,
             ratings_path: Path = RATINGS_PATH,
             corrections_path: Path | None = None,
+            s4_path: Path | None = None,
             save: bool = True) -> dict:
-    """从 S1+S2+S3 全量重建画像（幂等：同一份原始数据结果逐字段一致）。
+    """从 S1+S2+S3+S4 全量重建画像（幂等：同一份原始数据结果逐字段一致）。
 
     save=False 供 smoke 在临时目录上做单元断言，不落盘。
     """
@@ -419,6 +421,8 @@ def rebuild(user_id: str = DEFAULT_USER,
             fam["updated_at"] = now
             fam["confidence"] = min(0.3 + (0.3 if name in confirmed_families else 0.0), 0.9)
     p["process"]["question_types"] = qtypes
+    # S4：辅助推断缓存 → 展示用假设（确定性重放；执行者=ZCode 子代理，应用不调 LLM）
+    p["display_hypotheses"] = soft_from_cache(p, s4_path, Path(ratings_path))
     p["updated_at"] = now
 
     if save:
@@ -427,11 +431,14 @@ def rebuild(user_id: str = DEFAULT_USER,
 
 
 # ---------------------------------------------------------------------------
-# M1-b：LLM 软通道（docs/20 §3.3 双通道之软通道）
-# 设计约束：**展示用假设、不落盘**——LLM 输出一进画像文件就会破坏"重建幂等"，
-# 所以软通道只在 OLM 呈现时按需生成，输出带 quote_verified（原话可回溯）与
-# hard_match（与硬信号同向与否）两个标记，供人判断；消费端（§7.2 偏好闸门）
-# 永远只认硬信号证据，不认软通道假设。
+# M1-b（2026-10-03 改版）：辅助推断的**执行者是 ZCode 子代理（GLM token）**，
+# 不是应用进程——用户拍板"不要我填智谱key，你自己用子代理"。
+# 应用只做三件确定性的事：
+#   ① 算指纹（soft_fingerprint）② 列待推断清单（pending_soft）
+#   ③ 机械验证子代理产出后写进 S4（apply_soft）
+# 好处：①应用不需要任何辅助 API key；②S4 append-only、重建确定性重放，幂等铁律不破；
+#      ③每次推断的中间产物可被检查（M19：看得见才可审计）。
+# runner 接口：scripts/profile_infer.py（pending / apply 两个子命令）。
 # ---------------------------------------------------------------------------
 
 SOFT_SYSTEM = (
@@ -465,13 +472,92 @@ def recent_reasons(ratings_path: Path = RATINGS_PATH, n: int = 30) -> list[str]:
     return out[-n:]
 
 
+def soft_fingerprint(reasons: list[str]) -> str:
+    """输入指纹：原因集合的 sha1。指纹变了=有新原因=待重新推断。"""
+    import hashlib
+    return hashlib.sha1("\n---\n".join(reasons).encode("utf-8")).hexdigest()[:16]
+
+
+def load_inferences(path: Path | None = None, kind: str | None = None) -> list[dict]:
+    """读 S4（append-only）。坏行跳过；smoke 标记行永不进。"""
+    f = Path(path) if path else S4_PATH
+    if not f.exists():
+        return []
+    rows: list[dict] = []
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if _is_smoke(r):
+            continue
+        if kind and r.get("kind") != kind:
+            continue
+        rows.append(r)
+    return rows
+
+
+def pending_soft(ratings_path: Path = RATINGS_PATH, n: int = 30) -> dict | None:
+    """待推断清单（确定性）：S2 原因集合的指纹在 S4 里没有对应缓存 → 返回输入包。"""
+    reasons = recent_reasons(ratings_path, n)
+    if not reasons:
+        return None
+    fp = soft_fingerprint(reasons)
+    if any(r.get("fingerprint") == fp for r in load_inferences(None, "soft")):
+        return None  # 缓存已覆盖当前输入
+    return {"kind": "soft", "fingerprint": fp, "reasons": reasons}
+
+
+def apply_soft(results: list[dict], fingerprint: str,
+               model: str = "zcode-glm-subagent",
+               path: Path | None = None,
+               ratings_path: Path = RATINGS_PATH) -> dict:
+    """机械验证子代理产出并写入 S4（append-only）。
+
+    验证是**机械的**：family 必须合法、quote 必须逐字出现在原因原文里——
+    子代理说什么是它的自由，进不进缓存由代码说了算。同指纹已有缓存 → 拒绝重复。
+    """
+    reasons = recent_reasons(ratings_path)
+    if soft_fingerprint(reasons) != fingerprint:
+        return {"ok": False, "error": "指纹不匹配（原因栏已变化），请重新取 pending 再推断"}
+    if any(r.get("fingerprint") == fingerprint for r in load_inferences(path, "soft")):
+        return {"ok": False, "error": "该指纹已有缓存（重复 apply，拒绝）"}
+    blob = "\n".join(reasons)
+    accepted: list[dict] = []
+    rejected: list[dict] = []
+    for h in results or []:
+        item = dict(h)
+        if item.get("family") not in FAMILIES:
+            rejected.append({**item, "reject_reason": "family 不合法"})
+            continue
+        if not (item.get("quote") and item["quote"] in blob):
+            rejected.append({**item, "reject_reason": "quote 不在原因原文里（不脑补红线）"})
+            continue
+        accepted.append({"family": item["family"], "key": str(item.get("key") or ""),
+                         "statement": str(item.get("statement") or ""),
+                         "quote": item["quote"],
+                         "confidence": item.get("confidence", 0.5)})
+    if accepted:
+        f = Path(path) if path else S4_PATH
+        f.parent.mkdir(parents=True, exist_ok=True)
+        row = {"kind": "soft", "fingerprint": fingerprint, "ts": _now(),
+               "model": model, "n_reasons": len(reasons), "output": accepted}
+        with f.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return {"ok": True, "accepted": len(accepted), "rejected": rejected,
+            "fingerprint": fingerprint}
+
+
 def soft_prompt(reasons: list[str]) -> str:
+    """给子代理的用户侧提示词（system 用 SOFT_SYSTEM）。"""
     return "以下是这位学生的评分原因原文（每行一条）：\n" + "\n".join(
         f"- {r}" for r in reasons)
 
 
 def parse_soft_response(text: str) -> list[dict]:
-    """解析 LLM 输出：容忍 ```json 围栏；垃圾输出 → []（永不抛错）。"""
+    """解析子代理/LLM 输出：容忍 ```json 围栏；垃圾输出 → []（永不抛错）。"""
     t = (text or "").strip()
     i, j = t.find("["), t.rfind("]")
     if i < 0 or j <= i:
@@ -520,24 +606,19 @@ def merge_soft(p: dict, hyps: list[dict], reasons: list[str]) -> list[dict]:
     return out
 
 
-def soft_hypotheses(p: dict, cfg=None, ratings_path: Path = RATINGS_PATH,
-                    max_reasons: int = 30) -> dict:
-    """跑一次软通道：原因栏 → LLM → 偏好假设（带互证标记）。不落盘。
-
-    走 GLM 辅助通道（app/llm.py；用户 2026-10-03 拍板：辅助推断一律 GLM，
-    讲解生成才用 deepseek）。
-    """
-    import llm as llm_mod  # 辅助通道模块（无 GLM key 时返回明确 error，不借用 DS）
-
-    reasons = recent_reasons(ratings_path, max_reasons)
+def soft_from_cache(p: dict, s4_path: Path | None = None,
+                    ratings_path: Path = RATINGS_PATH) -> dict:
+    """S4 缓存 → 展示用假设（确定性重放；无缓存 → 待推断标记）。"""
+    reasons = recent_reasons(ratings_path)
     if not reasons:
-        return {"hypotheses": [], "note": "原因栏还没有文本，无假设可提"}
-    cfg = cfg or llm_mod.aux_config()
-    text, err = llm_mod.chat(cfg, SOFT_SYSTEM, soft_prompt(reasons))
-    if err:
-        return {"error": err}
-    hyps = merge_soft(p, parse_soft_response(text), reasons)
-    return {"hypotheses": hyps, "n_reasons": len(reasons), "model": cfg.model}
+        return {"note": "原因栏还没有文本"}
+    fp = soft_fingerprint(reasons)
+    rows = [r for r in load_inferences(s4_path, "soft") if r.get("fingerprint") == fp]
+    if not rows:
+        return {"note": "待推断（由 ZCode 子代理批跑后生效）", "fingerprint": fp}
+    row = rows[-1]
+    return {"fingerprint": fp, "model": row.get("model"), "ts": row.get("ts"),
+            "hypotheses": merge_soft(p, row.get("output") or [], reasons)}
 
 
 def summarize(p: dict) -> dict:
@@ -614,7 +695,8 @@ def summarize(p: dict) -> dict:
     refs.append(None)
 
     return {"user_id": p.get("user_id"), "generated_at": _now(),
-            "lines": lines, "refs": refs, "denied": denied}
+            "lines": lines, "refs": refs, "denied": denied,
+            "hypotheses": p.get("display_hypotheses") or {"note": "无"}}
 
 
 def profile_path(user_id: str = DEFAULT_USER) -> Path:

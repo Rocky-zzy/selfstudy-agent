@@ -581,7 +581,7 @@ async function loadProfile(){
   const panel = document.getElementById("profilepanel");
   panel.textContent = "加载中…";
   try{
-    const r = await fetch("/api/profile/summary?llm=1");
+    const r = await fetch("/api/profile/summary");
     const d = await r.json();
     panel.textContent = "";
     if(d.error){ panel.textContent = "画像加载失败：" + d.error; return; }
@@ -630,6 +630,11 @@ async function loadProfile(){
           + (hh.hard_match ? " ✔ 与行为记录一致" : " ⚠ 未与行为记录互证");
         panel.appendChild(div);
       });
+    } else if(hyp && hyp.note){
+      const div = document.createElement("div");
+      div.style.cssText = "font-size:12px;color:#9ca3af;margin-top:6px";
+      div.textContent = "（" + hyp.note + "）";
+      panel.appendChild(div);
     } else if(hyp && hyp.error){
       const div = document.createElement("div");
       div.style.cssText = "font-size:12px;color:#9ca3af;margin-top:6px";

@@ -221,7 +221,7 @@ def main() -> int:
                               "术语：原因栏提到术语 1 次。"],
                     "refs": [None, "terminology/term_friction"],
                     "denied": [], "user_id": "default",
-                    "hypotheses": {"skipped": "dry-run"},
+                    "hypotheses": {"note": "测试：假设尚未生成"},
                 }, ensure_ascii=False))
             elif "/api/profile/correct" in url:
                 correct_bodies.append(route.request.post_data or "")

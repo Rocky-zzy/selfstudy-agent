@@ -548,10 +548,12 @@ def main() -> int:
             encoding="utf-8")
 
         p1 = profile_mod.rebuild(user_id="smoke", sessions_dir=sdir,
-                                 ratings_path=rpath, save=False)
+                                 ratings_path=rpath, corrections_path=tmp / "c.jsonl",
+                                 s4_path=tmp / "s4.jsonl", save=False)
         # 幂等：同一份原始数据重建两次，结果完全一致（派生视图的铁律）
         p2 = profile_mod.rebuild(user_id="smoke", sessions_dir=sdir,
-                                 ratings_path=rpath, save=False)
+                                 ratings_path=rpath, corrections_path=tmp / "c.jsonl",
+                                 s4_path=tmp / "s4.jsonl", save=False)
         check(p1 == p2, "重建幂等：两次结果完全一致（画像不含任何不可再生态）")
 
         tval = p1["preferences"]["teaching"]["value"]
@@ -629,7 +631,7 @@ def main() -> int:
 
         pA = profile_mod.rebuild(user_id="m1", sessions_dir=sdir2,
                                  ratings_path=rpath2, corrections_path=cpath,
-                                 save=False)
+                                 s4_path=tmp2 / "s4.jsonl", save=False)
         tv = pA["preferences"]["teaching"]["value"]
         check(tv["counts"].get("brief") == 2 and tv["counts"].get("detailed") == 3,
               f"M1 讲法计数含旧行（{tv['counts']}）")
@@ -649,7 +651,7 @@ def main() -> int:
             ensure_ascii=False) + "\n", encoding="utf-8")
         pB = profile_mod.rebuild(user_id="m1", sessions_dir=sdir2,
                                  ratings_path=rpath2, corrections_path=cpath,
-                                 save=False)
+                                 s4_path=tmp2 / "s4.jsonl", save=False)
         tvB = pB["preferences"]["teaching"]["value"]
         check(tvB.get("lean") is None and tvB.get("user_denied") is True,
               "OLM 纠错「不对」→ lean 压制 + user_denied（纠错随重建幂等重放）")
@@ -667,7 +669,7 @@ def main() -> int:
                                 "note": "[smoke test]"}, ensure_ascii=False) + "\n")
         pC = profile_mod.rebuild(user_id="m1", sessions_dir=sdir2,
                                  ratings_path=rpath2, corrections_path=cpath,
-                                 save=False)
+                                 s4_path=tmp2 / "s4.jsonl", save=False)
         tmC = pC["preferences"]["terminology"]
         check(not tmC["value"].get("term_friction") and tmC.get("user_denied") is True,
               "通用否认：术语条目剔除 + user_denied（原始证据仍在 evidence）")
@@ -696,7 +698,7 @@ def main() -> int:
         shutil.rmtree(tmp3, ignore_errors=True)
 
     print("-" * 72)
-    print("3j) 画像 M1-b：LLM 软通道（展示用假设、不落盘；dry-run 永不烧钱）")
+    print("3j) 画像 M1-b（子代理运行模式）：S4 缓存 pending→apply→重放；应用进程不调任何 LLM")
     # 解析器：干净 JSON / 带```json 围栏 / 垃圾输出 → 三种都要有确定行为
     _clean = '[{"family": "followup_direction", "key": "code", "statement": "s", "quote": "q", "confidence": 0.5}]'
     _fenced = "```json\n" + _clean + "\n```"
@@ -714,11 +716,70 @@ def main() -> int:
     check(_by["code"]["hard_match"] is True, "软通道合并：与硬信号同向 → hard_match=True")
     check(_by["compare"]["hard_match"] is False, "软通道合并：硬信号无此方向 → hard_match=False")
     check(_by["compare"]["quote_verified"] is False, "quote 不在原因原文里 → quote_verified=False（不脑补）")
-    # dry-run 契约：?llm=1 在 dry-run 下明确跳过（不烧钱），接口不 500
-    r = cli.get("/api/profile/summary?llm=1")
-    check(r.status_code == 200, f"dry-run 下 GET /api/profile/summary?llm=1 -> {r.status_code}")
-    hyp = (r.get_json() or {}).get("hypotheses") or {}
-    check(hyp.get("skipped") == "dry-run", f"dry-run 明示跳过软通道（{hyp}）")
+
+    # S4 运行模式（执行者=ZCode 子代理，GLM token）：pending → apply 机械验证 → 重建重放
+    tmpj = Path(tempfile.mkdtemp(prefix="profile_s4_"))
+    try:
+        rj = tmpj / "ratings.jsonl"
+        _rowsj = [
+            {"ts": "2026-10-03T09:00:00", "trace_id": "j1", "condition": "chat",
+             "teaching": "detailed", "score": 2, "reason": "讲得太啰嗦了，想要更简洁的",
+             "material": "m"},
+            {"ts": "2026-10-03T09:05:00", "trace_id": "j2", "condition": "chat",
+             "teaching": "detailed", "score": 5, "reason": "代码例子很到位", "material": "m"},
+            {"ts": "2026-10-03T09:10:00", "trace_id": "j3", "condition": "ab",
+             "teaching": "brief", "score": 4, "reason": "[smoke test] 排除", "material": "m"},
+        ]
+        rj.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in _rowsj),
+            encoding="utf-8")
+        s4j = tmpj / "s4.jsonl"
+        pen = profile_mod.pending_soft(ratings_path=rj)
+        check(bool(pen) and pen["kind"] == "soft" and len(pen["reasons"]) == 2,
+              "pending：返回待推断输入包（smoke 行排除、无缓存 → 待推断）")
+        _fp = pen["fingerprint"]
+        _res_bad = [{"family": "followup_direction", "key": "code", "statement": "偏好代码",
+                     "quote": "这句原话不存在"},
+                    {"family": "不存在的族", "key": "x", "statement": "s",
+                     "quote": "代码例子很到位"}]
+        r1 = profile_mod.apply_soft(_res_bad, _fp, path=s4j, ratings_path=rj)
+        check(r1["ok"] is True and r1["accepted"] == 0 and len(r1["rejected"]) == 2,
+              f"apply 机械验证：坏 quote 与坏 family 全被拒（{[x['reject_reason'] for x in r1['rejected']]}）")
+        check(not s4j.exists(), "全部被拒 → 不写任何缓存行")
+        _res_good = [{"family": "followup_direction", "key": "code",
+                      "statement": "偏好代码例子", "quote": "代码例子很到位",
+                      "confidence": 0.6}]
+        r2 = profile_mod.apply_soft(_res_good, _fp, model="zcode-glm-test",
+                                    path=s4j, ratings_path=rj)
+        check(r2["ok"] is True and r2["accepted"] == 1, "apply 机械验证：合法假设写入 S4")
+        r3 = profile_mod.apply_soft(_res_good, _fp, path=s4j, ratings_path=rj)
+        check(r3["ok"] is False and "重复" in r3["error"], "同指纹重复 apply → 拒绝（幂等）")
+        pJ = profile_mod.rebuild(user_id="s4", sessions_dir=tmpj / "sessions",
+                                 ratings_path=rj, corrections_path=tmpj / "c.jsonl",
+                                 s4_path=s4j, save=False)
+        dh = pJ["display_hypotheses"]
+        check(dh.get("model") == "zcode-glm-test" and bool(dh.get("hypotheses"))
+              and dh["hypotheses"][0]["quote_verified"] is True,
+              "重建重放 S4：假设带溯源标记（quote_verified=True）")
+        check(dh["hypotheses"][0]["hard_match"] is False,
+              "S1 无同向证据时 hard_match 如实为 False（不虚报互证）")
+        # 新原因到达 → 指纹变化 → 重新待推断
+        with rj.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": "2026-10-03T09:20:00", "trace_id": "j4",
+                                "condition": "chat", "teaching": "brief", "score": 2,
+                                "reason": "又一条新原因", "material": "m"},
+                               ensure_ascii=False) + "\n")
+        pen2 = profile_mod.pending_soft(ratings_path=rj)
+        check(bool(pen2) and pen2["fingerprint"] != _fp,
+              "新原因到达 → 指纹变化 → 重新进入待推断")
+    finally:
+        shutil.rmtree(tmpj, ignore_errors=True)
+
+    # 读接口：summary 无 llm 参数，hypotheses 来自缓存或待推断标记
+    r = cli.get("/api/profile/summary")
+    check(r.status_code == 200, f"GET /api/profile/summary -> {r.status_code}")
+    check("hypotheses" in (r.get_json() or {}),
+          "summary 返回 hypotheses（缓存内容或待推断标记，不再有 llm 参数）")
 
     print("-" * 72)
     print("3k) 画像 M2-a：节点级接触状态机（graph_targets 硬信号通道；LLM 通道是 M2-b）")
@@ -739,7 +800,8 @@ def main() -> int:
             ]}, ensure_ascii=False), encoding="utf-8")
         pK = profile_mod.rebuild(user_id="m2a", sessions_dir=sk,
                                  ratings_path=tmpk / "r.jsonl",
-                                 corrections_path=tmpk / "c.jsonl", save=False)
+                                 corrections_path=tmpk / "c.jsonl",
+                                 s4_path=tmpk / "s4.jsonl", save=False)
         nd = pK["cognition"]["nodes"]
         check(nd.get("s14__predicate", {}).get("hypothesis") == "证据提示困惑",
               f"主干节点：困惑信号优先于后续好自评（{nd.get('s14__predicate', {}).get('hypothesis')}）")
@@ -760,7 +822,8 @@ def main() -> int:
                        "teaching": "brief"}]}, ensure_ascii=False), encoding="utf-8")
         pOld = profile_mod.rebuild(user_id="m2a_old", sessions_dir=tmpk2 / "sessions",
                                    ratings_path=tmpk2 / "r.jsonl",
-                                   corrections_path=tmpk2 / "c.jsonl", save=False)
+                                   corrections_path=tmpk2 / "c.jsonl",
+                                   s4_path=tmpk2 / "s4.jsonl", save=False)
         check(pOld["cognition"]["nodes"] == {},
               "旧会话（无 graph_targets 字段）→ nodes 为空，不报错不脑补")
     finally:
@@ -817,16 +880,12 @@ def main() -> int:
           "两槽位产出不同文本（否则说明差异没生效，是最严重的静默失败）")
 
     print("-" * 72)
-    print("4.5) 软通道（真实一次小额调用）：只断结构，不预设内容")
-    r = cli.get("/api/profile/summary?llm=1")
-    check(r.status_code == 200, f"GET /api/profile/summary?llm=1 (真实) -> {r.status_code}")
-    _h = (r.get_json() or {}).get("hypotheses")
-    check(isinstance(_h, dict) and ("hypotheses" in _h or "error" in _h),
-          f"软通道返回结构合法（keys={list(_h or {})}）")
-    for h_ in (_h or {}).get("hypotheses", []):
-        check("quote_verified" in h_ and "hard_match" in h_,
-              "每条假设带互证/溯源标记（quote_verified/hard_match）")
-        break  # 抽查第一条即可：逐条断言会在无假设时空转
+    print("4.5) 画像 summary（真实数据）：结构断言（辅助推断由子代理批跑，不在这里调 LLM）")
+    r = cli.get("/api/profile/summary")
+    check(r.status_code == 200, f"GET /api/profile/summary -> {r.status_code}")
+    _s = r.get_json() or {}
+    check("lines" in _s and "hypotheses" in _s,
+          "summary 返回 lines + hypotheses（缓存内容或待推断标记）")
 
     print("=" * 72)
     print("5) 盲测流程 + 评分落盘（真实写一条，再读回验证）")

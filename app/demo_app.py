@@ -1016,18 +1016,10 @@ def api_profile_summary():
     """画像的人话版（OLM 呈现，docs/20 §3.3）。内测期对用户本人开放：
     每行带依据，被用户否认的条目标注"已忽略"。只读，不参与生成。
 
-    ?llm=1 追加软通道假设（读原因栏，展示用、不落盘——student_profile 模块头）；
-    软通道走 GLM 辅助通道（app/llm.py，用户 2026-10-03 拍板的分工）；
-    dry-run 下明确 skipped（不烧钱），失败降级为 hypotheses.error 不影响基础行。
+    假设（hypotheses）来自 S4 缓存——辅助推断的执行者是 ZCode 子代理（GLM token，
+    用户 2026-10-03 拍板），应用进程不调任何辅助 LLM；缓存未生成时如实标注"待推断"。
     """
-    prof = profile_mod.get_or_rebuild()
-    out = profile_mod.summarize(prof)
-    if (request.args.get("llm") or "").lower() in ("1", "true"):
-        if flask_app.config.get("DRY_RUN"):
-            out["hypotheses"] = {"skipped": "dry-run"}
-        else:
-            out["hypotheses"] = profile_mod.soft_hypotheses(prof)
-    return jsonify(out)
+    return jsonify(profile_mod.summarize(profile_mod.get_or_rebuild()))
 
 
 @flask_app.post("/api/profile/correct")
