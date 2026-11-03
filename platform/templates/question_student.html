@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ q.title }}{% endblock %}
+{% block body %}
+<nav class="crumbs">
+  <a href="{{ url_for('index') }}">课程</a><span>/</span>
+  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
+  <span>{{ q.title }}</span>
+</nav>
+
+<article class="question-page">
+  <header class="q-head">
+    <div class="q-head-top">
+      <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
+      <span class="muted small">{{ q.chapter }}</span>
+    </div>
+    <h1>{{ q.title }}</h1>
+    <div class="q-meta">
+      {% if q.design.get('judgment') %}<span class="chip">判断：{{ (q.design.get('judgment') | replace('**', '')) | truncate(24, True, '…') }}</span>{% endif %}
+      {% if q.design.get('capability') %}<span class="chip">能力：{{ (q.design.get('capability') | replace('**', '') | replace('_', '')) | truncate(22, True, '…') }}</span>{% endif %}
+    </div>
+    <div class="q-actions">
+      <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">开始做题</a>
+      {% if q.status == 'draft' %}
+      <button class="btn ghost" data-action="status" data-id="{{ q.id }}" data-status="active">启用这道题</button>
+      <button class="btn danger" data-action="delete" data-id="{{ q.id }}">删除</button>
+      {% endif %}
+    </div>
+  </header>
+
+  <section class="prose">
+    <h2>题面</h2>
+    <div class="md">{{ q.statement_html | safe }}</div>
+  </section>
+
+  {% if q.delivery %}
+  <section class="prose">
+    <h2>交付</h2>
+    <p class="delivery">{{ q.delivery }}</p>
+  </section>
+  {% endif %}
+</article>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

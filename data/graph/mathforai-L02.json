@@ -1,0 +1,443 @@
+{
+  "scope": "mathforai-L02",
+  "lecture_title": "AIAA 2711 · L02 Norm, Inner Product and Positive Definite",
+  "kb": "knowledge_base/chunks.jsonl",
+  "source_file": "Lecture Slides S2026_Lecture 2 Analytic Geometry Norm, Inner Product and Positive Dfinite Lecture Note.md",
+  "pages": [
+    1,
+    7
+  ],
+  "cross_lecture": [
+    "L01: vector_space · basis"
+  ],
+  "field_rationale": {
+    "prerequisites": "决定出题时哪些概念必须先给",
+    "contrast": "易混概念配对（范数 vs 度量、正定 vs 半正定等）",
+    "misconceptions": "出题时要预埋的典型错误",
+    "subgoals": "仅程序性节点",
+    "sources": "可回原文核对",
+    "evidence": "关键定义与定理的逐字原文"
+  },
+  "evidence": [
+    {
+      "page": "l02-p01",
+      "quote": "(1) $\\|\\lambda \\vec{x}\\| = |\\lambda| \\cdot \\|\\vec{x}\\|$ absolute homogeneous"
+    },
+    {
+      "page": "l02-p02",
+      "quote": "$f$ is called an inner product on $V$, if."
+    },
+    {
+      "page": "l02-p03",
+      "quote": "Theorem 1: For any $A \\in \\mathbb{R}^{n \\times n}$ , $A^T A$ is positive semidefinite"
+    },
+    {
+      "page": "l02-p04",
+      "quote": "is an inner product if and only if there exists a symmetric, positive definite matrix"
+    },
+    {
+      "page": "l02-p05",
+      "quote": "distance between any vectors"
+    },
+    {
+      "page": "l02-p06",
+      "quote": "A^T A = A A^T = I"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "norm",
+      "title": "范数（norm）及其三条公理",
+      "keywords": [
+        "范数",
+        "norm",
+        "绝对齐次",
+        "三角不等式",
+        "正定",
+        "长度"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p01"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "inner_product",
+        "metric"
+      ],
+      "misconceptions": [
+        "把范数当成'任意给向量一个数'——漏掉绝对齐次/三角不等式/正定任一条就不是范数",
+        "以为范数只能来自内积（每 l1 范数就不由内积诱导）",
+        "正定性写成 ‖x‖ ≥ 0 而漏掉'=0 当且仅当 x = 0'"
+      ],
+      "section": "1 · 范数"
+    },
+    {
+      "id": "l1_l2_norm",
+      "title": "l1 范数（曼哈顿）与 l2 范数（欧氏）",
+      "keywords": [
+        "l1",
+        "l2",
+        "曼哈顿",
+        "欧氏",
+        "Manhattan",
+        "Euclidean",
+        "绝对值求和",
+        "平方和开根"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p01"
+      ],
+      "prerequisites": [
+        "norm"
+      ],
+      "broader": "norm",
+      "contrast": [
+        "distance"
+      ],
+      "misconceptions": [
+        "以为 l1 与 l2 只是算法差异、几何上一样",
+        "把 l2 写成 √(Σ x_i² ) 但漏了开根号"
+      ],
+      "section": "1.(1)(2) · 例子"
+    },
+    {
+      "id": "inner_product",
+      "title": "内积（inner product：双线性 + 对称 + 正定）",
+      "keywords": [
+        "内积",
+        "inner product",
+        "双线性",
+        "bilinear",
+        "对称",
+        "正定",
+        "点积",
+        "dot product",
+        "⟨x,y⟩"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p01",
+        "l02-p02"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "norm",
+        "positif_definite_matrix"
+      ],
+      "misconceptions": [
+        "只说'对称 + 正定'就说是内积，漏了双线性",
+        "把任意双线性函数当内积（还差对称与正定）",
+        "以为 ℝ^n 上的内积只能是点积 xᵀy"
+      ],
+      "section": "2 · 一般内积"
+    },
+    {
+      "id": "positive_definite_matrix",
+      "title": "对称正定矩阵（与半正定）",
+      "keywords": [
+        "正定",
+        "positive definite",
+        "半正定",
+        "positive semidefinite",
+        "xᵀAx > 0",
+        "对称矩阵"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p03",
+        "l02-p04"
+      ],
+      "prerequisites": [
+        "inner_product"
+      ],
+      "broader": null,
+      "contrast": [
+        "positif_definite_matrix"
+      ],
+      "misconceptions": [
+        "把半正定（≥0，允许非零 x 使 xᵀAx = 0）当正定",
+        "以为只要 A 对称就正定——对称不含符号信息",
+        "只检查 xᵀAx > 0 对几个具体 x 成立就断言正定"
+      ],
+      "section": "7 · 对称正定矩阵"
+    },
+    {
+      "id": "inner_product_matrix",
+      "title": "内积的矩阵表示 xᵀAy（Gram 矩阵）",
+      "keywords": [
+        "Gram",
+        "Gram 矩阵",
+        "xᵀAy",
+        "内积矩阵",
+        "基下的内积",
+        "A = ⟨b_i,b_j⟩"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p02",
+        "l02-p03"
+      ],
+      "prerequisites": [
+        "inner_product"
+      ],
+      "broader": "inner_product",
+      "contrast": [
+        "positif_definite_matrix"
+      ],
+      "misconceptions": [
+        "把 A 当成'某种额外权重'，没意识到它就是内积本身在给定基下的坐标表示",
+        "以为换了基 A 会变成别的内积（不变的是内积值，变的是 A 的坐标表示）"
+      ],
+      "section": "3 · 内积的性质"
+    },
+    {
+      "id": "positif_definite_matrix",
+      "title": "定理：内积 ⇔ 对称正定矩阵（且 M = AᵀA）",
+      "keywords": [
+        "定理",
+        "充要条件",
+        "M = A^T A",
+        "正定矩阵",
+        "内积判别",
+        "full rank"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p04"
+      ],
+      "prerequisites": [
+        "inner_product_matrix",
+        "positive_definite_matrix"
+      ],
+      "broader": null,
+      "contrast": [
+        "positive_definite_matrix"
+      ],
+      "misconceptions": [
+        "忘记'满秩'这个前提：M = AᵀA 且 A 满秩才是正定",
+        "以为任意对称正定 M 都能写成 A Aᵀ（顺序错了，应为 AᵀA）"
+      ],
+      "section": "Theorem 2 / 3"
+    },
+    {
+      "id": "induced_norm",
+      "title": "由内积/正定矩阵诱导的范数 ‖x‖_M = √(xᵀMx)",
+      "keywords": [
+        "诱导范数",
+        "‖x‖_M",
+        "xᵀMx",
+        "正定矩阵诱导",
+        "长度依赖于内积"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l02-p04",
+        "l02-p05"
+      ],
+      "prerequisites": [
+        "inner_product",
+        "norm",
+        "positive_definite_matrix"
+      ],
+      "broader": "norm",
+      "contrast": [
+        "norm"
+      ],
+      "misconceptions": [
+        "以为'范数'就是 l2——长度取决于选了哪个内积",
+        "验证它是范数时只做绝对齐次，跳过三角不等式（这一步要用 M = NᵀN 或 Cauchy-Schwarz）"
+      ],
+      "subgoals": [
+        {
+          "label": "证绝对齐次",
+          "source_line": "$\\|\\lambda \\vec{x}\\|_M = \\sqrt{\\lambda^2 \\vec{x}^T M \\vec{x}} = |\\lambda|\\sqrt{\\vec{x}^T M \\vec{x}} = |\\lambda| \\cdot \\|\\vec{x}\\|_M$"
+        },
+        {
+          "label": "证三角不等式",
+          "source_line": "$\\|\\vec{x}+\\vec{y}\\|_M \\le \\|\\vec{x}\\|_M + \\|\\vec{y}\\|_M$"
+        },
+        {
+          "label": "证正定",
+          "source_line": "Condition 3 $\\forall \\vec{x} \\in V$ $\\sqrt{\\vec{x}^T M \\vec{x}} \\ge 0$"
+        }
+      ],
+      "section": "Exercise + Analytic Geometry 2"
+    },
+    {
+      "id": "distance",
+      "title": "距离 d(x,y) = ‖x-y‖",
+      "keywords": [
+        "距离",
+        "distance",
+        "‖x-y‖",
+        "两点距离",
+        "依赖范数"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p05"
+      ],
+      "prerequisites": [
+        "norm"
+      ],
+      "broader": "metric",
+      "contrast": [
+        "metric"
+      ],
+      "misconceptions": [
+        "以为距离不依赖范数的选择",
+        "把 ‖x‖ 和 d(x,y) 混为一谈（一个是长度，一个是两点之差）"
+      ],
+      "section": "Analytic Geometry 2 · 距离"
+    },
+    {
+      "id": "metric",
+      "title": "度量（metric）的三条公理",
+      "keywords": [
+        "度量",
+        "metric",
+        "正定",
+        "对称",
+        "三角不等式",
+        "距离函数"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p05"
+      ],
+      "prerequisites": [
+        "distance"
+      ],
+      "broader": null,
+      "contrast": [
+        "norm",
+        "distance"
+      ],
+      "misconceptions": [
+        "把范数公理和度量公理抄混（度量的'正定'是 d(x,y)=0 ⇔ x=y）",
+        "以为任意范数诱导的 d 都满足度量公理（其实是的，但反过来不成立：存在不由范数诱导的度量）",
+        "漏掉对称性"
+      ],
+      "section": "Def: Metric"
+    },
+    {
+      "id": "angle",
+      "title": "夹角（由内积定义 cosθ）",
+      "keywords": [
+        "夹角",
+        "angle",
+        "cosθ",
+        "余弦",
+        "柯西",
+        "‖x‖‖y‖"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p06"
+      ],
+      "prerequisites": [
+        "inner_product",
+        "norm"
+      ],
+      "broader": null,
+      "contrast": [
+        "orthogonality"
+      ],
+      "misconceptions": [
+        "用坐标直接算夹角，忽略了内积选的是哪一个（换了内积夹角会变）",
+        "忘记 cosθ 的取值范围保证来自 Cauchy–Schwarz",
+        "把'夹角为 90°'与'内积为零'分开记，没意识到是同一件事"
+      ],
+      "section": "Def Angle"
+    },
+    {
+      "id": "orthogonality",
+      "title": "正交 / 标准正交（orthogonal / orthonormal）",
+      "keywords": [
+        "正交",
+        "orthogonal",
+        "标准正交",
+        "orthonormal",
+        "单位化",
+        "⟨x,y⟩=0"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p06"
+      ],
+      "prerequisites": [
+        "angle",
+        "inner_product"
+      ],
+      "broader": null,
+      "contrast": [
+        "orthogonal_matrix"
+      ],
+      "misconceptions": [
+        "把'正交'和'线性无关'等同（正交必无关，无关不一定正交）",
+        "把'正交'与'标准正交'混用：后者还要长度均为 1"
+      ],
+      "section": "正交与标准正交"
+    },
+    {
+      "id": "orthogonal_matrix",
+      "title": "正交矩阵（AᵀA = I，且保持长度）",
+      "keywords": [
+        "正交矩阵",
+        "orthogonal matrix",
+        "AᵀA=I",
+        "A^{-1}=Aᵀ",
+        "保持长度",
+        "保内积"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p06"
+      ],
+      "prerequisites": [
+        "orthogonality"
+      ],
+      "broader": null,
+      "contrast": [
+        "orthogonality"
+      ],
+      "misconceptions": [
+        "把任意方阵叫正交矩阵",
+        "以为 AᵀA = I 就够了，忘了列还必须单位且两两正交（其实这就是同一件事，但要能指出）",
+        "把'保持长度'当成正交矩阵的定义（它是性质，定义是列标准正交）"
+      ],
+      "section": "Def. Orthogonal Matrix"
+    },
+    {
+      "id": "function_inner_product",
+      "title": "函数内积（积分形式）",
+      "keywords": [
+        "函数内积",
+        "inner product of functions",
+        "∫u(x)v(x)dx",
+        "卷积",
+        "convolution"
+      ],
+      "type": "concept",
+      "sources": [
+        "l02-p07"
+      ],
+      "prerequisites": [
+        "inner_product"
+      ],
+      "broader": "inner_product",
+      "contrast": [
+        "inner_product"
+      ],
+      "misconceptions": [
+        "以为内积只对有限维向量有定义",
+        "把函数内积与卷积当成同一件事（卷积要移位并积分）"
+      ],
+      "section": "★ Inner product of functions"
+    }
+  ]
+}

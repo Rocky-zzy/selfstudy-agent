@@ -1,0 +1,528 @@
+{
+  "scope": "mathforai-L01",
+  "lecture_title": "AIAA 2711 · L01 Affine Spaces",
+  "kb": "knowledge_base/chunks.jsonl",
+  "source_file": "Lecture Slides S2026_Lecture 1 Affine Spaces Lecture Note.md",
+  "pages": [
+    1,
+    8
+  ],
+  "cross_lecture": [],
+  "field_rationale": {
+    "prerequisites": "决定出题时哪些概念必须先给；也是'卡在哪一步'的定位依据",
+    "contrast": "给易混概念配对，用于设计'解释判断/方法判断'类节点",
+    "misconceptions": "出题时要预埋的典型错误（学生与 AI 都会犯），也是评分时'关键主张'的来源",
+    "subgoals": "仅程序性节点；标签写功能/目的，不绑符号",
+    "sources": "每个节点可回原文核对（chunk_id 必须真实存在）",
+    "evidence": "本节关键定义/结论的逐字原文，供出题时核对'标准答案'"
+  },
+  "evidence": [
+    {
+      "page": "l01-p02",
+      "quote": "Let ① A vector space $V = (v, +, \\cdot)$ ; ② $U \\subseteq V$ and $U \\neq \\emptyset$ real subset"
+    },
+    {
+      "page": "l01-p04",
+      "quote": "a mapping $\\phi: V \\mapsto W$ is a linear mapping if"
+    },
+    {
+      "page": "l01-p05",
+      "quote": "what if $\\tilde{W}$ does not have full rank?"
+    },
+    {
+      "page": "l01-p06",
+      "quote": "$\\widehat{A_\\phi} = T^{-1}A_\\phi S$"
+    },
+    {
+      "page": "l01-p07",
+      "quote": "$$ \\underline{L} = \\vec{x}_0 + U := \\{ \\vec{x}_0 + \\vec{u} \\mid \\vec{u} \\in U \\} $$"
+    },
+    {
+      "page": "l01-p08",
+      "quote": "$$ \\phi'(\\vec{x}) = \\vec{a} + \\phi(\\vec{x}) \\quad \\text{translation vector} $$"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "group",
+      "title": "群（group）与阿贝尔群",
+      "keywords": [
+        "群",
+        "group",
+        "阿贝尔群",
+        "Abelian",
+        "封闭",
+        "结合",
+        "单位元",
+        "逆元",
+        "交换"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p01",
+        "l01-p02"
+      ],
+      "prerequisites": [],
+      "broader": "vector_space",
+      "contrast": [
+        "vector_space"
+      ],
+      "misconceptions": [
+        "以为只要集合非空就叫群——漏掉封闭/结合/单位元/逆元中的任意一条",
+        "(ℝ, ·) 也当成群：0 没有乘法逆元",
+        "把阿贝尔群当成比群更弱的条件——它是在群上再加交换律"
+      ],
+      "section": "1 · 群"
+    },
+    {
+      "id": "vector_space",
+      "title": "向量空间（vector space）",
+      "keywords": [
+        "向量空间",
+        "vector space",
+        "数乘",
+        "scalar",
+        "分配律",
+        "实数域"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p02"
+      ],
+      "prerequisites": [
+        "group"
+      ],
+      "broader": null,
+      "contrast": [
+        "affine_space"
+      ],
+      "misconceptions": [
+        "只记加法交换，忘了数乘还必须满足两条分配律与 1·x = x",
+        "把任意有加法的集合都当向量空间——没检查 (V,+) 是阿贝尔群"
+      ],
+      "section": "2 · 向量空间"
+    },
+    {
+      "id": "subspace",
+      "title": "子空间（subspace）",
+      "keywords": [
+        "子空间",
+        "subspace",
+        "子集",
+        "非空",
+        "限制运算",
+        "U ≤ V"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p02"
+      ],
+      "prerequisites": [
+        "vector_space"
+      ],
+      "broader": "vector_space",
+      "contrast": [
+        "affine_space"
+      ],
+      "misconceptions": [
+        "把仿射子空间（含平移）当成子空间——平移后一般不含原点",
+        "只验证非空就断定是子空间，忘了要继承两种运算且封闭"
+      ],
+      "section": "3 · 向量子空间"
+    },
+    {
+      "id": "linear_combination",
+      "title": "线性组合（linear combination）",
+      "keywords": [
+        "线性组合",
+        "linear combination",
+        "系数",
+        "坐标",
+        "lambda",
+        "Σ λ_i x_i"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p02",
+        "l01-p03"
+      ],
+      "prerequisites": [
+        "vector_space"
+      ],
+      "broader": "span",
+      "contrast": [
+        "linear_independence"
+      ],
+      "misconceptions": [
+        "以为线性组合的系数必须非零或必须唯一"
+      ],
+      "section": "3.1 · 线性组合"
+    },
+    {
+      "id": "linear_independence",
+      "title": "线性无关 / 线性相关",
+      "keywords": [
+        "线性无关",
+        "线性相关",
+        "linearly independent",
+        "linearly dependent",
+        "零解",
+        "非平凡"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p03"
+      ],
+      "prerequisites": [
+        "linear_combination"
+      ],
+      "broader": null,
+      "contrast": [
+        "span",
+        "basis"
+      ],
+      "misconceptions": [
+        "把'有非零系数使 Σλ_i x_i = 0'误说成'一组向量加起来等于零向量'",
+        "漏掉零向量：任何含零向量的集合必线性相关",
+        "以为无关向量个数不能超过空间维数（在 ℝ^n 里超过 n 个必相关）"
+      ],
+      "section": "2) · 线性相关性"
+    },
+    {
+      "id": "span",
+      "title": "生成集 / 张成（span, generating set）",
+      "keywords": [
+        "张成",
+        "生成集",
+        "span",
+        "generating",
+        "spans",
+        "能表示所有向量"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p03"
+      ],
+      "prerequisites": [
+        "linear_combination"
+      ],
+      "broader": null,
+      "contrast": [
+        "linear_independence",
+        "basis"
+      ],
+      "misconceptions": [
+        "把'张成 V'理解成'集合里所有向量加起来包围 V'",
+        "以为生成集里不能有线性相关的向量（可以，w̃ 的情况见 p5）",
+        "以为生成集唯一"
+      ],
+      "section": "3) · 生成集"
+    },
+    {
+      "id": "basis",
+      "title": "基（basis = 最小生成集）",
+      "keywords": [
+        "基",
+        "basis",
+        "最小生成集",
+        "minimal generating set",
+        "基底"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p03"
+      ],
+      "prerequisites": [
+        "linear_independence",
+        "span"
+      ],
+      "broader": null,
+      "contrast": [
+        "span",
+        "dimension"
+      ],
+      "misconceptions": [
+        "把基当成'向量个数最多的无关组'——应该是'张成 + 无关'同时成立",
+        "以为一个空间的基唯一",
+        "用一组长得漂亮但相关的向量当基（如 [1,1],[2,2]）"
+      ],
+      "section": "4) · 最小生成集（基）"
+    },
+    {
+      "id": "dimension",
+      "title": "维数（dimension）",
+      "keywords": [
+        "维数",
+        "dimension",
+        "dim",
+        "基向量个数"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p03"
+      ],
+      "prerequisites": [
+        "basis"
+      ],
+      "broader": null,
+      "contrast": [
+        "rank"
+      ],
+      "misconceptions": [
+        "用'有几个坐标分量'当维数——维数由基的个数决定，不是 ℝ^n 里 n 就是维数"
+      ],
+      "section": "③ · 维数"
+    },
+    {
+      "id": "linear_mapping",
+      "title": "线性映射（linear mapping）",
+      "keywords": [
+        "线性映射",
+        "linear mapping",
+        "φ(λx+ψy)",
+        "保持结构",
+        "线性变换"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p04"
+      ],
+      "prerequisites": [
+        "vector_space"
+      ],
+      "broader": null,
+      "contrast": [
+        "affine_mapping"
+      ],
+      "misconceptions": [
+        "把 y = Wx + b 当线性映射——b ≠ 0 时是仿射映射",
+        "以为线性映射必须把向量长度保持不变（那只对正交矩阵成立）",
+        "只验证 φ(λx)=λφ(x) 忘了加法性（或反过来）"
+      ],
+      "section": "1 · 线性映射"
+    },
+    {
+      "id": "mv_product_columns",
+      "title": "矩阵-向量乘 = 列的线性组合（列空间视角）",
+      "keywords": [
+        "矩阵向量乘",
+        "列空间",
+        "column space",
+        "Wx",
+        "列的线性组合",
+        "到列空间的映射"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l01-p03",
+        "l01-p04"
+      ],
+      "prerequisites": [
+        "span",
+        "linear_combination"
+      ],
+      "broader": "linear_mapping",
+      "contrast": [
+        "kernel_image"
+      ],
+      "misconceptions": [
+        "把 Wx 只看成'按行点积'，看不出它是列向量的线性组合",
+        "以为 Wx 的结果一定落在 ℝ^m 的整个空间里——其实只在 W 的列空间内"
+      ],
+      "subgoals": [
+        {
+          "label": "把 x 的每个分量看成权重",
+          "source_line": "x_1 \\cdot \\begin{bmatrix} W_{11} \\\\ W_{21} \\\\ W_{31} \\end{bmatrix}"
+        },
+        {
+          "label": "把 W 的每一列看成输出方向",
+          "source_line": "to the column space of $\\tilde{W}$"
+        },
+        {
+          "label": "说明 Wx 落在 W 的列空间内",
+          "source_line": "$\\tilde{W}\\vec{x}$ is a vector within the span of column vectors of $\\tilde{W}$"
+        }
+      ],
+      "section": "另一个视角"
+    },
+    {
+      "id": "rank",
+      "title": "秩（rank）与满秩的三种情形",
+      "keywords": [
+        "秩",
+        "rank",
+        "满秩",
+        "full rank",
+        "降维",
+        "升维",
+        "dimension reduction",
+        "upsampling",
+        "downsampling"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p04",
+        "l01-p05"
+      ],
+      "prerequisites": [
+        "linear_mapping",
+        "mv_product_columns"
+      ],
+      "broader": null,
+      "contrast": [
+        "dimension"
+      ],
+      "misconceptions": [
+        "把 rank 当成 min{m,n} 恒成立——min{m,n} 是上界，满秩时才等于它",
+        "以为 rank < min{m,n} 只是'数字小了'，没意识到意味着信息丢失/存在非零核",
+        "把降维说成'压缩数据量'而不是'某些方向的信息被丢弃'"
+      ],
+      "section": "秩"
+    },
+    {
+      "id": "kernel_image",
+      "title": "核（kernel / null space）与像（image / column space）",
+      "keywords": [
+        "核",
+        "kernel",
+        "null space",
+        "零空间",
+        "像",
+        "image",
+        "列空间",
+        "column space"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p06",
+        "l01-p07"
+      ],
+      "prerequisites": [
+        "linear_mapping"
+      ],
+      "broader": null,
+      "contrast": [
+        "rank",
+        "mv_product_columns"
+      ],
+      "misconceptions": [
+        "把核当成'像的补集'",
+        "以为 ker 可以是空集——至少含零向量",
+        "把 image 说成'函数图像'"
+      ],
+      "section": "2 · 像与核"
+    },
+    {
+      "id": "basis_change",
+      "title": "基变换（similarity / equivalence of matrices）",
+      "keywords": [
+        "基变换",
+        "basis change",
+        "similar",
+        "equivalent",
+        "相似",
+        "等价",
+        "变换矩阵",
+        "T^{-1}A_φS"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l01-p05",
+        "l01-p06"
+      ],
+      "prerequisites": [
+        "linear_mapping",
+        "basis"
+      ],
+      "broader": "linear_mapping",
+      "contrast": [
+        "linear_mapping"
+      ],
+      "misconceptions": [
+        "把等价 Â = T^{-1}A S 和相似 Â = S^{-1}A S 混为一谈（相似要求两端是同一个 S）",
+        "忘记 S、T 必须可逆（满秩）",
+        "以为基变换会改变映射本身而不只是它的矩阵表示"
+      ],
+      "subgoals": [
+        {
+          "label": "从 B̃ 坐标换到 B 坐标（作用 S）",
+          "source_line": "$\\widetilde{B} \\to B : Sv$"
+        },
+        {
+          "label": "用原基下的矩阵 A_φ 作用",
+          "source_line": "$\\widetilde{B} \\to B \\to C : A_\\phi Sv$"
+        },
+        {
+          "label": "换到 C̃ 坐标（作用 T^{-1}）",
+          "source_line": "$\\widetilde{B} \\to B \\to C \\to \\widetilde{C} : T^{-1}A_\\phi Sv$"
+        },
+        {
+          "label": "合并成 Â = T^{-1}A_φ S",
+          "source_line": "$\\widehat{A_\\phi} = T^{-1}A_\\phi S$"
+        }
+      ],
+      "section": "Exercise: basis change"
+    },
+    {
+      "id": "affine_space",
+      "title": "仿射子空间（affine subspace / linear manifold）",
+      "keywords": [
+        "仿射",
+        "affine",
+        "仿射子空间",
+        "linear manifold",
+        "支撑点",
+        "support point",
+        "方向空间",
+        "平移"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p07"
+      ],
+      "prerequisites": [
+        "subspace"
+      ],
+      "broader": null,
+      "contrast": [
+        "subspace",
+        "affine_mapping"
+      ],
+      "misconceptions": [
+        "把仿射子空间当成子空间——只要 x_0 ∉ U，它就不过原点、不是向量空间",
+        "以为'平移'不改变结构，所以平移后还是子空间",
+        "把支撑点 x_0 当成方向空间的元素"
+      ],
+      "section": "3 · 仿射空间"
+    },
+    {
+      "id": "affine_mapping",
+      "title": "仿射映射（affine mapping）",
+      "keywords": [
+        "仿射映射",
+        "affine mapping",
+        "平移向量",
+        "translation",
+        "Wx+b",
+        "y = Wx + b"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p08"
+      ],
+      "prerequisites": [
+        "linear_mapping",
+        "affine_space"
+      ],
+      "broader": null,
+      "contrast": [
+        "linear_mapping"
+      ],
+      "misconceptions": [
+        "把 Wx + b 叫线性映射——有平移项时是仿射映射",
+        "以为仿射映射保原点（一般不保，只有 b = 0 才保）"
+      ],
+      "section": "1 · 仿射映射"
+    }
+  ]
+}

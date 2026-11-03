@@ -1,0 +1,395 @@
+{% extends "base.html" %}
+{% block title %}{{ stu.external_id or '学生' }} · {{ q.code }}{% endblock %}
+{% block head %}
+<style>
+.det{max-width:1180px;margin:0 auto;padding:26px 24px 80px}
+.det h1{font-family:var(--serif);font-size:24px;margin:6px 0 4px}
+.det .meta{color:var(--muted);font-size:13px;margin-bottom:12px}
+.queue{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 16px;font-size:13px}
+.queue a{padding:5px 12px;border:1px solid var(--line-2);border-radius:8px;background:#fff;color:var(--ink-2)}
+.queue a.primary{background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:600}
+.queue .off{color:#c9c2b6}
+.queue .pos{color:var(--muted);font-variant-numeric:tabular-nums}
+.card{background:var(--paper-2);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.card h2{font-size:13px;letter-spacing:.1em;color:var(--muted);margin:0 0 12px;font-weight:600;
+  display:flex;justify-content:space-between;align-items:baseline}
+.card h2 .hint{font-size:11.5px;letter-spacing:0;color:var(--muted);font-weight:400}
+.scoreline{display:flex;gap:34px;flex-wrap:wrap;align-items:baseline;font-size:13.5px}
+.scoreline .cell b{font-family:var(--serif);font-size:24px;display:block}
+.scoreline .cell span{color:var(--muted);font-size:12px}
+.scoreline .total b{font-size:28px}
+.grade-view{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px}
+@media(max-width:900px){.grade-view{grid-template-columns:1fr}}
+.answer{font-size:16px;line-height:2}
+.answer p{margin:.35em 0 .7em}
+.mark-ok{background:#15803d14;border-radius:3px;padding:0 2px}
+.mark-bad{border-bottom:2px solid #b91c1c;background:#b91c1c0d;padding:0 1px}
+sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
+.notes{background:#fffdf9;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;align-self:start}
+.notes h3{font-size:12px;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
+.note-item{display:flex;gap:8px;padding:7px 0;border-bottom:1px dotted var(--line)}
+.note-item:last-child{border-bottom:none}
+.note-item .no{color:#b91c1c;font-weight:700;width:16px;flex:none}
+.note-item.ok .no{color:var(--ok)}
+.note-item .q{color:var(--muted);font-size:12px;margin-bottom:2px}
+.note-item .corr{color:#b91c1c;line-height:1.6}
+.note-item.ok .corr{color:var(--ok)}
+.anchors{width:100%;border-collapse:collapse;font-size:13.5px}
+.anchors td{padding:6px 8px;border-bottom:1px dotted var(--line);vertical-align:top}
+.anchors td:first-child{width:200px;font-weight:600}
+.anchors td.ans{width:230px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.metrics{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin-bottom:14px}
+.tagrow{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.tagrow label{font-size:12.5px;padding:4px 10px;border:1px solid var(--line-2);border-radius:999px;background:#fff;cursor:pointer}
+.tagrow input{display:none}
+.tagrow label:has(input:checked){border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.gradeform{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.gradeform input[type=number]{width:90px;font:inherit;padding:7px 9px;border:1px solid var(--line-2);border-radius:8px}
+.gradeform input[type=text]{flex:1;min-width:280px;font:inherit;padding:7px 9px;border:1px solid var(--line-2);border-radius:8px}
+.gradeform button{font:inherit;font-weight:600;padding:7px 16px;border:none;border-radius:8px;background:var(--ink);color:var(--paper);cursor:pointer}
+.rev-item{display:flex;gap:10px;padding:6px 0;border-bottom:1px dotted var(--line);font-size:13.5px}
+.rev-item .ic{width:18px;flex:none;font-weight:700}
+.ic.ok{color:var(--ok)} .ic.part{color:var(--warn)} .ic.bad{color:var(--danger)} .ic.none{color:var(--muted)}
+.rev-sum{font-size:14px;margin:0 0 10px;color:var(--ink-2)}
+.msgline{font-size:13.5px;padding:9px 11px;border-radius:8px;margin-bottom:8px;white-space:pre-wrap}
+.msgline.user{background:#1c191710}
+.msgline.ai{background:#0f766e0f;border-left:3px solid var(--accent)}
+.msgline .who{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
+.msgline .body.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.msgline .more{font:inherit;font-size:11.5px;color:var(--accent);background:none;border:none;cursor:pointer;padding:2px 0}
+.ev{display:flex;gap:12px;font-size:12.5px;padding:5px 0;border-bottom:1px dotted var(--line)}
+.ev .t{color:var(--muted);width:92px;flex:none}
+.ev .ty{width:170px;flex:none;font-weight:600}
+.ev .pl{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+{% endblock %}
+{% block body %}
+<div class="det">
+  <p class="eyebrow">教师视图 · 单份提交</p>
+  <h1>{{ stu.external_id or '（未填学号）' }} · {{ q.code }} {{ q.title }}</h1>
+  <div class="meta">
+    状态：{% if a.locked %}已提交{% else %}进行中（未交）{% endif %} ·
+    开始 {{ started_fmt or '—' }} · 提交 {{ submitted_fmt or '—' }} · 匿名 {{ stu.anon }} ·
+    <a href="{{ url_for('paper_submissions', pid=a.paper_id) }}">← 返回列表</a>
+  </div>
+
+  {% if queue and queue.total %}
+  <div class="queue">
+    {% if queue.prev %}
+      <a href="{{ url_for('submission_detail', aid=queue.prev) }}?q={{ queue.code }}">← 上一份</a>
+    {% else %}<span class="off">← 上一份</span>{% endif %}
+    <span class="pos">{{ queue.pos }} / {{ queue.total }} · {{ queue.code }}</span>
+    {% if queue.next %}
+      <a href="{{ url_for('submission_detail', aid=queue.next) }}?q={{ queue.code }}">下一份 →</a>
+    {% else %}<span class="off">下一份 →</span>{% endif %}
+    {% if queue.next_pending %}
+      <a class="primary" href="{{ url_for('submission_detail', aid=queue.next_pending) }}?q={{ queue.code }}">跳到下一份待批 →</a>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>总览<span class="hint">锚点 {{ "%.0f"|format(q.anchor_points or 4) }} + 作答 {{ "%.0f"|format(q.answer_points or 3) }} + 交互 {{ "%.0f"|format(q.interaction_points or 3) }}</span></h2>
+    <div class="scoreline">
+      <div class="cell"><b>{% if review and review.anchor_score is not none %}{{ "%.1f"|format(review.anchor_score) }}{% else %}—{% endif %}</b>
+        <span>锚点 / {{ "%.0f"|format(q.anchor_points or 4) }}</span></div>
+      <div class="cell"><b>{% if review and review.answer_score is not none %}{{ "%.1f"|format(review.answer_score) }}{% else %}—{% endif %}</b>
+        <span>作答 / {{ "%.0f"|format(q.answer_points or 3) }}</span></div>
+      <div class="cell"><b>{% if grade and grade.interaction_points is not none %}{{ "%.1f"|format(grade.interaction_points) }}{% else %}—{% endif %}</b>
+        <span>交互 / {{ "%.0f"|format(q.interaction_points or 3) }}</span></div>
+      <div class="cell total"><b>{% if review and review.score is not none %}{{ "%.1f"|format((review.score or 0) + (grade.interaction_points or 0)) }}{% else %}—{% endif %}</b>
+        <span>合计 / {{ "%.0f"|format(q.points or 10) }}</span></div>
+      <div class="cell"><b style="font-size:18px">{{ (sub.missing or [])|length if sub else '—' }}</b>
+        <span>缺项（不参与合计）</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>作答<span class="hint">勾 / 红下划线 / 右侧红字，都是 AI 的批注，可直接复核</span></h2>
+    <div class="grade-view">
+      <div class="answer" id="answer"></div>
+      <aside class="notes">
+        <h3>批注</h3>
+        <div id="noteList"><span class="muted">—</span></div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>锚点（机器判定）</h2>
+    <table class="anchors">
+      {% for s in q.anchors %}
+      {% set v = (sub.anchors or {}).get(s.key) if sub else None %}
+      {% set r = (sub.verdict or {}).get(s.key) if sub else None %}
+      <tr>
+        <td>{{ s.label }}</td>
+        <td class="ans">{{ (v | fmt) if v is not none else '—' }}</td>
+        <td>{% if r %}
+          <span class="ic {{ 'ok' if r.ok is true else ('bad' if r.ok is false else 'part') }}">
+            {{ '✓' if r.ok is true else ('✗' if r.ok is false else '?') }}</span> {{ r.detail }}
+        {% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  {% if check_conf %}
+  <div class="card">
+    <h2>三步校验（{{ check_runs|length }} 次运行）
+      <span class="hint">一次一行，全部保留；判分取最后一次，没跑过记 0</span>
+    </h2>
+    <table class="anchors">
+      <tr><td><b>校验</b></td><td><b>最后一次</b></td><td><b>次数</b></td></tr>
+      {% for cid, c in check_conf.items() %}
+      {% set s = check_sum.get(cid) or {} %}
+      <tr>
+        <td>{{ c.title or cid }}<div class="muted small">{{ c.prompt or '' }}</div></td>
+        <td>{% if s %}
+          <span class="ic {{ 'ok' if s.ok is true else ('bad' if s.ok is false else 'part') }}">
+            {{ '✓' if s.ok is true else ('✗' if s.ok is false else '?') }}</span> {{ s.detail }}
+        {% else %}<span class="muted">没跑过</span>{% endif %}</td>
+        <td>{{ s.n or 0 }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% if check_runs %}
+    <table class="anchors" style="margin-top:10px">
+      <tr><td><b>时间</b></td><td><b>校验</b></td><td><b>填的</b></td><td><b>结果</b></td></tr>
+      {% for r in check_runs %}
+      <tr>
+        <td class="muted small">{{ r.t_fmt }}</td>
+        <td>{{ r.title }}</td>
+        <td class="ans">{{ r.inputs | fmt }}</td>
+        <td><span class="ic {{ 'ok' if r.ok is true else ('bad' if r.ok is false else 'part') }}">
+          {{ '✓' if r.ok is true else ('✗' if r.ok is false else '?') }}</span> {{ r.detail }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>正确性判定（AI）
+      <span class="hint">
+        {% if review %}{{ review.model }} · {{ review.prompt_version }}{% endif %}
+        <button id="btnReview" style="margin-left:10px;font:inherit;font-size:12px;padding:3px 10px;
+          border:1px solid var(--line-2);border-radius:7px;background:#fff;cursor:pointer">
+          {{ '重跑 AI 判定' if review else '跑 AI 判定' }}</button>
+      </span>
+    </h2>
+    {% if review and review.error %}
+      <p class="rev-sum" style="color:var(--danger)">判定失败：{{ review.error }}</p>
+    {% elif review %}
+      {% if review.verdict.summary %}<p class="rev-sum">{{ review.verdict.summary }}</p>{% endif %}
+      {% for it in review.verdict.get('items', []) %}
+        {% set v = it.verdict %}
+        <div class="rev-item">
+          <span class="ic {{ 'ok' if v=='correct' else ('part' if v=='partial' else ('bad' if v=='wrong' else 'none')) }}">
+            {{ '✓' if v=='correct' else ('~' if v=='partial' else ('✗' if v=='wrong' else '—')) }}</span>
+          <span><b>{{ it.key }}</b>：{{ it.reason }}</span>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p class="muted">提交后会自动跑一次；没跑成可以点上面的按钮。</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>与助教的对话（{{ msgs|length }} 条）<span class="hint">学生的提问完整保留；助教回复默认折叠</span></h2>
+    {% for m in msgs %}
+      {% if m.role == 'user' %}
+        <div class="msgline user">
+          <span class="who">学生 · {{ m.t_fmt }}</span>{{ m.content }}
+        </div>
+      {% else %}
+        <div class="msgline ai" data-msg="{{ m.id }}">
+          <span class="who">助教 · {{ m.t_fmt }}{% if m.level is not none %} · L{{ m.level }}{% endif %}</span>
+          <span class="body clamp">{{ m.content }}</span>
+          <button class="more" type="button">展开全文</button>
+        </div>
+      {% endif %}
+    {% endfor %}
+    {% if not msgs %}<div class="muted small">没有对话。</div>{% endif %}
+  </div>
+
+  <div class="card">
+    <h2>批交互<span class="hint">这一栏是老师的主战场</span></h2>
+    <div class="metrics">
+      <span>提问 <b>{{ metrics.n_ask }}</b> 轮</span>
+      <span>有帮助 <b>{{ metrics.n_helpful }}</b></span>
+      <span>没帮助 <b>{{ metrics.n_not_helpful }}</b></span>
+      <span>求助后改稿 <b>{{ metrics.edits_after_ask }}</b> 次</span>
+      <span>首次求助 {{ metrics.first_ask_fmt or '—' }}</span>
+      <span>层级 {% if metrics.levels %}{{ metrics.levels|join(' → ') }}{% else %}—{% endif %}</span>
+    </div>
+    <form class="gradeform" id="interactionForm">
+      <input type="number" step="0.5" min="0" max="{{ q.interaction_points or 3 }}" id="iPoints"
+             placeholder="交互分 / {{ q.interaction_points or 3 }}"
+             value="{{ grade.interaction_points if grade and grade.interaction_points is not none else '' }}">
+      <input type="text" id="iComment" placeholder="交互评语（可选）" value="{{ grade.interaction_comment if grade else '' }}">
+      <button type="submit">保存交互分</button>
+      <span id="iMsg" class="muted small"></span>
+    </form>
+    <div class="tagrow" id="tagrow">
+      {% for t in tags %}
+      <label><input type="checkbox" value="{{ t }}"
+        {% if grade and t in (grade.interaction_tags or []) %}checked{% endif %}>{{ t }}</label>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>事件时间线（{{ evs|length }} 条）</h2>
+    {% for e in evs %}
+      <div class="ev">
+        <span class="t">{{ e.t_fmt }}</span>
+        <span class="ty">{{ e.type }}</span>
+        <span class="pl">{{ e.payload or '—' }}</span>
+      </div>
+    {% endfor %}
+  </div>
+</div>
+
+<script id="blocks-data" type="application/json">{{ blocks_json | safe }}</script>
+<script id="ann-data" type="application/json">{{ ann_json | safe }}</script>
+<script>
+(function () {
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function math(tex, display) {
+    try {
+      if (window.katex) return katex.renderToString(tex || '', { throwOnError: false, displayMode: !!display });
+    } catch (e) {}
+    return esc(tex);
+  }
+  function renderMath(node) {
+    if (!window.renderMathInElement) return;
+    try {
+      renderMathInElement(node, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '\\[', right: '\\]', display: true }
+        ],
+        throwOnError: false,
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+      });
+    } catch (e) {}
+  }
+
+  var el = document.getElementById('answer');
+  var data = {};
+  try { data = JSON.parse(document.getElementById('blocks-data').textContent || '{}'); } catch (e) {}
+  var blocks = data.blocks || [];
+  if (!blocks.length) el.innerHTML = '<span class="muted">（没有作答内容）</span>';
+  blocks.forEach(function (b) {
+    if (b.t === 'math') {
+      var d = document.createElement('div');
+      d.style.textAlign = 'center';
+      d.innerHTML = math(b.tex !== undefined ? b.tex : b.src, true);
+      el.appendChild(d);
+      return;
+    }
+    var p = document.createElement('p');
+    var hasMathObj = false;
+    (b.kids || []).forEach(function (k) {
+      if (k.t === 'math') {
+        hasMathObj = true;
+        p.insertAdjacentHTML('beforeend', math(k.tex !== undefined ? k.tex : k.src, false));
+      } else {
+        p.appendChild(document.createTextNode(k.s || ''));
+      }
+    });
+    el.appendChild(p);
+    if (!hasMathObj) renderMath(p);   // 学生正文里手写的 $...$ 也要渲染
+  });
+
+  /* ---------- 批注 ---------- */
+  var anns = [];
+  try { anns = JSON.parse(document.getElementById('ann-data').textContent || '[]'); } catch (e) {}
+  var noteList = document.getElementById('noteList');
+
+  function findText(q) {
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    var n;
+    while ((n = walker.nextNode())) {
+      var i = n.nodeValue.indexOf(q);
+      if (i >= 0) return { node: n, idx: i };
+    }
+    return null;
+  }
+
+  if (anns.length) {
+    var html = '';
+    anns.forEach(function (a, i) {
+      var no = i + 1;
+      var ok = a.verdict === 'correct';
+      var quote = (a.quote || '').trim();
+      var hit = quote ? findText(quote) : null;
+      if (hit) {
+        var range = document.createRange();
+        range.setStart(hit.node, hit.idx);
+        range.setEnd(hit.node, hit.idx + quote.length);
+        var mark = document.createElement('span');
+        mark.className = ok ? 'mark-ok' : 'mark-bad';
+        try {
+          range.surroundContents(mark);
+          mark.insertAdjacentHTML('afterend', '<sup class="note-no">' + no + '</sup>');
+        } catch (e) {}
+      }
+      html += '<div class="note-item ' + (ok ? 'ok' : '') + '">' +
+        '<span class="no">' + no + '</span><div>' +
+        (quote ? '<div class="q">' + (hit ? '“' + esc(quote) + '”' : '（未在原文定位）' + esc(quote)) + '</div>' : '') +
+        '<div class="corr">' + (ok ? '✓ 这一处可以'
+          : (a.verdict === 'missing' ? '漏写 → ' : '更正：') +
+            esc((a.correction || '').replace(/^应补[:：]?\s*/, ''))) + '</div>' +
+        '</div></div>';
+    });
+    noteList.innerHTML = html;
+  }
+
+  /* ---------- 助教回复折叠 ---------- */
+  document.querySelectorAll('.msgline.ai').forEach(function (box) {
+    var body = box.querySelector('.body');
+    var btn = box.querySelector('.more');
+    if (!body || !btn) return;
+    btn.addEventListener('click', function () {
+      var clamped = body.classList.toggle('clamp');
+      btn.textContent = clamped ? '展开全文' : '收起';
+    });
+  });
+
+  /* ---------- 交互分 ---------- */
+  var form = document.getElementById('interactionForm');
+  if (form) form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var msg = document.getElementById('iMsg');
+    var tags = Array.prototype.map.call(document.querySelectorAll('#tagrow input:checked'),
+      function (i) { return i.value; });
+    msg.textContent = '保存中…';
+    fetch('{{ url_for("api_teacher_interaction", aid=a.id) }}', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        points: document.getElementById('iPoints').value,
+        comment: document.getElementById('iComment').value,
+        tags: tags
+      })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      msg.textContent = j.ok ? '已保存' : '保存失败';
+      var nxt = '{{ (url_for("submission_detail", aid=queue.next_pending) ~ "?q=" ~ queue.code) if queue and queue.next_pending else "" }}';
+      if (j.ok) setTimeout(function () { if (nxt) location.href = nxt; else location.reload(); }, 600);
+    }).catch(function () { msg.textContent = '保存失败'; });
+  });
+
+  var btn = document.getElementById('btnReview');
+  if (btn) btn.addEventListener('click', function () {
+    btn.disabled = true; btn.textContent = '判分中…';
+    fetch('{{ url_for("api_teacher_review", aid=a.id) }}', { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function () { location.reload(); })
+      .catch(function () { btn.disabled = false; btn.textContent = '失败，重试'; });
+  });
+})();
+</script>
+{% endblock %}

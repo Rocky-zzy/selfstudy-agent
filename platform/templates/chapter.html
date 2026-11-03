@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ c.code }} · {{ c.cn }}{% endblock %}
+{% block body %}
+<nav class="crumbs"><a href="{{ url_for('index') }}">课程</a><span>/</span><span>{{ c.code }}</span></nav>
+
+<section class="chapter-head" style="--accent: {{ c.accent }}">
+  <div>
+    <p class="eyebrow">{{ c.code }} · {{ c.en }}</p>
+    <h1>{{ c.cn }}</h1>
+    <p class="lede">{{ c.summary }}</p>
+  </div>
+  <div class="chapter-actions">
+    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">AI 出题</a>
+    <a class="btn ghost" href="{{ url_for('new_question', chapter=c.code) }}">手动新建</a>
+  </div>
+</section>
+
+<section class="nodes-line">
+  <span class="nodes-label">本章 {{ c.node_count }} 个知识点</span>
+  <span class="nodes-short">
+    {% for k in c.key_points %}<span class="key-point">{{ k }}</span>{% endfor %}
+  </span>
+  {% if c.node_count > 6 %}
+  <details class="nodes-more">
+    <summary>展开全部</summary>
+    <div class="node-cloud">
+      {% for n in c.nodes %}<span class="node-chip {{ 'proc' if n.type == 'procedure' }}">{{ n.title }}</span>{% endfor %}
+    </div>
+  </details>
+  {% endif %}
+</section>
+
+<section class="qlist">
+  <div class="panel-head">
+    <h2>题目</h2>
+    <span class="muted">{{ questions|length }} 题</span>
+  </div>
+  {% if not questions %}
+  <div class="empty">
+    <p class="empty-title">这一章还没有题目</p>
+    <p class="muted">用「AI 出题」先生成一份草稿，或者手动新建。</p>
+    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">生成第一道题</a>
+  </div>
+  {% else %}
+  <div class="qgrid">
+    {% for q in questions %}
+    <article class="qcard {{ q.status }}">
+      <div class="qcard-top">
+        <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
+        <span class="muted small">{{ '套题' if q.source == 'paper' else ('候选题' if q.source == 'seed' else q.source) }}</span>
+      </div>
+      <h3><a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a></h3>
+      <p class="qcard-preview">{{ q.preview }}{% if (q.statement | length) > 120 %}…{% endif %}</p>
+      <div class="qcard-foot">
+        <span class="chip">{{ (q.design.get('judgment', '未标注判断') | replace('**', '')) | truncate(18, True, '…') }}</span>
+        <span class="chip">{{ (q.design.get('capability', '') | replace('**', '') | replace('_', '')) | truncate(14, True, '…') }}</span>
+        <a class="link" href="{{ url_for('question', qid=q.id) }}">查看 →</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

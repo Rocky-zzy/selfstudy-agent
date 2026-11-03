@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ q.title }} · 教师视图{% endblock %}
+{% block body %}
+<nav class="crumbs">
+  <a href="{{ url_for('index') }}">课程</a><span>/</span>
+  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
+  <a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a><span>/</span>
+  <span>教师视图</span>
+</nav>
+
+<article class="question-page">
+  <header class="q-head">
+    <div class="q-head-top">
+      <span class="status draft">教师视图</span>
+      <span class="muted small">评分依据与答案不对学生展示</span>
+      <a class="btn ghost" href="{{ url_for('question_submissions_page', qid=q.id) }}">作答记录</a>
+    </div>
+    <h1>{{ q.title }}</h1>
+    <div class="q-meta">
+      {% if q.design.get('judgment') %}<span class="chip">判断：{{ (q.design.get('judgment') | replace('**', '')) | truncate(24, True, '…') }}</span>{% endif %}
+      {% if q.design.get('capability') %}<span class="chip">能力：{{ (q.design.get('capability') | replace('**', '') | replace('_', '')) | truncate(22, True, '…') }}</span>{% endif %}
+      <a class="chip" href="{{ url_for('question', qid=q.id) }}">看学生视图 →</a>
+    </div>
+  </header>
+
+  <section class="prose">
+    <h2>题面（学生看到的）</h2>
+    <div class="md">{{ q.statement_html | safe }}</div>
+    {% if q.delivery %}<p class="delivery"><b>交付：</b>{{ q.delivery }}</p>{% endif %}
+  </section>
+
+  {% if q.requirements %}
+  <section class="prose">
+    <h2>评分依据（不对学生展示）</h2>
+    <p class="muted">按项检查：缺项 → 扣分；全部缺失或明显未完成 → 不评分，直接给答案。</p>
+    <ol class="req-list">
+      {% for r in q.requirements %}<li>{{ r }}</li>{% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  {% if q.solution %}
+  <details class="prose solution" open>
+    <summary>标准解答（提交后才给学生）</summary>
+    <div class="md">{{ q.solution_html | safe }}</div>
+  </details>
+  {% endif %}
+
+  {% if q.design %}
+  <details class="prose design">
+    <summary>设计依据（出题人看）</summary>
+    {% set labels = {'nodes':'节点','capability':'能力','cognitive':'认知活动','knowledge_type':'知识类型','judgment':'判断节点','ai_help':'AI 介入空间','student_judgment':'学生必须独立判断','evidence':'证据','risks':'预埋风险','shortcut_audit':'捷径审计','hidden_test':'隐藏测试'} %}
+    <div class="design-grid">
+      {% for k, v in q.design.items() %}
+      <div class="design-row"><span class="design-key">{{ labels.get(k, k) }}</span><span class="design-val">{{ v | replace('**', '') }}</span></div>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+</article>
+{% endblock %}

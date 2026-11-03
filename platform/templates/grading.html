@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}批改 · Math for AI{% endblock %}
+{% block body %}
+<div style="max-width:900px;margin:30px auto;padding:0 22px">
+  <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">批改</h1>
+  <p class="muted">选一张套题进批改列表。散题的作答在每道题的「作答记录」里。</p>
+  {% for r in rows %}
+  <div class="qcard" style="margin-top:12px">
+    <h3 style="margin:0 0 8px"><a href="{{ url_for('paper_submissions', pid=r.paper.id) }}">{{ r.paper.title }}</a></h3>
+    <p class="muted small">{{ r.paper.subtitle }} · {{ r.n }} 次作答 · {{ r.n_sub }} 次已提交</p>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ q.title }} · 对照{% endblock %}
+{% block body %}
+<nav class="crumbs">
+  <a href="{{ url_for('index') }}">课程</a><span>/</span>
+  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
+  <span>{{ q.title }}</span>
+</nav>
+
+<div class="compare-head">
+  <div>
+    <div class="q-head-top">
+      <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
+      <span class="muted small">{{ q.chapter }} · 对照视图</span>
+    </div>
+    <h1>{{ q.title }}</h1>
+  </div>
+  <div class="compare-tools">
+    {% if q.status == 'draft' %}
+    <button class="btn primary" data-action="status" data-id="{{ q.id }}" data-status="active">启用</button>
+    {% endif %}
+    <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">开始做题</a>
+    <a class="btn ghost" href="{{ url_for('question_submissions_page', qid=q.id) }}">作答记录</a>
+    <a class="btn ghost" href="{{ url_for('question_student', qid=q.id) }}">只看学生视图</a>
+    <a class="btn ghost" href="{{ url_for('question_teacher', qid=q.id) }}">只看教师视图</a>
+  </div>
+</div>
+
+<div class="compare-grid">
+  <section class="compare-col student-col">
+    <div class="compare-label">学生视图 <span>学生只看到这一栏</span></div>
+    <div class="md">{{ q.statement_html | safe }}</div>
+    {% if q.delivery %}
+    <div class="delivery"><b>交付：</b>{{ q.delivery }}</div>
+    {% endif %}
+  </section>
+
+  <section class="compare-col teacher-col">
+    <div class="compare-label">教师视图 <span>评分依据 / 答案 / 设计</span></div>
+
+    {% if q.requirements %}
+    <h3>评分依据</h3>
+    <ol class="req-list">
+      {% for r in q.requirements %}<li>{{ r }}</li>{% endfor %}
+    </ol>
+    {% endif %}
+
+    {% if q.solution %}
+    <details class="solution" open>
+      <summary>标准解答</summary>
+      <div class="md">{{ q.solution_html | safe }}</div>
+    </details>
+    {% endif %}
+
+    {% if q.design %}
+    <details class="design">
+      <summary>设计依据</summary>
+      {% set labels = {'nodes':'节点','capability':'能力','cognitive':'认知活动','knowledge_type':'知识类型','judgment':'判断节点','ai_help':'AI 介入空间','student_judgment':'学生必须独立判断','evidence':'证据','risks':'预埋风险','shortcut_audit':'捷径审计','hidden_test':'隐藏测试'} %}
+      <div class="design-grid">
+        {% for k, v in q.design.items() %}
+        <div class="design-row"><span class="design-key">{{ labels.get(k, k) }}</span><span class="design-val">{{ v | replace('**', '') }}</span></div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

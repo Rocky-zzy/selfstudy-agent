@@ -66,3 +66,17 @@ data/sessions/
 data/profile/
 
 .pptbuild/
+
+# ============================================================
+# 2026-11-03 归档与运行态：历史项目、数据库、导出、产线产物
+#   _archive/ 是旧项目整体归档（167 MB，含课件/教材/数据集），
+#   留在磁盘上可查，但不进 git；恢复方法见 _archive/MANIFEST.md。
+# ============================================================
+_archive/
+data/question_bank.db
+data/question_bank.db-wal
+data/question_bank.db-shm
+data/events.jsonl
+data/walkthrough/
+exports/
+data/gen_out/

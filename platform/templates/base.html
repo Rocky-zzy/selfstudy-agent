@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Math for AI · 题目库{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/katex/katex.min.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="{{ url_for('index') }}">
+    <span class="brand-mark">∑</span>
+    <span class="brand-text">Math for AI<small>题目库</small></span>
+  </a>
+  <nav class="nav-links">
+    {% if role == 'student' %}
+      <a href="{{ url_for('index') }}">题目</a>
+      <a href="{{ url_for('set_mode', name='teacher', next='/') }}">教师版</a>
+    {% elif role == 'teacher' %}
+      <a href="{{ url_for('index') }}">课程</a>
+      <a href="{{ url_for('papers_page') }}">套题</a>
+      <a href="{{ url_for('generate_page') }}">AI 出题</a>
+      <a href="{{ url_for('gen_review_list') }}">出题审核</a>
+      <a href="{{ url_for('set_mode', name='student', next='/') }}">学生版</a>
+    {% else %}
+      <a href="{{ url_for('index') }}">选择入口</a>
+    {% endif %}
+  </nav>
+</header>
+
+<main class="shell">
+{% block body %}{% endblock %}
+</main>
+
+<footer class="foot">
+  <span>Mathematics for AI · 题目库</span>
+  <span class="foot-links"><a href="{{ url_for('docs_index') }}">设计文档</a></span>
+</footer>
+
+<script src="{{ url_for('static', filename='vendor/katex/katex.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!window.renderMathInElement) return;
+  document.querySelectorAll('.md').forEach(function (el) {
+    renderMathInElement(el, {
+      delimiters: [
+        { left: '$$', right: '$$', display: true },
+        { left: '$', right: '$', display: false },
+        { left: '\\(', right: '\\)', display: false },
+        { left: '\\[', right: '\\]', display: true }
+      ],
+      throwOnError: false,
+      ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+    });
+  });
+});
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

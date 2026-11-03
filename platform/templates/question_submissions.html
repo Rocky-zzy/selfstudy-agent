@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ q.title }} · 作答记录{% endblock %}
+{% block body %}
+<nav class="crumbs">
+  <a href="{{ url_for('index') }}">课程</a><span>/</span>
+  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
+  <a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a><span>/</span>
+  <span>作答记录</span>
+</nav>
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <h2 style="margin:0">{{ q.title }} · 作答记录（{{ rows|length }}）</h2>
+    <div>
+      <a class="btn ghost" href="{{ url_for('question', qid=q.id) }}">看题目</a>
+      <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">自己试做</a>
+    </div>
+  </div>
+  <p class="muted small">不分套题：散题入口开始作答的也在这里。</p>
+
+  {% if not rows %}
+    <p class="muted">还没有人作答。</p>
+  {% else %}
+  <table class="rv-table" style="width:100%;border-collapse:collapse">
+    <tr>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">学号</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">来源</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">状态</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">锚点</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">提交</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">AI 分</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">交互</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)"></th>
+    </tr>
+    {% for r in rows %}
+    <tr>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.external_id }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">
+        {% if r.paper_id %}<span class="muted small">套题</span>{% else %}<span class="muted small">散题</span>{% endif %}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">
+        {{ '已提交' if r.sub_ts else '未提交' }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">
+        {% if r.sub_ts %}✓ {{ r.n_ok }} · ✗ {{ r.n_bad }} · ? {{ r.n_manual }} · 缺 {{ r.missing_n }}{% else %}—{% endif %}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)" class="muted small">{{ r.submitted_fmt }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.ai_score if r.ai_score is not none else '—' }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.interaction_points if r.interaction_points is not none else '—' }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">
+        <a href="{{ url_for('submission_detail', aid=r.attempt_id) }}">批改</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

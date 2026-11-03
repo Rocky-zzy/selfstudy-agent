@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}{{ q.title }} · 作答{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='work.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/mathlive/mathlive-fonts.css') }}">
+{% endblock %}
+
+{% block body %}
+<div class="work" id="work" data-paper="{{ paper.id }}" data-qid="{{ q.id }}"
+     data-anchors="{{ anchors }}" data-ui="{{ ui }}" data-checks="{{ checks }}">
+
+  <section class="wk-statement">
+    <div class="wk-crumb">
+      {% if paper.id %}<a href="{{ url_for('paper', pid=paper.id) }}">← 套题</a>
+      {% else %}<a href="{{ url_for('question', qid=q.id) }}">← 题目</a>{% endif %}
+      {% if q.section %}<span>{{ q.section }}</span>{% endif %}
+    </div>
+    <h1>{{ q.title }}{% if q.status == 'draft' %}
+      <span style="font-size:12px;font-weight:400;border:1px solid #b45309;color:#b45309;
+        border-radius:999px;padding:1px 8px;vertical-align:middle">草稿</span>{% endif %}</h1>
+    <div class="md">{{ q.statement_html | safe }}</div>
+    <p class="wk-delivery">{{ q.delivery }}</p>
+  </section>
+
+  <section class="wk-answer">
+    <div class="wk-qhint" id="qHint" hidden></div>
+    <div class="wk-toolbar" id="toolbar">
+      <button data-act="fx" data-group="formula">插入公式</button>
+      <span class="sep"></span>
+      <button data-fx="\begin{bmatrix}0&0\\0&0\end{bmatrix}" data-group="matrix">2×2</button>
+      <button data-fx="\begin{bmatrix}0&0\\0&0\\0&0\end{bmatrix}" data-group="matrix">3×2</button>
+      <button data-fx="\begin{bmatrix}0\\0\\0\end{bmatrix}" data-group="matrix">3×1</button>
+      <span class="sep"></span>
+      <button data-ins="∈" data-group="symbols">∈</button>
+      <button data-ins="⊂" data-group="symbols">⊂</button>
+      <button data-ins="⊥" data-group="symbols">⊥</button>
+      <button data-ins="≤" data-group="symbols">≤</button>
+      <button data-ins="λ" data-group="symbols">λ</button>
+      <button data-ins="ρ" data-group="symbols">ρ</button>
+      <button data-ins="‖" data-group="symbols">‖</button>
+    </div>
+
+    <div class="wk-editor" id="editor" contenteditable="true"
+         data-placeholder="在这里写你的解答：中文直接打，公式点「插入公式」。"></div>
+
+    <div class="wk-anchors" id="anchors">
+      <h3>本题必须交出的对象</h3>
+      <p class="anchor-note">这些是题面要求你拿出的具体结论，不是解题步骤。写不出可以先空着，提交时会记为缺项。</p>
+      <div id="anchorList"></div>
+    </div>
+
+    <div class="wk-checks" id="checks" hidden>
+      <h3>验证</h3>
+      <p class="anchor-note">这几步是给你自己验证用的：跑几次都记下来；不跑也能交，但这一格拿不到分。</p>
+      <div id="checkList"></div>
+    </div>
+
+    <div class="wk-submit">
+      <button id="btnSubmit">提交本题</button>
+      <span class="state" id="saveState"></span>
+      <span class="confirm-bar" id="confirmBar" hidden>
+        提交后本题锁定、不能再改，标准解答会立刻显示。
+        <button id="btnConfirm">确定提交</button>
+        <button id="btnCancel" class="ghost">再改改</button>
+      </span>
+    </div>
+
+    <div class="wk-result" id="result" hidden></div>
+  </section>
+
+  <aside class="wk-ai">
+    <header><b>问助教</b><span id="askCount">已问 0 轮</span></header>
+    <div id="chat"></div>
+    <div class="wk-ask">
+      <textarea id="askInput" placeholder="问你想问的（例如：我这一步为什么不对？）"></textarea>
+      <div class="row">
+        <span class="tip">助教不会直接给答案，会看你的思路回答。</span>
+        <button id="btnAsk">发送</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div id="fxpop" hidden>
+  <math-field id="fxfield" class="fxfield"></math-field>
+  <div class="fxkeys">
+    <button data-tex="\frac{}{}" data-group="formula">分数</button>
+    <button data-script="sup" data-group="formula">上标</button>
+    <button data-script="sub" data-group="formula">下标</button>
+    <button data-tex="\sqrt{}" data-group="formula">根号</button>
+    <button data-tex="\begin{bmatrix}0&0\\0&0\end{bmatrix}" data-group="matrix">2×2</button>
+    <button data-tex="\begin{bmatrix}0&0\\0&0\\0&0\end{bmatrix}" data-group="matrix">3×2</button>
+    <button data-tex="\in" data-group="symbols">∈</button>
+    <button data-tex="\subset" data-group="symbols">⊂</button>
+    <button data-tex="\perp" data-group="symbols">⊥</button>
+    <button data-tex="\leq" data-group="symbols">≤</button>
+    <button data-tex="\lambda" data-group="symbols">λ</button>
+    <button data-tex="\rho" data-group="symbols">ρ</button>
+    <button data-tex="\|" data-group="symbols">‖</button>
+    <button data-tex="\operatorname{span}" data-group="span_ker_rank">span</button>
+    <button data-tex="\ker" data-group="span_ker_rank">ker</button>
+    <button data-tex="\operatorname{rank}" data-group="span_ker_rank">rank</button>
+  </div>
+  <div class="fxhint">点上标 / 下标后，按下的第一个字符会直接变成上标或下标，然后自动回到正常输入。</div>
+  <div class="actions">
+    <button id="fxcancel">取消</button>
+    <button id="fxok" class="primary">插入</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/mathlive/mathlive.min.js') }}"></script>
+<script src="{{ url_for('static', filename='mathlite.js') }}"></script>
+<script src="{{ url_for('static', filename='work.js') }}"></script>
+{% endblock %}

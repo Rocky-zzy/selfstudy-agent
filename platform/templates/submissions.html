@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}提交与批改 · {{ p.title }}{% endblock %}
+{% block head %}
+<style>
+.sub-wrap{max-width:1240px;margin:0 auto;padding:26px 24px 60px}
+.sub-head h1{font-family:var(--serif);font-size:26px;margin:6px 0 8px}
+.sub-head .meta{color:var(--muted);font-size:13px;margin-bottom:14px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.tabs a{font-size:13px;padding:5px 12px;border:1px solid var(--line-2);border-radius:999px;
+  background:var(--paper-2);color:var(--ink-2);text-decoration:none}
+.tabs a.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.tabs .n{opacity:.65;margin-left:4px}
+.sub-table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--paper-2);
+  border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sub-table th{text-align:left;font-weight:600;font-size:12px;letter-spacing:.05em;color:var(--muted);
+  padding:10px 10px;border-bottom:1px solid var(--line);background:#faf8f3;white-space:nowrap}
+.sub-table td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.sub-table tr:last-child td{border-bottom:none}
+.sub-table tr:hover td{background:#fffdf9}
+.st{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;white-space:nowrap}
+.st.done{background:#15803d18;color:var(--ok)}
+.st.open{background:#a1620718;color:var(--warn)}
+.st.todo{background:#b91c1c14;color:var(--danger)}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--danger);font-weight:600}.manual{color:var(--warn)}
+.num{font-variant-numeric:tabular-nums}
+.weak{color:var(--muted)}
+.empty{padding:26px;text-align:center;color:var(--muted)}
+a.rowlink{color:var(--accent)}
+.btn-ai{font:inherit;font-size:12.5px;padding:5px 12px;border:1px solid var(--line-2);
+  background:#fff;border-radius:8px;cursor:pointer}
+</style>
+{% endblock %}
+{% block body %}
+<div class="sub-wrap">
+  <div class="sub-head">
+    <p class="eyebrow">教师视图 · 提交与批改</p>
+    <h1>{{ p.title }}</h1>
+    <div class="meta">共 {{ n_total }} 次作答 · {{ n_submitted }} 次已提交 ·
+      待 AI 判 {{ counts.todo_ai }} · 待批交互 {{ counts.todo_interaction }}
+      &nbsp;·&nbsp; <a class="rowlink" href="{{ url_for('paper_teacher', pid=p.id) }}">题面与评分依据</a>
+    </div>
+    <div class="tabs">
+      <a class="{{ 'on' if f=='all' }}" href="?f=all">全部<span class="n">{{ counts.all }}</span></a>
+      <a class="{{ 'on' if f=='submitted' }}" href="?f=submitted">已提交<span class="n">{{ counts.submitted }}</span></a>
+      <a class="{{ 'on' if f=='todo_ai' }}" href="?f=todo_ai">待 AI 判<span class="n">{{ counts.todo_ai }}</span></a>
+      <a class="{{ 'on' if f=='todo_interaction' }}" href="?f=todo_interaction">待批交互<span class="n">{{ counts.todo_interaction }}</span></a>
+      <button class="btn-ai" id="btnReviewAll">给未判的跑 AI（最多 20 份）</button>
+      <a class="btn-ai" href="{{ url_for('export_scores', pid=p.id) }}">导出成绩 CSV</a>
+      <a class="btn-ai" href="{{ url_for('export_dataset') }}">导出分析数据集（zip）</a>
+    </div>
+    <div class="tabs" style="margin-top:-6px">
+      <span class="weak" style="font-size:12.5px;align-self:center">按题：</span>
+      <a class="{{ 'on' if not qcode }}" href="?f={{ f }}">全部题</a>
+      {% for c in ['P1','P2','P3','P4','P5','P6'] %}
+      <a class="{{ 'on' if qcode==c }}" href="?f={{ f }}&q={{ c }}">{{ c }}</a>
+      {% endfor %}
+      {% if qcode and queue_next %}
+      <a class="btn-ai" href="{{ url_for('submission_detail', aid=queue_next) }}?q={{ qcode }}">开始批改 {{ qcode }}（下一份待批）</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if rows %}
+  <table class="sub-table">
+    <thead>
+      <tr>
+        <th>学号</th><th>题</th><th>状态</th><th>锚点+作答(AI)</th><th>交互(教师)</th>
+        <th>锚点</th><th>缺项</th><th>合计</th><th>开始</th><th>提交</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.external_id }}</td>
+        <td>{{ r.code }} · {{ r.title }}</td>
+        <td>{% if r.sub_ts %}<span class="st done">已提交</span>{% else %}<span class="st open">进行中</span>{% endif %}</td>
+        <td class="num">
+          {% if r.ai_ts %}
+            <b>{{ "%.1f"|format(r.ai_score or 0) }}</b><span class="weak"> / {{ "%.0f"|format(r.ai_max) }}</span>
+          {% elif r.ai_error %}
+            <span class="st todo">判定失败</span>
+          {% elif r.sub_ts %}
+            <span class="weak">待判</span>
+          {% else %}—{% endif %}
+        </td>
+        <td class="num">
+          {% if r.interaction_points is not none %}
+            <b>{{ "%.1f"|format(r.interaction_points) }}</b><span class="weak"> / {{ "%.0f"|format(r.imax) }}</span>
+          {% elif r.sub_ts %}<span class="weak">待批</span>{% else %}—{% endif %}
+        </td>
+        <td class="num">
+          {% if r.n_ok %}<span class="ok">{{ r.n_ok }}✓</span>{% endif %}
+          {% if r.n_bad %}<span class="bad">{{ r.n_bad }}✗</span>{% endif %}
+          {% if r.n_manual %}<span class="manual">{{ r.n_manual }}?</span>{% endif %}
+          {% if not (r.n_ok or r.n_bad or r.n_manual) %}—{% endif %}
+        </td>
+        <td class="num">{{ r.missing_n }}</td>
+        <td class="num">
+          {% if r.sub_ts and r.ai_ts and r.interaction_points is not none %}
+            <b>{{ "%.1f"|format((r.ai_score or 0) + (r.interaction_points or 0)) }}</b><span class="weak"> / {{ "%.0f"|format(r.points or 10) }}</span>
+          {% else %}—{% endif %}
+        </td>
+        <td class="weak">{{ r.started_fmt }}</td>
+        <td class="weak">{{ r.submitted_fmt or "—" }}</td>
+        <td><a class="rowlink" href="{{ url_for('submission_detail', aid=r.attempt_id) }}">查看 →</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">这个筛选下没有数据。</div>
+  {% endif %}
+</div>
+
+<script>
+(function () {
+  var btn = document.getElementById('btnReviewAll');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    btn.disabled = true;
+    btn.textContent = '跑 AI 中…（可能几十秒）';
+    fetch('{{ url_for("api_teacher_review_missing", pid=p.id) }}', { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        btn.textContent = '完成：判了 ' + (j.reviewed || 0) + ' 份，还剩 ' + (j.remaining || 0);
+        setTimeout(function () { location.reload(); }, 800);
+      })
+      .catch(function () { btn.disabled = false; btn.textContent = '失败，重试'; });
+  });
+})();
+</script>
+{% endblock %}

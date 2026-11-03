@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}AI 出题{% endblock %}
+{% block body %}
+<section class="gen-head">
+  <p class="eyebrow">AI 出题</p>
+  <h1>先说清要考什么，<br>再让模型出草稿。</h1>
+  <p class="lede">生成的题会按「题面 / 必须提交 / 标准解答 / 设计依据」四段给出，先存成草稿，你审过再启用。</p>
+</section>
+
+<div class="gen-layout">
+  <form id="gen-form" class="card gen-form">
+    <label>章节
+      <select name="chapter" id="gen-chapter">
+        {% for ch in chapters %}
+        <option value="{{ ch.code }}" {{ 'selected' if c and ch.code == c.code else '' }}>{{ ch.code }} · {{ ch.cn }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>主题 / 知识点
+      <input name="topic" placeholder="例如：正定矩阵与由内积诱导的范数">
+    </label>
+    <div class="two">
+      <label>难度
+        <select name="difficulty">
+          <option>中等</option><option>偏易</option><option>偏难</option>
+        </select>
+      </label>
+      <label>判断类型
+        <select name="judgment">
+          <option>不作限制</option><option>解释</option><option>方法</option><option>过程</option><option>结果</option>
+        </select>
+      </label>
+    </div>
+    <label>目标认知活动
+      <select name="cognitive">
+        <option>不作限制</option><option>理解</option><option>应用</option><option>分析</option><option>评价</option><option>创造</option>
+      </select>
+    </label>
+    <label>额外要求（可选）
+      <textarea name="notes" rows="3" placeholder="例如：必须包含一个反例；必须有一个 AI 容易算错的点"></textarea>
+    </label>
+    <button class="btn primary wide" type="submit" id="gen-btn">生成草稿</button>
+    <p class="muted small" id="gen-hint">{% if has_key %}会调用 DeepSeek 模型生成；生成后请审阅再保存。{% else %}没有配置 API key 时会生成模板草稿，不会调用模型。{% endif %}</p>
+  </form>
+
+  <section class="card gen-preview" id="gen-preview">
+    <div class="empty">
+      <p class="empty-title">草稿会出现在这里</p>
+      <p class="muted">选好章节、写清主题，点「生成草稿」。</p>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

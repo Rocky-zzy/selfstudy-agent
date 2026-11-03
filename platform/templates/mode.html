@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}选择入口 · Math for AI{% endblock %}
+{% block body %}
+<div style="max-width:920px;margin:70px auto;padding:0 22px">
+  <p class="eyebrow">Mathematics for AI · 题目库</p>
+  <h1 style="font-family:var(--serif);font-size:34px;margin:6px 0 8px">今天是哪一边？</h1>
+  <p class="muted">学生只看到题目；教师能看到批改、出题和审核。选一次会记住（浏览器 cookie）。</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:28px">
+    <a class="card" href="/mode/student?next=/" style="text-decoration:none;display:block">
+      <h2 style="font-family:var(--serif);margin:0 0 8px">学生版</h2>
+      <p class="muted" style="margin:0">做题、问助教、三步校验、交作业。</p>
+    </a>
+    <a class="card" href="/mode/teacher?next=/" style="text-decoration:none;display:block">
+      <h2 style="font-family:var(--serif);margin:0 0 8px">教师版</h2>
+      <p class="muted" style="margin:0">批改、出题、出题审核、看数据导出。</p>
+    </a>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/static/vendor/mathlive/mathlive-fonts.css">
+<style>body{font:16px/2 system-ui,"Microsoft YaHei";padding:24px;background:#f8f6f1}
+h3{font-size:13px;color:#666;margin:18px 0 6px}
+.row{background:#fff;border:1px solid #e7e1d6;border-radius:8px;padding:10px 14px}
+math-field{width:100%;min-height:56px;font-size:22px;border:1px solid #d9d2c5;border-radius:8px;padding:6px}
+</style></head><body>
+<h3>KaTeX（本地）</h3><div class="row" id="k"></div>
+<h3>MathLive（本地）</h3><div class="row"><math-field id="mf">\frac{1}{2}\begin{bmatrix}1&amp;2\\3&amp;4\end{bmatrix}x^T</math-field></div>
+<h3>mathlite（兜底）</h3><div class="row" id="m"></div>
+<script src="/static/vendor/katex/katex.min.js"></script>
+<script src="/static/vendor/mathlive/mathlive.min.js"></script>
+<script src="/static/mathlite.js"></script>
+<script>
+var list=['\\widehat A=T^{-1}AS','\\ker(W)=\\operatorname{span}\\{(-2,1,0)\\}','s_\\rho(e)=\\sqrt{e^T M_\\rho e}','M_\\rho=\\begin{bmatrix}1&\\rho\\\\\\rho&1\\end{bmatrix}'];
+document.getElementById('k').innerHTML=list.map(function(t){return '<div>'+katex.renderToString(t,{displayMode:true,throwOnError:false})+'</div>'}).join('');
+document.getElementById('m').innerHTML=renderMath('ker(W)=span{(-2,1,0),(-3,0,1)}');
+document.getElementById('mf').addEventListener('input',function(e){document.title=e.target.value});
+</script></body></html>

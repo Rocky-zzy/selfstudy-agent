@@ -1,0 +1,916 @@
+/* 作答页：编辑器 + 锚点 + 助教 + 提交（公式走 MathLive / KaTeX，本地文件，不依赖 CDN） */
+(function () {
+  'use strict';
+  var root = document.getElementById('work');
+  if (!root) return;
+  var PAPER = root.dataset.paper, QID = root.dataset.qid;
+  var SPEC = [];
+  try { SPEC = JSON.parse(root.dataset.anchors || '[]'); } catch (e) { SPEC = []; }
+  var UI = {};
+  try { UI = JSON.parse(root.dataset.ui || '{}') || {}; } catch (e) { UI = {}; }
+  var CHECKS = [];
+  try { CHECKS = JSON.parse(root.dataset.checks || '[]') || []; } catch (e) { CHECKS = []; }
+
+  var editor = document.getElementById('editor');
+  var anchorList = document.getElementById('anchorList');
+  var chat = document.getElementById('chat');
+  var askInput = document.getElementById('askInput');
+  var saveState = document.getElementById('saveState');
+  var resultBox = document.getElementById('result');
+  var pop = document.getElementById('fxpop');
+  var mf = document.getElementById('fxfield');
+  var toolbar = document.getElementById('toolbar');
+  var btnAsk = document.getElementById('btnAsk');
+  var btnSubmit = document.getElementById('btnSubmit');
+  var askCount = document.getElementById('askCount');
+  var checkBox = document.getElementById('checks');
+  var checkList = document.getElementById('checkList');
+
+  /* 本题的界面配置（questions.ui）：空对象 = 完全按现在这副样子 */
+  function applyUI() {
+    if (UI.hint) {
+      var h = document.getElementById('qHint');
+      if (h) { h.textContent = UI.hint; h.hidden = false; }
+    }
+    var groups = UI.tools;
+    if (Array.isArray(groups) && groups.length) {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-group]'), function (el) {
+        if (groups.indexOf(el.getAttribute('data-group')) < 0) el.style.display = 'none';
+      });
+    }
+  }
+  applyUI();
+
+  var state = { attempt: null, locked: false, dirty: false, editing: null, asked: 0, dispositions: {} };
+  var pendingScript = null;   // 'sub' / 'sup'：下一个字符直接变成上下标
+
+  function api(path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().then(function (j) { j.__status = r.status; return j; });
+    });
+  }
+  function setState(t, cls) {
+    saveState.textContent = t;
+    saveState.className = 'state' + (cls ? ' ' + cls : '');
+  }
+
+  /* ---------------- 公式渲染 ---------------- */
+  function katexHtml(tex, display) {
+    try {
+      if (window.katex) {
+        return katex.renderToString(tex || '', {
+          throwOnError: false, displayMode: !!display, strict: false, trust: false
+        });
+      }
+    } catch (e) { /* fall through */ }
+    try { return renderMath(tex || ''); } catch (e2) { return '<span class="m-err"></span>'; }
+  }
+
+  function fxNode(tex, display, legacySrc) {
+    var n = document.createElement(display ? 'div' : 'span');
+    n.className = display ? 'fx-block' : 'fx';
+    n.setAttribute('contenteditable', 'false');
+    if (tex !== null && tex !== undefined) {
+      n.dataset.tex = tex;
+      n.innerHTML = katexHtml(tex, display);
+    } else {
+      n.dataset.src = legacySrc || '';
+      n.innerHTML = renderMath(legacySrc || '');
+    }
+    n.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); openFx(n); });
+    return n;
+  }
+
+  /* ---------------- 序列化 ---------------- */
+  function serialize() {
+    var blocks = [], cur = [];
+    function flush() { if (cur.length) { blocks.push({ t: 'p', kids: cur }); cur = []; } }
+    function walk(node) {
+      for (var i = 0; i < node.childNodes.length; i++) {
+        var n = node.childNodes[i];
+        if (n.nodeType === 3) {
+          if (n.textContent) cur.push({ t: 'text', s: n.textContent });
+        } else if (n.nodeType === 1) {
+          if (n.classList && n.classList.contains('fx')) {
+            if (n.dataset.tex !== undefined) cur.push({ t: 'math', tex: n.dataset.tex });
+            else cur.push({ t: 'math', src: n.dataset.src || '' });
+          } else if (n.classList && n.classList.contains('fx-block')) {
+            flush();
+            var b = (n.dataset.tex !== undefined) ? { t: 'math', tex: n.dataset.tex }
+                                                  : { t: 'math', src: n.dataset.src || '' };
+            b.display = true;
+            blocks.push(b);
+          } else if (n.tagName === 'BR') {
+            flush();
+          } else if (n.tagName === 'DIV' || n.tagName === 'P') {
+            flush(); walk(n); flush();
+          } else {
+            walk(n);
+          }
+        }
+      }
+    }
+    walk(editor);
+    flush();
+    return { v: 1, blocks: blocks };
+  }
+
+  function blockText(b) {
+    if (b.t === 'math') return '⟦' + (b.tex !== undefined ? b.tex : (b.src || '')) + '⟧';
+    return (b.kids || []).map(function (k) {
+      return k.t === 'math' ? '⟦' + (k.tex !== undefined ? k.tex : (k.src || '')) + '⟧' : k.s;
+    }).join('');
+  }
+
+  function plainText() {
+    return serialize().blocks.map(blockText).join('\n');
+  }
+
+  function deserialize(blocks) {
+    editor.innerHTML = '';
+    if (!blocks || !blocks.blocks) return;
+    blocks.blocks.forEach(function (b) {
+      if (b.t === 'math') {
+        editor.appendChild(b.tex !== undefined ? fxNode(b.tex, true) : fxNode(null, true, b.src));
+        return;
+      }
+      var p = document.createElement('div');
+      (b.kids || []).forEach(function (k) {
+        if (k.t === 'math') {
+          p.appendChild(k.tex !== undefined ? fxNode(k.tex, false) : fxNode(null, false, k.src));
+        } else {
+          p.appendChild(document.createTextNode(k.s || ''));
+        }
+      });
+      editor.appendChild(p);
+    });
+  }
+
+  /* ---------------- 公式浮层 ---------------- */
+  function openFx(node) {
+    state.editing = node || null;
+    var tex = node && node.dataset.tex !== undefined ? node.dataset.tex : '';
+    if (mf) { mf.value = tex; }
+    var r = toolbar.getBoundingClientRect();
+    pop.hidden = false;
+    var left = Math.min(r.left + 12, window.innerWidth - 470);
+    pop.style.left = Math.max(12, left) + 'px';
+    pop.style.top = (r.bottom + 8) + 'px';
+    setTimeout(function () { if (mf) { try { mf.focus(); } catch (e) {} } }, 30);
+  }
+  function closeFx() {
+    pop.hidden = true;
+    state.editing = null;
+    disarmScript();
+  }
+
+  function armScript(kind) {
+    pendingScript = kind;
+    var btns = pop.querySelectorAll('button[data-script]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].dataset.script === kind);
+    }
+  }
+
+  function disarmScript() {
+    pendingScript = null;
+    var btns = pop.querySelectorAll('button[data-script]');
+    for (var i = 0; i < btns.length; i++) btns[i].classList.remove('on');
+  }
+
+  function insertNodeAtCaret(node) {
+    var sel = window.getSelection();
+    if (sel && sel.rangeCount) {
+      var range = sel.getRangeAt(0);
+      if (editor.contains(range.commonAncestorContainer)) {
+        range.deleteContents();
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        return;
+      }
+    }
+    editor.appendChild(node);
+    var r2 = document.createRange();
+    r2.selectNodeContents(editor);
+    r2.collapse(false);
+    if (sel) { sel.removeAllRanges(); sel.addRange(r2); }
+  }
+
+  function commitFx() {
+    var tex = (mf && mf.value ? mf.value : '').trim();
+    if (!tex) { closeFx(); return; }
+    if (state.editing) {
+      state.editing.dataset.tex = tex;
+      delete state.editing.dataset.src;
+      state.editing.innerHTML = katexHtml(tex, false);
+    } else {
+      insertNodeAtCaret(fxNode(tex, false));
+    }
+    closeFx();
+    markDirty();
+    editor.focus();
+  }
+
+  /* ---------------- 锚点 ---------------- */
+  function mkInput(val) {
+    var i = document.createElement('input');
+    i.type = 'text';
+    i.inputMode = 'decimal';
+    i.value = (val === undefined || val === null) ? '' : val;
+    return i;
+  }
+
+  function renderAnchors(values) {
+    values = values || {};
+    anchorList.innerHTML = '';
+    SPEC.forEach(function (spec) {
+      var box = document.createElement('div');
+      box.className = 'anchor';
+      box.dataset.key = spec.key;
+
+      var lab = document.createElement('div');
+      lab.className = 'anchor-label';
+      lab.innerHTML = '<span>' + spec.label + '</span><em>' + (spec.hint || '') + '</em>';
+      box.appendChild(lab);
+
+      var v = values[spec.key];
+      if (spec.type === 'text') {
+        var ta = document.createElement('textarea');
+        ta.value = v || '';
+        ta.maxLength = spec.maxlen || 400;
+        box.appendChild(ta);
+      } else if (spec.type === 'number') {
+        box.appendChild(mkInput(v));
+      } else if (spec.type === 'numbers' || spec.type === 'ints') {
+        var row = document.createElement('div');
+        row.className = 'fieldrow';
+        for (var i = 0; i < spec.count; i++) {
+          var wrap = document.createElement('span');
+          wrap.textContent = (spec.labels && spec.labels[i] ? spec.labels[i] + ' = ' : '');
+          wrap.style.fontSize = '13px';
+          row.appendChild(wrap);
+          row.appendChild(mkInput(v && v[i]));
+        }
+        box.appendChild(row);
+      } else if (spec.type === 'vector') {
+        var r = document.createElement('div');
+        r.className = 'vrow';
+        for (var j = 0; j < spec.dim; j++) r.appendChild(mkInput(v && v[j]));
+        box.appendChild(r);
+      } else if (spec.type === 'matrix') {
+        var g = document.createElement('div');
+        g.className = 'mgrid';
+        g.style.gridTemplateColumns = 'repeat(' + spec.cols + ',auto)';
+        for (var rr = 0; rr < spec.rows; rr++) {
+          for (var cc = 0; cc < spec.cols; cc++) {
+            g.appendChild(mkInput(v && v[rr] ? v[rr][cc] : ''));
+          }
+        }
+        box.appendChild(g);
+      } else if (spec.type === 'vectors') {
+        var list = document.createElement('div');
+        list.className = 'vlist';
+        box.appendChild(list);
+        var addBtn = document.createElement('button');
+        addBtn.className = 'linkbtn';
+        addBtn.textContent = '＋ 再加一个向量';
+        var n0 = v && v.length ? v.length : spec.min;
+        function addRow(val) {
+          var row = document.createElement('div');
+          row.className = 'vrow';
+          var idx = document.createElement('span');
+          idx.className = 'idx';
+          idx.textContent = 'v' + (list.children.length + 1);
+          row.appendChild(idx);
+          for (var k = 0; k < spec.dim; k++) row.appendChild(mkInput(val && val[k]));
+          var del = document.createElement('button');
+          del.className = 'linkbtn';
+          del.textContent = '删除';
+          del.onclick = function () { row.remove(); };
+          row.appendChild(del);
+          list.appendChild(row);
+        }
+        for (var m = 0; m < Math.max(n0, 1); m++) addRow(v && v[m]);
+        addBtn.onclick = function () { if (list.children.length < (spec.max || 4)) addRow(null); };
+        box.appendChild(addBtn);
+      }
+      anchorList.appendChild(box);
+    });
+  }
+
+  function numOf(s) {
+    s = (s || '').toString().trim();
+    if (!s) return null;
+    var v = Number(s.replace(/[^0-9eE+\-.]/g, ''));
+    return isNaN(v) ? null : v;
+  }
+
+  function collectAnchors() {
+    var out = {};
+    SPEC.forEach(function (spec) {
+      var box = anchorList.querySelector('[data-key="' + spec.key + '"]');
+      if (!box) return;
+      if (spec.type === 'text') {
+        out[spec.key] = (box.querySelector('textarea').value || '').trim();
+      } else if (spec.type === 'number') {
+        out[spec.key] = numOf(box.querySelector('input').value);
+      } else if (spec.type === 'numbers' || spec.type === 'ints' || spec.type === 'vector') {
+        out[spec.key] = Array.prototype.map.call(box.querySelectorAll('input'), function (i) { return numOf(i.value); });
+      } else if (spec.type === 'matrix') {
+        var vals = Array.prototype.map.call(box.querySelectorAll('input'), function (i) { return numOf(i.value); });
+        var rows = [];
+        for (var r = 0; r < spec.rows; r++) rows.push(vals.slice(r * spec.cols, (r + 1) * spec.cols));
+        out[spec.key] = rows;
+      } else if (spec.type === 'vectors') {
+        out[spec.key] = Array.prototype.map.call(box.querySelectorAll('.vrow'), function (row) {
+          return Array.prototype.map.call(row.querySelectorAll('input'), function (i) { return numOf(i.value); });
+        });
+      }
+    });
+    return out;
+  }
+
+  /* ---------------- 三步校验 ---------------- */
+  function checkField(inp) {
+    var box = document.createElement('div');
+    box.className = 'check-field';
+    box.dataset.key = inp.key;
+    box.dataset.type = inp.type || 'number';
+    var lab = document.createElement('span');
+    lab.className = 'ck-label';
+    lab.textContent = inp.label || inp.key;
+    box.appendChild(lab);
+    if (inp.type === 'vector') {
+      var r = document.createElement('div');
+      r.className = 'vrow';
+      for (var i = 0; i < (inp.dim || 3); i++) r.appendChild(mkInput(''));
+      box.appendChild(r);
+    } else if (inp.type === 'matrix') {
+      var g = document.createElement('div');
+      g.className = 'mgrid';
+      g.style.gridTemplateColumns = 'repeat(' + (inp.cols || 2) + ',auto)';
+      for (var rr = 0; rr < (inp.rows || 2); rr++) {
+        for (var cc = 0; cc < (inp.cols || 2); cc++) g.appendChild(mkInput(''));
+      }
+      box.appendChild(g);
+    } else if (inp.type === 'text') {
+      var ta = document.createElement('textarea');
+      ta.maxLength = inp.maxlen || 200;
+      box.appendChild(ta);
+    } else if (inp.type === 'numbers' || inp.type === 'ints') {
+      var n = inp.count || 2;
+      var crow = document.createElement('span');
+      crow.className = 'ckrow';
+      for (var k = 0; k < n; k++) {
+        if (inp.labels && inp.labels[k]) {
+          var lb = document.createElement('em');
+          lb.textContent = inp.labels[k];
+          crow.appendChild(lb);
+        }
+        crow.appendChild(mkInput(''));
+      }
+      box.appendChild(crow);
+    } else {
+      box.appendChild(mkInput(''));
+    }
+    return box;
+  }
+
+  function collectCheck(box, conf) {
+    var out = {};
+    (conf.inputs || []).forEach(function (inp) {
+      var f = box.querySelector('.check-field[data-key="' + inp.key + '"]');
+      if (!f) return;
+      if (inp.type === 'text') {
+        out[inp.key] = (f.querySelector('textarea').value || '').trim();
+      } else if (inp.type === 'matrix') {
+        var vals = Array.prototype.map.call(f.querySelectorAll('input'), function (i) { return numOf(i.value); });
+        var rows = [];
+        for (var r = 0; r < (inp.rows || 2); r++) rows.push(vals.slice(r * (inp.cols || 2), (r + 1) * (inp.cols || 2)));
+        out[inp.key] = rows;
+      } else if (inp.type === 'vector' || inp.type === 'numbers' || inp.type === 'ints') {
+        out[inp.key] = Array.prototype.map.call(f.querySelectorAll('input'), function (i) { return numOf(i.value); });
+      } else {
+        out[inp.key] = numOf(f.querySelector('input').value);
+      }
+    });
+    return out;
+  }
+
+  function markRun(box, result, runs) {
+    var st = box.querySelector('.check-state');
+    var ok = result.ok;
+    var cls = ok === true ? 'ok' : (ok === false ? 'bad' : 'ask');
+    var ic = ok === true ? '✓' : (ok === false ? '✗' : '?');
+    st.className = 'check-state ' + cls;
+    st.textContent = ic + ' ' + (result.detail || '') + (runs ? '（已试 ' + runs + ' 次）' : '');
+    if (ok !== null && ok !== undefined) box.classList.add('checked');
+  }
+
+  function runCheck(conf, box) {
+    if (!state.attempt) { setState('还没开始作答，刷新页面重试'); return; }
+    if (state.locked) return;
+    if (state.dirty) save('auto');
+    var btn = box.querySelector('.check-row button');
+    btn.disabled = true;
+    api('/api/attempts/' + state.attempt.id + '/check/' + conf.id,
+        { inputs: collectCheck(box, conf), anchors: collectAnchors() })
+      .then(function (res) {
+        btn.disabled = false;
+        if (!res.ok) {
+          var st = box.querySelector('.check-state');
+          st.className = 'check-state bad';
+          st.textContent = res.error || '校验失败';
+          return;
+        }
+        markRun(box, res.result, res.runs);
+      })
+      .catch(function () {
+        btn.disabled = false;
+        var st2 = box.querySelector('.check-state');
+        st2.className = 'check-state bad';
+        st2.textContent = '网络错误，再点一次';
+      });
+  }
+
+  function renderChecks(summary) {
+    if (!checkBox || !checkList) return;
+    if (!CHECKS.length) { checkBox.hidden = true; return; }
+    checkBox.hidden = false;
+    checkList.innerHTML = '';
+    CHECKS.forEach(function (conf) {
+      var box = document.createElement('div');
+      box.className = 'check';
+      box.dataset.cid = conf.id;
+      var head = document.createElement('div');
+      head.className = 'check-head';
+      head.innerHTML = '<b>' + (conf.title || conf.id) + '</b>' +
+        '<span class="ck-kind">' + (conf.kind || '') + '</span>';
+      box.appendChild(head);
+      if (conf.prompt) {
+        var p = document.createElement('p');
+        p.className = 'check-prompt';
+        p.textContent = conf.prompt;
+        box.appendChild(p);
+      }
+      (conf.inputs || []).forEach(function (inp) { box.appendChild(checkField(inp)); });
+      var row = document.createElement('div');
+      row.className = 'check-row';
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '验证';
+      var st = document.createElement('span');
+      st.className = 'check-state';
+      row.appendChild(btn);
+      row.appendChild(st);
+      box.appendChild(row);
+      btn.onclick = function () { runCheck(conf, box); };
+      checkList.appendChild(box);
+      var s = summary && summary[conf.id];
+      if (s) markRun(box, { ok: s.ok, detail: s.detail }, s.n);
+    });
+  }
+
+  /* ---------------- 保存 / 提交 ---------------- */
+  function markDirty() { state.dirty = true; setState('未保存'); }
+
+  function save(kind) {
+    if (!state.attempt || state.locked) return Promise.resolve();
+    setState('保存中…');
+    return api('/api/attempts/' + state.attempt.id + '/save', {
+      blocks: serialize(), text: plainText(), kind: kind || 'auto'
+    }).then(function (res) {
+      if (!res.ok) { setState('保存失败，稍后重试'); return; }
+      state.dirty = false;
+      var t = new Date();
+      var hh = ('0' + t.getHours()).slice(-2), mm = ('0' + t.getMinutes()).slice(-2);
+      setState('已保存 ' + hh + ':' + mm, 'saved');
+    }).catch(function () {
+      setState('保存失败（网络），稿子还在页面上');
+    });
+  }
+
+  function renderVerdict(res) {
+    var html = '<h3>本题已提交</h3>';
+    if (res.missing && res.missing.length) {
+      html += '<p style="font-size:13px;color:var(--warn);margin:0 0 10px">缺项：' +
+        res.missing.join('、') + '</p>';
+    }
+    if (res.checks_total && res.checks_ran < res.checks_total) {
+      html += '<p style="font-size:13px;color:var(--warn);margin:0 0 10px">' +
+        '验证只跑了 ' + res.checks_ran + '/' + res.checks_total + ' 条，没跑的那几条记 0 分。</p>';
+    }
+    var items = res.verdict || {};
+    var keys = Object.keys(items);
+    if (keys.length) {
+      html += '<ul class="verdict">';
+      keys.forEach(function (k) {
+        var it = items[k];
+        var cls = it.ok === true ? 'ok' : (it.ok === false ? 'bad' : 'ask');
+        var ic = it.ok === true ? '✓' : (it.ok === false ? '✗' : '?');
+        var lab = '';
+        SPEC.forEach(function (s) { if (s.key === k) lab = s.label; });
+        html += '<li><span class="ic ' + cls + '">' + ic + '</span><span><b>' + (lab || k) +
+          '</b>：' + (it.detail || '') + '</span></li>';
+      });
+      html += '</ul>';
+    }
+    html += '<div class="sol"><h4>标准解答</h4>' + (res.solution_html || '') + '</div>';
+    resultBox.innerHTML = html;
+    resultBox.hidden = false;
+    renderMathIn(resultBox);     // 标准解答里的 LaTeX 要排版
+  }
+
+  function submit() {
+    if (!state.attempt) { setState('还没开始作答，刷新页面重试'); return; }
+    if (state.locked) { setState('本题已经提交过了'); return; }
+    if (state.dirty) save('auto');
+    var bar = document.getElementById('confirmBar');
+    bar.hidden = false;
+    btnSubmit.disabled = true;
+    setState('请确认下面的提示');
+  }
+
+  function cancelSubmit() {
+    var bar = document.getElementById('confirmBar');
+    bar.hidden = true;
+    btnSubmit.disabled = false;
+    setState('还没提交');
+  }
+
+  function doSubmit() {
+    var bar = document.getElementById('confirmBar');
+    bar.hidden = true;
+    setState('提交中…');
+    api('/api/attempts/' + state.attempt.id + '/submit', {
+      blocks: serialize(), text: plainText(), anchors: collectAnchors()
+    }).then(function (res) {
+      if (!res.ok) {
+        setState('提交失败：' + (res.error || '未知原因') + '（稿子仍在，可以重试）');
+        btnSubmit.disabled = false;
+        return;
+      }
+      state.locked = true;
+      state.dirty = false;
+      lock();
+      renderVerdict(res);
+      var t = new Date();
+      setState('已提交 ' + ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2), 'saved');
+      resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }).catch(function () {
+      setState('提交失败：网络断了（稿子仍在，可以重试）');
+      btnSubmit.disabled = false;
+    });
+  }
+
+  function lock() {
+    editor.setAttribute('contenteditable', 'false');
+    toolbar.style.display = 'none';
+    btnSubmit.disabled = true;
+    btnAsk.disabled = true;
+    setState('已提交');
+  }
+
+  /* ---------------- 助教 ---------------- */
+  function dispRow(mid) {
+    var row = document.createElement('div');
+    row.className = 'disp';
+    row.dataset.mid = mid;
+    row.innerHTML = '<span class="q">这条回复对你有帮助吗？</span>' +
+      '<button data-act="helpful">有帮助</button>' +
+      '<button data-act="not_helpful">没帮助</button>';
+    row.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      setDisp(mid, b.dataset.act, row);
+    });
+    return row;
+  }
+
+  function setDisp(mid, action, row) {
+    api('/api/attempts/' + state.attempt.id + '/dispositions',
+        { message_id: mid, action: action }).then(function (res) {
+      if (!res.ok) return;
+      state.dispositions[mid] = action;
+      var btns = row.querySelectorAll('button');
+      for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].dataset.act === action);
+      row.classList.add('done');
+    });
+  }
+
+  function renderMathIn(el) {
+    if (!window.renderMathInElement) return;
+    try {
+      renderMathInElement(el, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '\\[', right: '\\]', display: true }
+        ],
+        throwOnError: false,
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+      });
+    } catch (e) {}
+  }
+
+  function bubble(role, text, mid) {
+    var wrap = document.createElement('div');
+    wrap.className = 'msg-wrap ' + role;
+    var d = document.createElement('div');
+    d.className = 'msg ' + role;
+    d.textContent = text;
+    renderMathIn(d);
+    wrap.appendChild(d);
+    if (role === 'ai' && mid) wrap.appendChild(dispRow(mid));
+    chat.appendChild(wrap);
+    chat.scrollTop = chat.scrollHeight;
+    return wrap;
+  }
+
+  function renderChat(msgs, disps) {
+    chat.innerHTML = '';
+    state.dispositions = disps || {};
+    (msgs || []).forEach(function (m) {
+      var role = m.role === 'user' ? 'user' : 'ai';
+      var wrap = bubble(role, m.content, role === 'ai' ? m.id : null);
+      if (role === 'assistant' || role === 'ai') state.asked++;
+      if (role === 'ai' && m.id && state.dispositions[m.id]) {
+        var row = wrap.querySelector('.disp');
+        if (row) {
+          var btns = row.querySelectorAll('button');
+          for (var i = 0; i < btns.length; i++) {
+            btns[i].classList.toggle('on', btns[i].dataset.act === state.dispositions[m.id]);
+          }
+          row.classList.add('done');
+        }
+      }
+    });
+    askCount.textContent = '已问 ' + state.asked + ' 轮';
+  }
+
+  function ask() {
+    if (!state.attempt || state.locked) return;
+    var msg = askInput.value.trim();
+    if (!msg) return;
+    askInput.value = '';
+    btnAsk.disabled = true;
+    bubble('user', msg);
+    var thinking = bubble('ai', '…');
+    state.asked++;
+    askCount.textContent = '已问 ' + state.asked + ' 轮';
+    api('/api/attempts/' + state.attempt.id + '/ask', {
+      message: msg, blocks: serialize(), text: plainText(), anchors: collectAnchors()
+    }).then(function (res) {
+      thinking.remove();
+      if (!res.ok) { bubble('sys', res.error || '出错了'); }
+      else { bubble('ai', res.reply, res.message_id); }
+      btnAsk.disabled = false;
+      askInput.focus();
+    });
+  }
+
+  /* ---------------- 事件 ---------------- */
+  function bind() {
+    toolbar.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.act === 'fx') { openFx(null); return; }
+      if (b.dataset.fx) { insertNodeAtCaret(fxNode(b.dataset.fx, false)); markDirty(); return; }
+      if (b.dataset.ins) { insertText(b.dataset.ins); return; }
+    });
+    document.getElementById('fxok').onclick = commitFx;
+    document.getElementById('fxcancel').onclick = closeFx;
+    pop.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.script) {
+        e.preventDefault();
+        armScript(b.dataset.script);
+        try { mf.focus(); } catch (err0) {}
+        return;
+      }
+      if (!b.dataset.tex) return;
+      e.preventDefault();
+      disarmScript();
+      if (mf && mf.insert) {
+        try { mf.insert(b.dataset.tex); } catch (err) { mf.value = (mf.value || '') + b.dataset.tex; }
+      }
+      try { mf.focus(); } catch (err2) {}
+    });
+    if (mf) {
+      mf.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); closeFx(); return; }
+        if (!pendingScript) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (!e.key || e.key.length !== 1) {
+          if (e.key === 'Backspace' || e.key === 'Enter') disarmScript();
+          return;
+        }
+        e.preventDefault();
+        var kind = pendingScript;
+        disarmScript();
+        var ch = e.key;
+        if ('{}\\^_'.indexOf(ch) >= 0) ch = '\\' + ch;
+        var tex = (kind === 'sub' ? '_' : '^') + '{' + ch + '}';
+        try {
+          mf.insert(tex);
+          mf.executeCommand('moveAfterParent');
+        } catch (err3) {
+          mf.value = (mf.value || '') + tex;
+        }
+      });
+    }
+    editor.addEventListener('input', markDirty);
+    // 锚点/校验里填了东西也要进"未保存"状态，失焦就存一次
+    if (anchorList) {
+      anchorList.addEventListener('input', markDirty);
+      anchorList.addEventListener('focusout', function () {
+        if (state.dirty && !state.locked) save('auto');
+      });
+    }
+    editor.addEventListener('paste', function (e) {
+      e.preventDefault();
+      var t = (e.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, t);
+    });
+    editor.addEventListener('copy', function (e) {
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var r = sel.getRangeAt(0);
+      if (!editor.contains(r.commonAncestorContainer)) return;
+      var tmp = document.createElement('div');
+      tmp.appendChild(r.cloneContents());
+      var txt = fragText(tmp);
+      if (e.clipboardData) {
+        e.clipboardData.setData('text/plain', txt);
+        e.preventDefault();
+      }
+    });
+    btnSubmit.onclick = submit;
+    document.getElementById('btnConfirm').onclick = doSubmit;
+    document.getElementById('btnCancel').onclick = cancelSubmit;
+    btnAsk.onclick = ask;
+    editor.addEventListener('blur', function () { if (state.dirty && !state.locked) save('auto'); });
+    askInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ask(); }
+    });
+    document.addEventListener('click', function (e) {
+      if (pop.hidden) return;
+      if (pop.contains(e.target)) return;
+      if (toolbar.contains(e.target)) return;
+      if (e.target.classList && e.target.classList.contains('fx')) return;
+      closeFx();
+    });
+    setInterval(function () { if (state.dirty) save('auto'); }, 90000);
+    // 切到别的标签页 / 最小化时立刻存一次（比 beforeunload 可靠）
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden' && state.dirty) save('auto');
+    });
+    // 点开助教之前也存一次：保证 before_ai 快照看到的是最新稿
+    askInput.addEventListener('focus', function () { if (state.dirty) save('auto'); });
+    window.addEventListener('beforeunload', function () {
+      if (state.dirty && state.attempt) {
+        var payload = JSON.stringify({ blocks: serialize(), text: plainText(), kind: 'auto' });
+        navigator.sendBeacon('/api/attempts/' + state.attempt.id + '/save',
+          new Blob([payload], { type: 'application/json' }));
+      }
+    });
+  }
+
+  function fragText(node) {
+    var out = '';
+    (function walk(n) {
+      for (var i = 0; i < n.childNodes.length; i++) {
+        var c = n.childNodes[i];
+        if (c.nodeType === 3) { out += c.textContent; }
+        else if (c.nodeType === 1) {
+          if (c.classList && c.classList.contains('fx')) out += '$' + (c.dataset.tex || '') + '$';
+          else if (c.classList && c.classList.contains('fx-block')) out += '\n$$' + (c.dataset.tex || '') + '$$\n';
+          else if (c.tagName === 'BR') out += '\n';
+          else if (c.tagName === 'DIV' || c.tagName === 'P') { walk(c); out += '\n'; }
+          else { walk(c); }
+        }
+      }
+    })(node);
+    return out;
+  }
+
+  function insertText(t) {
+    editor.focus();
+    document.execCommand('insertText', false, t);
+    markDirty();
+  }
+
+  /* ---------------- 静默与节奏 ---------------- */
+  var idle = { last: Date.now(), paused: false, pausedAt: 0, edits: 0 };
+
+  function touch() { if (!idle.paused) idle.last = Date.now(); }
+
+  function pauseForIdle() {
+    if (idle.paused || !state.attempt || state.locked) return;
+    var idleSec = Math.round((Date.now() - idle.last) / 1000);
+    idle.paused = true;
+    idle.pausedAt = Date.now();
+    save('auto').then(function () {
+      api('/api/attempts/' + state.attempt.id + '/event',
+          { type: 'IDLE_LOCK', payload: { idle_s: idleSec } });
+    });
+    var el = document.createElement('div');
+    el.id = 'idle';
+    el.innerHTML = '<div class="card"><h2>先歇一会儿？</h2>' +
+      '<p>稿子已经保存好了。做题累了就休息一下，回来接着写。</p>' +
+      '<button id="idleResume">继续做题</button></div>';
+    document.body.appendChild(el);
+    document.getElementById('idleResume').onclick = resumeFromIdle;
+  }
+
+  function resumeFromIdle() {
+    var el = document.getElementById('idle');
+    if (el) el.remove();
+    var pausedSec = Math.round((Date.now() - idle.pausedAt) / 1000);
+    idle.paused = false;
+    idle.last = Date.now();
+    if (state.attempt) {
+      api('/api/attempts/' + state.attempt.id + '/event',
+          { type: 'RESUME', payload: { paused_s: pausedSec } });
+    }
+    try { editor.focus(); } catch (e) {}
+  }
+
+  function startRhythm() {
+    ['keydown', 'mousedown', 'touchstart', 'scroll'].forEach(function (ev) {
+      document.addEventListener(ev, touch, true);
+    });
+    document.addEventListener('input', function () { idle.edits++; touch(); }, true);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) touch();
+    });
+    setInterval(function () {
+      if (idle.paused || !state.attempt || state.locked || document.hidden) return;
+      if (Date.now() - idle.last > 180000) pauseForIdle();
+    }, 10000);
+    setInterval(function () {
+      if (idle.paused || !state.attempt || state.locked || idle.edits === 0) return;
+      api('/api/attempts/' + state.attempt.id + '/event',
+          { type: 'ACTIVITY', payload: { edits: idle.edits, chars: plainText().length } });
+      idle.edits = 0;
+    }, 60000);
+  }
+
+  /* ---------------- 启动 ---------------- */
+  function boot() {
+    api('/api/attempt', { paper_id: PAPER, question_id: QID }).then(function (res) {
+      if (res.need_student) { showGate(); return; }
+      if (!res.ok) { setState('加载失败：' + (res.error || '')); return; }
+      state.attempt = res.attempt;
+      if (res.submission) {
+        deserialize(res.submission.blocks);
+        renderAnchors(res.submission.anchors);
+        renderVerdict({ verdict: res.submission.verdict, missing: res.submission.missing,
+                        solution_html: res.solution_html || '' });
+      } else {
+        if (res.draft) deserialize(res.draft.blocks);
+        renderAnchors({});
+      }
+      renderChecks(res.checks || {});
+      renderChat(res.messages || [], res.dispositions || {});
+      if (res.attempt.locked) lock();
+      setState('已就绪');
+    });
+  }
+
+  function showGate() {
+    var gate = document.createElement('div');
+    gate.id = 'gate';
+    gate.innerHTML = '<div class="card"><h2>先填学号</h2><p>作答与对话会作为过程记录保存。</p>' +
+      '<input id="gateInput" placeholder="学号" autocomplete="off">' +
+      '<button id="gateGo">进入</button></div>';
+    document.body.appendChild(gate);
+    var input = gate.querySelector('#gateInput');
+    input.focus();
+    gate.querySelector('#gateGo').onclick = function () {
+      var v = input.value.trim();
+      if (!v) return;
+      api('/api/enter', { external_id: v }).then(function (res) {
+        if (res.ok) { gate.remove(); boot(); }
+        else { input.value = ''; input.placeholder = '学号不能为空'; }
+      });
+    };
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') gate.querySelector('#gateGo').click(); });
+  }
+
+  bind();
+  boot();
+  startRhythm();
+  if (location.hash === '#fx') setTimeout(function () { openFx(null); }, 800);
+  if (location.hash === '#idle') setTimeout(pauseForIdle, 1500);
+  if (location.hash === '#confirm') setTimeout(submit, 1200);
+})();

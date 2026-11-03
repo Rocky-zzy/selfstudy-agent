@@ -1,0 +1,375 @@
+{
+  "scope": "mathforai-L03",
+  "lecture_title": "AIAA 2711 · L03 Projection of Vector",
+  "kb": "knowledge_base/chunks.jsonl",
+  "source_file": "Lecture Slides S2026_Lecture 3 Analytic Geometry Projection of Vector.md",
+  "pages": [
+    1,
+    5
+  ],
+  "cross_lecture": [
+    "L01: linear_mapping · subspace · basis · affine_space",
+    "L02: inner_product · orthogonality · orthogonal_matrix"
+  ],
+  "field_rationale": {
+    "prerequisites": "投影的公式依赖内积/基，前置关系直接决定出题顺序",
+    "contrast": "正交投影 vs 斜投影、旋转 vs 投影",
+    "misconceptions": "最典型的坑（P²=P 与正交性是两件事）",
+    "subgoals": "Gram–Schmidt 与投影计算是程序性的，需要步骤标签",
+    "sources": "可回原文核对",
+    "evidence": "关键定义/公式的逐字原文"
+  },
+  "evidence": [
+    {
+      "page": "l03-p01",
+      "quote": "A linear mapping $\\pi : V \\mapsto U$ is called a projection if $\\pi^2 = \\pi \\circ \\pi = \\pi$"
+    },
+    {
+      "page": "l03-p01",
+      "quote": "$\\iff \\lambda = \\frac{\\langle \\vec{x}, \\vec{b} \\rangle}{\\langle \\vec{b}, \\vec{b} \\rangle} = \\frac{\\vec{b}^T \\vec{x}}{\\vec{b}^T \\vec{b}}$"
+    },
+    {
+      "page": "l03-p02",
+      "quote": "P_\\pi=B\\,(B^{T}B)^{-1}B^{T}"
+    },
+    {
+      "page": "l03-p02",
+      "quote": "rank$(A)$ + nullity$(A)=n$"
+    },
+    {
+      "page": "l03-p03",
+      "quote": "$$\\vec u_3 = \\vec b_3 - \\pi_{\\operatorname{span}(\\vec u_1, \\vec u_2)}(\\vec b_3)"
+    },
+    {
+      "page": "l03-p04",
+      "quote": "$$ \\implies \\pi_L(\\vec{x}) = \\vec{x}_0 + \\pi_U(\\vec{x} - \\vec{x}_0) \\quad \\vec{x}_0 = 0 \\quad \\vec{x}_0 $$"
+    },
+    {
+      "page": "l03-p05",
+      "quote": "for $n \\geq 3$, rotation matrices are NOT commutative"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "projection",
+      "title": "投影的定义（π² = π）",
+      "keywords": [
+        "投影",
+        "projection",
+        "π²=π",
+        "幂等",
+        "idempotent",
+        "投影算子"
+      ],
+      "type": "concept",
+      "sources": [
+        "l03-p01"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "orthogonal_projection",
+        "rotation"
+      ],
+      "misconceptions": [
+        "把'幂等'直接当成'正交投影'——幂等只保证再投一次不变，不保证垂直",
+        "以为任何线性映射都能当投影"
+      ],
+      "section": "1 · projection"
+    },
+    {
+      "id": "least_squares",
+      "title": "最近的元素：残差与 U 正交",
+      "keywords": [
+        "最近",
+        "closest",
+        "残差",
+        "residual",
+        "正交",
+        "x - π(x)",
+        "最小二乘"
+      ],
+      "type": "concept",
+      "sources": [
+        "l03-p01",
+        "l03-p02"
+      ],
+      "prerequisites": [
+        "projection"
+      ],
+      "broader": "orthogonal_projection",
+      "contrast": [
+        "projection"
+      ],
+      "misconceptions": [
+        "只说'投影是最靠近的点'却不给判据 ⟨x - πx, b⟩ = 0",
+        "把'残差与基向量正交'写成'残差为零'"
+      ],
+      "section": "2.(1) · 最近元素"
+    },
+    {
+      "id": "projection_1d",
+      "title": "一维投影：λ = bᵀx / bᵀb",
+      "keywords": [
+        "一维投影",
+        "投影系数",
+        "λ",
+        "bᵀx/bᵀb",
+        "投影到直线"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l03-p01"
+      ],
+      "prerequisites": [
+        "projection"
+      ],
+      "broader": "orthogonal_projection",
+      "contrast": [
+        "projection_matrix"
+      ],
+      "misconceptions": [
+        "漏掉分母 bᵀb，直接写 λ = bᵀx",
+        "把 b 没单位化时的公式与单位向量时的公式混用（单位向量时分母为 1）"
+      ],
+      "subgoals": [
+        {
+          "label": "写出残差与 b 正交的条件",
+          "source_line": "2) inner product. $\\langle \\vec{x} - \\pi_U(\\vec{x}), \\vec{b} \\rangle = 0$"
+        },
+        {
+          "label": "解出系数 λ",
+          "source_line": "\\langle \\vec{x}, \\vec{b} \\rangle - \\lambda \\langle \\vec{b}, \\vec{b} \\rangle = 0"
+        },
+        {
+          "label": "写出投影向量",
+          "source_line": "$\\pi_U(\\vec{x}) = \\lambda \\vec{b}$, with $\\vec{b}$ being the basis vector of $U$"
+        }
+      ],
+      "section": "2 · 一维投影"
+    },
+    {
+      "id": "projection_matrix",
+      "title": "投影矩阵（P = B(BᵀB)⁻¹Bᵀ）",
+      "keywords": [
+        "投影矩阵",
+        "projection matrix",
+        "B(BᵀB)^{-1}Bᵀ",
+        "BBᵀ/(BᵀB)",
+        "幂等矩阵"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l03-p02"
+      ],
+      "prerequisites": [
+        "projection_1d"
+      ],
+      "broader": "orthogonal_projection",
+      "contrast": [
+        "projection_1d"
+      ],
+      "misconceptions": [
+        "把一维情形的 BBᵀ/(BᵀB) 直接搬到多维——必须用 (BᵀB)⁻¹",
+        "以为 (BᵀB) 总是可逆——需要 B 列满秩",
+        "把 P 当成一般矩阵而不是投影算子（忘了验证 P²=P 与对称性）"
+      ],
+      "subgoals": [
+        {
+          "label": "写成 Bλ 的形式",
+          "source_line": "\\pi_U(\\vec{x})=\\sum_{i=1}^{m}\\lambda_i\\vec{b}_i = B\\vec{\\lambda}"
+        },
+        {
+          "label": "用正交条件列出 Bᵀ(x - Bλ) = 0",
+          "source_line": "\\iff\\ B^{T}\\big(\\vec{x}-B\\vec{\\lambda}\\big)=\\vec{0}"
+        },
+        {
+          "label": "解出 λ = (BᵀB)⁻¹Bᵀx",
+          "source_line": "$B^{T}B$ is invertible $\\Rightarrow$ $\\lambda=(B^{T}B)^{-1}B^{T}\\vec{x}$"
+        },
+        {
+          "label": "得到 P = B(BᵀB)⁻¹Bᵀ",
+          "source_line": "P_\\pi=B\\,(B^{T}B)^{-1}B^{T}"
+        }
+      ],
+      "section": "3 · m 维投影"
+    },
+    {
+      "id": "orthogonal_projection",
+      "title": "正交投影（幂等 + 对称）",
+      "keywords": [
+        "正交投影",
+        "orthogonal projection",
+        "对称",
+        "Pᵀ=P",
+        "幂等且对称"
+      ],
+      "type": "concept",
+      "sources": [
+        "l03-p01",
+        "l03-p02"
+      ],
+      "prerequisites": [
+        "projection"
+      ],
+      "broader": null,
+      "contrast": [
+        "projection",
+        "rotation"
+      ],
+      "misconceptions": [
+        "以为幂等就够，忽略对称性（斜投影也幂等）",
+        "以为正交投影矩阵一定是单位阵或对角阵"
+      ],
+      "section": "正交投影 vs 一般投影"
+    },
+    {
+      "id": "gram_schmidt",
+      "title": "Gram–Schmidt 正交化",
+      "keywords": [
+        "Gram-Schmidt",
+        "正交化",
+        "标准正交基",
+        "orthonormal basis",
+        "逐步减去投影",
+        "侧积"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l03-p03",
+        "l03-p04"
+      ],
+      "prerequisites": [
+        "projection_1d"
+      ],
+      "broader": null,
+      "contrast": [
+        "projection_matrix"
+      ],
+      "misconceptions": [
+        "减错了对象：应该减掉在已有正交基上的投影，而不是减掉原基 b₁ 上的投影",
+        "把 u₂ = b₂ - π_{span(b₁)}(b₂) 写成以 u₁ 为基时用 b₁（第一步二者相等，后面就错了）",
+        "忘记最后一步单位化（得到的是正交基不是标准正交基）"
+      ],
+      "subgoals": [
+        {
+          "label": "取 u₁ = b₁",
+          "source_line": "[diagram: $\\vec u_1 = \\vec b_1$; axes labeled $\\vec b_1$, $\\vec b_2$; arrow \"projection\"]"
+        },
+        {
+          "label": "把 b₂ 减去在 u₁ 上的投影",
+          "source_line": "\"projection\"]"
+        },
+        {
+          "label": "对 b_k 减去在已有 u_i 上的所有投影",
+          "source_line": "$$\\vec u_k = \\vec b_k - \\pi_{\\operatorname{span}[\\vec u_1 \\dots \\vec u_{k-1}]}(\\vec b_k) = \\vec b_k - \\sum_{i=1}^{k-1} \\pi_{\\vec u_i}(\\vec b_k)$$"
+        },
+        {
+          "label": "单位化 e_i = u_i / ‖u_i‖",
+          "source_line": "$$\\vec e_i = \\frac{\\vec u_i}{\\|\\vec u_i\\|}$$"
+        }
+      ],
+      "section": "2 · Gram–Schmidt"
+    },
+    {
+      "id": "affine_projection",
+      "title": "投影到仿射空间（先平移再投回）",
+      "keywords": [
+        "仿射投影",
+        "affine projection",
+        "x₀ + U",
+        "先平移",
+        "投影到直线/平面"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l03-p04"
+      ],
+      "prerequisites": [
+        "projection"
+      ],
+      "broader": "projection",
+      "contrast": [
+        "projection_matrix"
+      ],
+      "misconceptions": [
+        "直接对 x 投影到方向空间 U，忘了先减 x₀、最后再加回 x₀",
+        "把投影结果当成 U 中的向量（其实落在 L = x₀ + U 上）"
+      ],
+      "subgoals": [
+        {
+          "label": "把 x 平移到 U 的原点：x - x₀",
+          "source_line": "$$ \\pi_U(\\vec{x} - \\vec{x}_0) $$"
+        },
+        {
+          "label": "投影到方向空间 U",
+          "source_line": "step 1: project $\\vec{x} - \\vec{x}_0$ onto $U$."
+        },
+        {
+          "label": "把结果平移回 L",
+          "source_line": "$$ \\implies \\pi_L(\\vec{x}) = \\vec{x}_0 + \\pi_U(\\vec{x} - \\vec{x}_0) \\quad \\vec{x}_0 = 0 \\quad \\vec{x}_0 $$"
+        }
+      ],
+      "section": "4 · 投影到仿射空间"
+    },
+    {
+      "id": "rotation",
+      "title": "旋转矩阵（R(θ)，保持距离与夹角，3 维不可交换）",
+      "keywords": [
+        "旋转",
+        "rotation",
+        "R(θ)",
+        "cos",
+        "sin",
+        "不可交换",
+        "保距",
+        "保角"
+      ],
+      "type": "concept",
+      "sources": [
+        "l03-p04",
+        "l03-p05"
+      ],
+      "prerequisites": [
+        "matrix_linear_map"
+      ],
+      "broader": null,
+      "contrast": [
+        "projection",
+        "orthogonal_projection"
+      ],
+      "misconceptions": [
+        "把旋转与投影混为一谈（旋转可逆、投影不可逆）",
+        "以为 3 维旋转矩阵可以随意交换顺序（一般不）",
+        "把'保持长度'当成投影的性质（投影一般会缩短长度）"
+      ],
+      "section": "5 · 旋转"
+    },
+    {
+      "id": "matrix_linear_map",
+      "title": "矩阵 = 线性映射（按标准基的像组成列）",
+      "keywords": [
+        "矩阵表示",
+        "标准基",
+        "column",
+        "线性映射的矩阵",
+        "基的像"
+      ],
+      "type": "concept",
+      "sources": [
+        "l01-p04",
+        "l03-p04"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "rotation"
+      ],
+      "misconceptions": [
+        "把矩阵看成'数表'而不是'映射在某一组基下的坐标表示'",
+        "以为同一个映射在不同基下的矩阵相同"
+      ],
+      "section": "前置：矩阵与线性映射"
+    }
+  ]
+}

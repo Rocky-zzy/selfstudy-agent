@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}手动新建题目{% endblock %}
+{% block body %}
+<nav class="crumbs"><a href="{{ url_for('index') }}">课程</a><span>/</span><span>新建题目</span></nav>
+<section class="gen-head">
+  <p class="eyebrow">手动新建</p>
+  <h1>把选定的题录进来。</h1>
+</section>
+<form method="post" class="card gen-form wide-form">
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  <label>章节
+    <select name="chapter">
+      {% for ch in chapters %}
+      <option value="{{ ch.code }}" {{ 'selected' if c and ch.code == c.code else '' }}>{{ ch.code }} · {{ ch.cn }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>标题<input name="title" required placeholder="一句话说清这道题要判断什么"></label>
+  <label>题面<textarea name="statement" rows="8" required placeholder="题目正文（可用 - 列表与缩进公式）"></textarea></label>
+  <label>交付（学生可见，一句话）<input name="delivery" placeholder="提交一份完整、自洽的书面解答；没有依据或验证的结论按不完整处理。"></label>
+  <label>评分依据（教师用，一行一条，不对学生展示）<textarea name="requirements" rows="5" placeholder="关键主张 1&#10;关键主张 2&#10;验证产物"></textarea></label>
+  <label>参考答案（可选）<textarea name="solution" rows="6"></textarea></label>
+  <button class="btn primary" type="submit">保存为草稿</button>
+</form>
+{% endblock %}

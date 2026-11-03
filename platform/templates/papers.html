@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}套题{% endblock %}
+{% block body %}
+<section class="gen-head">
+  <p class="eyebrow">套题</p>
+  <h1>按一份卷子来做。</h1>
+  <p class="lede">套题把几道题放在一起，像小卷子一样连续作答；学生只看到题面与通用交付，评分依据在教师侧。</p>
+</section>
+<div class="qgrid">
+  {% for p in papers %}
+  <article class="qcard">
+    <div class="qcard-top"><span class="status active">套题</span><span class="muted small">{{ p.count }} 题</span></div>
+    <h3><a href="{{ url_for('paper', pid=p.id) }}">{{ p.title }}</a></h3>
+    <p class="qcard-preview">{{ p.description }}</p>
+    <div class="qcard-foot">
+      <span class="chip">{{ p.subtitle }}</span>
+      <a class="link" href="{{ url_for('paper', pid=p.id) }}">打开 →</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

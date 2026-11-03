@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8">
+<script src="/static/vendor/mathlive/mathlive.min.js"></script>
+<math-field id="f" style="font-size:22px">x</math-field>
+<pre id="out" style="font:13px/1.6 monospace"></pre>
+<script>
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    var f = document.getElementById('f'), log = [];
+    function step(label, fn) {
+      try { fn(); log.push(label + ' => ' + JSON.stringify(f.value) + '  pos=' + f.position); }
+      catch (e) { log.push(label + ' ERR ' + e.message); }
+    }
+    step('reset x', function () { f.value = 'x'; });
+    step('insert _{1}', function () { f.insert('_{1}'); });
+    step('moveAfterParent', function () { f.executeCommand('moveAfterParent'); });
+    step('insert 2', function () { f.insert('2'); });
+    step('reset again', function () { f.value = 'y'; });
+    step('insert ^{T} + move + 3', function () { f.insert('^{T}'); f.executeCommand('moveAfterParent'); f.insert('3'); });
+    document.getElementById('out').textContent = log.join('\n');
+  }, 300);
+});
+</script>

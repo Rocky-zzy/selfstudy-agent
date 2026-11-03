@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}出题审核 · 产线产物{% endblock %}
+{% block body %}
+<div class="rv-wrap">
+  <style>
+  .rv-wrap{max-width:1080px;margin:0 auto;padding:26px 20px 80px}
+  .rv-table{width:100%;border-collapse:collapse;margin-top:16px}
+  .rv-table th,.rv-table td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  .pill{font-size:12px;border:1px solid var(--line-2);border-radius:999px;padding:1px 8px;color:var(--muted)}
+  .pill.ok{color:#2f7d4f;border-color:#2f7d4f33}.pill.bad{color:#b4432f;border-color:#b4432f33}
+  </style>
+  <h1>出题审核</h1>
+  <p class="muted small">
+    <b>这里只列机器闸门全过的。</b>没过正确性/锚点/校验的那批留在 <code>data/gen_out/</code>，属于产线自己的问题，不占你的时间。
+  </p>
+  {% if hidden %}<p class="muted small">另有 {{ hidden }} 个产物没过机器闸门（或和题库重复），已隐藏。</p>{% endif %}
+  {% if not items %}
+    <p class="muted">还没有可审的产物。跑一次 <code>python scripts/gen_question.py …</code></p>
+  {% else %}
+  <table class="rv-table">
+    <tr><th>生成时间</th><th>标题</th><th>锚点/校验</th><th>状态</th></tr>
+    {% for it in items %}
+    <tr>
+      <td class="muted small">{{ it.ts_fmt }}</td>
+      <td><a href="{{ url_for('gen_review_page', name=it.name) }}">{{ it.title }}</a>
+        <div class="muted small">{{ it.intent[:70] }}</div></td>
+      <td>{{ it.n_anchor }} / {{ it.n_check }}</td>
+      <td>{% if it.imported %}<span class="pill ok">已入库 {{ it.imported }}</span>
+          {% elif it.status == 'approved' %}<span class="pill ok">已通过</span>
+          {% elif it.status == 'rejected' %}<span class="pill bad">已打回</span>
+          {% else %}<span class="pill">待审</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

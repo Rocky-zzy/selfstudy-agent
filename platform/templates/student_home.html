@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}题目 · Math for AI{% endblock %}
+{% block body %}
+<div style="max-width:1000px;margin:30px auto;padding:0 22px">
+  <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">题目</h1>
+  <p class="muted">点开一道题就能做；做过的题再点进去会接着上一次的稿子。</p>
+  {% for g in groups %}
+  <section style="margin-top:26px">
+    <h2 style="font-family:var(--serif);font-size:18px;margin:0 0 10px">{{ g.code }} · {{ g.cn }}</h2>
+    {% for q in g.questions %}
+    <div class="qcard" style="margin-bottom:10px">
+      <div class="qcard-top">
+        <span class="status {{ q.status }}">{{ '草稿' if q.status == 'draft' else '已发布' }}</span>
+        <span class="muted small">{{ q.code or '' }}</span>
+      </div>
+      <h3 style="margin:6px 0 8px"><a href="{{ url_for('work_question', qid=q.id) }}">{{ q.title }}</a></h3>
+      <p class="qcard-preview">{{ q.preview }}</p>
+      <div class="qcard-foot">
+        <a class="link" href="{{ url_for('work_question', qid=q.id) }}">开始做题 →</a>
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  {% if not groups %}<p class="muted">还没有题目。</p>{% endif %}
+</div>
+{% endblock %}

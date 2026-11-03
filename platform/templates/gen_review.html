@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}人审 · {{ q.title }}{% endblock %}
+{% block head %}
+<style>
+.rv-wrap{max-width:1080px;margin:0 auto;padding:26px 20px 80px}
+.rv-wrap h1{font-family:var(--serif);font-size:26px;margin:6px 0 4px}
+.rv-table{width:100%;border-collapse:collapse;margin-top:16px}
+.rv-table th,.rv-table td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.pill{font-size:12px;border:1px solid var(--line-2);border-radius:999px;padding:1px 8px;color:var(--muted)}
+.pill.ok{color:#2f7d4f;border-color:#2f7d4f33}.pill.bad{color:#b4432f;border-color:#b4432f33}
+.card{margin:14px 0;padding:18px 20px}
+.card h2{font-family:var(--serif);font-size:18px;margin:0 0 10px}
+.hint{font-size:12px;color:var(--muted);font-weight:400;margin-left:8px}
+.rv-item{padding:12px 0;border-bottom:1px dashed var(--line)}
+.rv-item:last-child{border-bottom:none}
+.rv-grid{display:grid;gap:4px;margin-top:6px;font-size:13px}
+.rv-grid .k{display:inline-block;min-width:96px;color:var(--muted)}
+code{font-family:var(--mono);font-size:12.5px;background:var(--paper);padding:1px 5px;border-radius:4px}
+.ic.ok{color:#2f7d4f}.ic.bad{color:#b4432f}.ic.ask{color:#9a7b23}
+.rv-wrap label{display:flex;gap:9px;align-items:flex-start;padding:6px 0;font-size:14px;line-height:1.6}
+.rv-wrap input[type=checkbox]{margin-top:4px;flex:none}
+#note{width:100%;min-height:70px;margin:10px 0;font:inherit;font-size:13px;padding:8px 10px;
+  border:1px solid var(--line-2);border-radius:8px}
+.rv-actions{display:flex;gap:10px;align-items:center}
+</style>
+{% endblock %}
+{% block body %}
+<div class="rv-wrap">
+  <a href="{{ url_for('gen_review_list') }}" class="muted small">← 全部产物</a>
+  <h1>{{ q.title }}</h1>
+  <p class="muted small">老师想要：{{ vm.input.intent }}</p>
+  {% if vm.nearest %}
+  <p class="muted small">与题库最像：<b>{{ vm.nearest.code }}</b>《{{ vm.nearest.title }}》·
+    相似度 {{ vm.nearest.score }}{% if vm.nearest.same_matrix %}（<b>用了同一个矩阵</b>）{% endif %}</p>
+  {% endif %}
+  {% if not vm.machine_ok %}<p><span class="pill bad">机器闸门没过，这版不该进人审</span></p>{% endif %}
+  <p>
+    {% for name, ok, detail in vm.gates %}
+      <span class="pill {{ 'ok' if ok else 'bad' }}">{{ name }} {{ '✓' if ok else '✗' }}</span>
+    {% endfor %}
+    {% if vm.review.status %}
+      · 当前状态：
+      {% if vm.review.status == 'approved' %}<b>已通过</b>{% else %}<b>已打回</b>{% endif %}
+    {% endif %}
+    {% if vm.imported.qid %}
+      · 已入库：<a href="{{ url_for('question', qid=vm.imported.qid) }}">{{ vm.imported.qid }}</a>
+    {% endif %}
+  </p>
+
+  <div class="card">
+    <h2>题面</h2>
+    <div class="md">{{ q.statement_html | safe }}</div>
+  </div>
+
+  <div class="card">
+    <h2>锚点<span class="hint">只看两件事：标签说的是不是判定真查的；参考值机器验过没有</span></h2>
+    {% for a in vm.anchors %}
+    <div class="rv-item">
+      <div><b>{{ a.key }}</b> <span class="muted">[{{ a.type }}]</span> {{ a.label }}
+        <span class="muted small">{{ a.hint or '' }}</span></div>
+      <div class="rv-grid">
+        <div><span class="k">判定实际检查</span><code>{{ a.validator }}</code> {{ a.params }}</div>
+        <div><span class="k">参考值</span><code>{{ a.reference | fmt }}</code>
+          <span class="ic {{ 'ok' if a.ok is true else ('bad' if a.ok is false else 'ask') }}">{{ '✓' if a.ok is true else ('✗' if a.ok is false else '?') }}</span>
+          <span class="muted">{{ a.detail }}</span></div>
+        {% if a.probe.skipped %}
+          <div><span class="k">抽样</span><span class="muted">{{ a.probe.why or '这里不抽' }}</span></div>
+        {% else %}
+          <div><span class="k">抽样</span>{{ a.probe.n }} 个随机值里通过 <b>{{ a.probe.passed }}</b> 个
+            {% if a.probe.example %}；例 {{ a.probe.example.value | fmt }} 被判 ✗（{{ a.probe.example.detail }}）{% endif %}</div>
+        {% endif %}
+        {% if a.probe.mutated %}
+          <div><span class="k">参考值改一个数</span>{{ a.probe.mutated.value }} →
+            {% if a.probe.mutated.ok is true %}<b>仍然通过</b>（判定偏松）{% else %}被拒 ✓{% endif %}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <h2>三步校验<span class="hint">不该是把锚点再算一遍</span></h2>
+    {% if not vm.checks %}<p class="muted">这题没配校验。</p>{% endif %}
+    {% for c in vm.checks %}
+    <div class="rv-item">
+      <div><b>{{ c.id }}</b> {{ c.title }}<div class="muted small">{{ c.prompt }}</div></div>
+      <div class="rv-grid">
+        <div><span class="k">填什么</span>{{ c.inputs }}</div>
+        <div><span class="k">判定</span><code>{{ c.evaluator }}</code> {{ c.params }}</div>
+        <div><span class="k">参考输入</span>
+          <span class="ic {{ 'ok' if c.ok is true else ('bad' if c.ok is false else 'ask') }}">{{ '✓' if c.ok is true else ('✗' if c.ok is false else '?') }}</span>
+          <span class="muted">{{ c.detail }}</span></div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <details class="card">
+    <summary><b>标准解答</b><span class="hint">判断"有没有答非所问"时再展开</span></summary>
+    <div class="md" style="margin-top:12px">{{ q.solution_html | safe }}</div>
+  </details>
+
+  <div class="card">
+    <h2>人审清单<span class="hint">正确性由机器管；这里只判断"合不合适、有没有意义"</span></h2>
+    <label><input type="checkbox" data-q="1"> 1. 考的是我们想考的那个知识点，不是换个壳的算术题。</label>
+    <label><input type="checkbox" data-q="2"> 2. 和题库已有的题不重复（情境、数据、设问都不同——看上面那行"与题库最像"）。</label>
+    <label><input type="checkbox" data-q="3"> 3. 难度合适（basic）：学生做得出来，又不能一次抄到。</label>
+    <label><input type="checkbox" data-q="4"> 4. 三步校验有意义：学生做它真能发现自己错在哪，不是走个过场。</label>
+    <label><input type="checkbox" data-q="5"> 5. 值得占用学生的一次作业。</label>
+    <textarea id="note" placeholder="打回理由 / 备注（打回必填）"></textarea>
+    <div class="rv-actions">
+      <button class="btn primary" id="btnOk">通过，进题库</button>
+      <button class="btn ghost" id="btnNo">打回</button>
+      <span id="state" class="muted small"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var name = {{ name | tojson }};
+  var state = document.getElementById('state');
+  function marks() {
+    return Array.prototype.map.call(document.querySelectorAll('input[data-q]'), function (el) {
+      return { q: el.dataset.q, ok: el.checked };
+    });
+  }
+  function send(status) {
+    var note = document.getElementById('note').value.trim();
+    var ms = marks();
+    if (status === 'approved' && !ms.every(function (m) { return m.ok; })) {
+      state.textContent = '还有没勾的项'; return;
+    }
+    if (status === 'rejected' && !note) { state.textContent = '打回要写理由'; return; }
+    state.textContent = '保存中…';
+    fetch('/api/gen/review/' + encodeURIComponent(name), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: status, checks: ms, note: note })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) { state.textContent = j.error || '保存失败'; return; }
+      if (status === 'approved') {
+        state.textContent = '已通过并入库：' + (j.qid || '');
+        setTimeout(function () { location.reload(); }, 800);
+      } else {
+        state.textContent = '已记录：打回';
+      }
+    }).catch(function () { state.textContent = '保存失败（网络）'; });
+  }
+  document.getElementById('btnOk').onclick = function () { send('approved'); };
+  document.getElementById('btnNo').onclick = function () { send('rejected'); };
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block body %}
+<section class="paper-cover">
+  <p class="eyebrow">套题 · {{ p.subtitle }}</p>
+  <h1>{{ p.title }}</h1>
+  <p class="lede">{{ p.description }}</p>
+  <p class="paper-instruction">本卷共 {{ questions|length }} 题。提交一份完整、自洽的书面解答；没有给出依据或验证的结论，按不完整处理。</p>
+  <p class="muted small">必要时可以用特殊值或极端情形来检验你的判断；用到的特殊值由你自己选择。</p>
+
+</section>
+
+<div class="paper-body">
+  {% for q in questions %}
+  <section class="paper-q">
+    <div class="paper-q-head">
+      <span class="paper-q-no">{{ loop.index }}</span>
+      <div>
+        <div class="paper-q-section">{{ q.section }}</div>
+        <h2>{{ q.title }}</h2>
+      </div>
+    </div>
+    <div class="md">{{ q.statement_html | safe }}</div>
+    <p class="paper-q-act"><a class="btn-answer" href="{{ url_for('work_page', pid=p.id, qid=q.id) }}">开始作答 →</a></p>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

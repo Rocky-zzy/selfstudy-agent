@@ -1,0 +1,221 @@
+/* 作答页：三栏（题面 / 作答 / 助教）+ 自带的轻量公式排版 */
+body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
+.work{display:grid;grid-template-columns:340px minmax(0,1fr) 360px;gap:0;
+  height:calc(100vh - 66px);max-width:none;padding:0}
+.shell{max-width:none;padding:0}
+
+/* ---------- 左：题面 ---------- */
+.wk-statement{padding:26px 22px;border-right:1px solid var(--line);overflow:auto;background:var(--paper-2)}
+.wk-statement h1{font-family:var(--serif);font-size:21px;line-height:1.35;margin:6px 0 14px}
+.wk-crumb{font-size:12px;color:var(--muted);display:flex;gap:10px;align-items:center}
+.wk-crumb a{color:var(--accent)}
+.wk-crumb span{background:var(--accent-soft);color:var(--accent);padding:1px 8px;border-radius:999px}
+.wk-statement .md{font-size:14.5px;line-height:1.85;color:var(--ink-2);overflow-x:auto}
+.wk-statement .md .katex{font-size:.95em}
+.wk-statement .md .katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0;margin:.4em 0}
+.wk-statement .md p{margin:.6em 0}
+.wk-delivery{margin-top:16px;padding:11px 13px;border-left:3px solid var(--accent);
+  background:var(--accent-soft);font-size:13px;color:var(--ink-2);border-radius:0 8px 8px 0}
+
+/* ---------- 中：作答 ---------- */
+.wk-answer{display:flex;flex-direction:column;min-width:0;background:var(--paper);
+  overflow-y:auto;overflow-x:hidden;min-height:0}
+.wk-toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:10px 18px;border-bottom:1px solid var(--line);
+  background:rgba(255,253,249,.9);position:sticky;top:0;z-index:5}
+.wk-toolbar button{font:inherit;font-size:12.5px;padding:4px 9px;border:1px solid var(--line-2);
+  background:var(--paper-2);border-radius:7px;cursor:pointer;color:var(--ink-2)}
+.wk-toolbar button:hover{border-color:var(--accent);color:var(--accent)}
+.wk-toolbar .sep{width:1px;background:var(--line);margin:2px 4px}
+.wk-qhint{margin:12px 18px 0;padding:9px 12px;border-left:3px solid var(--accent);
+  background:var(--accent-soft);color:var(--ink-2);font-size:13px;border-radius:0 8px 8px 0}
+
+/* ---------- 验证（三步校验） ---------- */
+.wk-checks{padding:0 18px 6px;border-bottom:1px solid var(--line)}
+.wk-checks h3{font-family:var(--serif);font-size:15px;margin:16px 0 4px}
+.check{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin:8px 0;background:var(--paper-2)}
+.check.checked{border-color:var(--accent)}
+.check-head{display:flex;align-items:center;gap:8px;font-size:13.5px}
+.check-head .ck-kind{font-size:11px;color:var(--muted);border:1px solid var(--line-2);
+  border-radius:999px;padding:0 7px}
+.check-prompt{margin:4px 0 8px;font-size:12.5px;color:var(--muted)}
+.check-field{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+.check-field .ck-label{min-width:64px;color:var(--ink-2)}
+.check-row{display:flex;align-items:center;gap:10px;margin-top:8px}
+.check-row button{border:1px solid var(--line-2);background:#fff;border-radius:7px;
+  padding:4px 12px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink-2)}
+.check-row button:hover{border-color:var(--accent);color:var(--accent)}
+.check-state{font-size:12.5px;color:var(--muted)}
+.check-state.ok{color:#2f7d4f}
+.check-state.bad{color:#b4432f}
+.check-state.ask{color:#9a7b23}
+
+.wk-editor{flex:0 0 auto;overflow:visible;padding:26px 32px;font-size:16.5px;line-height:2.05;
+  outline:none;min-height:240px;color:var(--ink)}
+.wk-editor:empty:before{content:attr(data-placeholder);color:#b8b0a4}
+.wk-editor p,.wk-editor div{margin:0 0 .45em}
+.wk-editor:focus{background:#fffdf9}
+
+.fx{display:inline-block;padding:0 3px;border-radius:5px;background:var(--accent-soft);
+  cursor:pointer;border:1px solid transparent}
+.fx:hover{border-color:var(--accent)}
+.fx-block{display:block;text-align:center;margin:10px 0;padding:6px 0;
+  background:var(--accent-soft);border-radius:8px;cursor:pointer}
+
+/* ---------- 轻量公式排版 ---------- */
+.m-num,.m-var{font-family:"Cambria Math","Latin Modern Math",Georgia,serif}
+.m-var{font-style:italic}
+.m-fn{font-family:var(--serif);font-style:normal;padding:0 1px}
+.m-op{padding:0 1px}
+.m-frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;
+  margin:0 .18em;line-height:1.15}
+.m-frac .m-num-i{border-bottom:1.2px solid currentColor;padding:0 .28em}
+.m-frac .m-den{padding:0 .28em}
+.m-script sup,.m-script sub{font-size:.72em;line-height:1}
+.m-sqrt{white-space:nowrap}
+.m-sqrt-b{border-top:1.2px solid currentColor;padding:1px 3px 0 2px;margin-left:-1px}
+.m-abs{padding:0 1px}
+.m-matrix{display:inline-block;vertical-align:middle;padding:0 .28em;margin:0 .12em;
+  border-left:1.4px solid currentColor;border-right:1.4px solid currentColor;border-radius:2px}
+.m-matrix table{border-collapse:collapse}
+.m-matrix td{padding:1px 7px;text-align:center;font-size:.96em}
+.m-err{color:var(--danger);font-family:var(--mono);font-size:.85em}
+
+/* ---------- 锚点 ---------- */
+.wk-anchors{padding:6px 32px 18px;border-top:1px dashed var(--line-2)}
+.wk-anchors h3{font-size:12px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;
+  margin:14px 0 10px;font-weight:600}
+.anchor{margin-bottom:14px}
+.anchor-label{font-size:14px;font-weight:600;display:flex;gap:8px;align-items:baseline}
+.anchor-label em{font-style:normal;font-size:12px;color:var(--muted);font-weight:400}
+.anchor-hint{font-size:12px;color:var(--muted);margin:2px 0 6px}
+.anchor > input[type=text],.anchor textarea{
+  font:inherit;font-size:14px;padding:6px 9px;border:1px solid var(--line-2);border-radius:7px;
+  background:#fff;width:100%;max-width:100%}
+.anchor input[type=text]{font:inherit;font-size:14px;padding:6px 9px;
+  border:1px solid var(--line-2);border-radius:7px;background:#fff}
+.anchor textarea{min-height:56px;resize:vertical}
+.vrow{display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap}
+.anchor .vrow input[type=text]{width:52px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
+.vrow .idx{font-size:12px;color:var(--muted);width:34px}
+.mgrid{display:inline-grid;gap:4px;margin:4px 0}
+.anchor .mgrid input[type=text]{width:48px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
+.linkbtn{font:inherit;font-size:12px;color:var(--accent);background:none;border:none;
+  cursor:pointer;padding:2px 0}
+.fieldrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.anchor-note{font-size:12.5px;color:var(--muted);margin:-4px 0 14px;line-height:1.6}
+.anchor .fieldrow input[type=text]{width:72px;flex:none;text-align:center}
+.check-field .ckrow{display:flex;gap:6px;align-items:center}
+.check-field .ckrow em{font-style:normal;font-size:12px;color:var(--muted)}
+.check-field input[type=text]{width:56px;font:inherit;font-size:13px;text-align:center;
+  padding:4px 6px;border:1px solid var(--line-2);border-radius:6px;background:#fff}
+.check-field textarea{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line-2);
+  border-radius:6px;background:#fff;width:100%;max-width:420px;min-height:44px;resize:vertical}
+
+/* ---------- 提交 ---------- */
+.wk-submit{display:flex;align-items:center;gap:14px;padding:12px 32px 20px;border-top:1px solid var(--line)}
+.wk-submit button{font:inherit;font-weight:600;padding:9px 20px;border-radius:9px;
+  background:var(--ink);color:var(--paper);border:none;cursor:pointer}
+.wk-submit button:hover{background:#000}
+.wk-submit button[disabled]{opacity:.45;cursor:default}
+.wk-submit .state{font-size:12.5px;color:var(--muted)}
+
+.wk-result{margin:0 32px 28px;padding:16px 18px;border:1px solid var(--line-2);
+  border-radius:12px;background:var(--paper-2)}
+.wk-result h3{margin:0 0 10px;font-family:var(--serif);font-size:17px}
+.verdict{list-style:none;padding:0;margin:0 0 14px}
+.verdict li{display:flex;gap:9px;padding:5px 0;font-size:14px;border-bottom:1px dotted var(--line)}
+.verdict .ic{width:18px;flex:none;font-weight:700}
+.ic.ok{color:var(--ok)} .ic.bad{color:var(--danger)} .ic.ask{color:var(--warn)} .ic.none{color:var(--muted)}
+.wk-result .sol{font-size:14.5px;line-height:1.9}
+.wk-result .sol h4{font-family:var(--serif);font-size:15px;margin:14px 0 6px}
+
+/* ---------- 右：助教 ---------- */
+.wk-ai{display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--paper-2);min-height:0}
+.wk-ai header{padding:13px 18px;border-bottom:1px solid var(--line);display:flex;
+  justify-content:space-between;align-items:baseline}
+.wk-ai header b{font-family:var(--serif);font-size:15px}
+.wk-ai header span{font-size:11.5px;color:var(--muted)}
+#chat{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.msg{max-width:92%;font-size:13.5px;line-height:1.8;padding:9px 12px;border-radius:11px;white-space:pre-wrap}
+.msg.user{align-self:flex-end;background:var(--ink);color:var(--paper);border-bottom-right-radius:3px}
+.msg.ai{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:3px}
+.msg.sys{align-self:center;font-size:12px;color:var(--muted);background:none}
+.msg .lvl{display:block;font-size:10.5px;color:var(--muted);margin-top:6px}
+.wk-ask{padding:10px 14px 14px;border-top:1px solid var(--line)}
+.wk-ask textarea{width:100%;min-height:64px;resize:vertical;font:inherit;font-size:13.5px;
+  padding:8px 10px;border:1px solid var(--line-2);border-radius:9px;background:#fff}
+.wk-ask .row{display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:8px}
+.wk-ask button{font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:8px;
+  border:none;background:var(--accent);color:#fff;cursor:pointer}
+.wk-ask button[disabled]{opacity:.5}
+.wk-ask .tip{font-size:11.5px;color:var(--muted)}
+
+/* ---------- 公式编辑浮层 ---------- */
+#fxpop{position:fixed;z-index:60;width:430px;background:var(--paper-2);border:1px solid var(--line-2);
+  border-radius:12px;box-shadow:var(--shadow-hover);padding:12px}
+.fxfield{width:100%;min-height:58px;font-size:20px;padding:8px 10px;
+  border:1px solid var(--line-2);border-radius:8px;background:#fff;overflow:auto;display:block}
+.fxfield:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.fx .katex{font-size:1.02em}
+.fx-block .katex{font-size:1.12em}
+.katex-display{margin:.4em 0}
+.fxkeys{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px}
+.fxkeys button{font:inherit;font-size:12px;padding:3px 7px;border:1px solid var(--line-2);
+  background:#fff;border-radius:6px;cursor:pointer}
+.fxkeys button:hover{border-color:var(--accent);color:var(--accent)}
+.fxkeys button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.fxhint{font-size:11.5px;color:var(--muted);margin:-3px 0 9px;line-height:1.5}
+#fxpop .actions{display:flex;justify-content:flex-end;gap:8px}
+#fxpop .actions button{font:inherit;font-size:13px;padding:6px 14px;border-radius:8px;
+  border:1px solid var(--line-2);background:#fff;cursor:pointer}
+#fxpop .actions .primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+/* ---------- 学号门 ---------- */
+#gate{position:fixed;inset:0;z-index:80;background:rgba(28,25,23,.45);display:grid;place-items:center}
+#gate .card{background:var(--paper-2);padding:26px 28px;border-radius:14px;width:340px;
+  box-shadow:var(--shadow-hover)}
+#gate h2{font-family:var(--serif);margin:0 0 6px;font-size:19px}
+#gate p{font-size:13px;color:var(--muted);margin:0 0 14px}
+#gate input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line-2);border-radius:8px}
+#gate button{width:100%;margin-top:10px;font:inherit;font-weight:600;padding:9px;border:none;
+  border-radius:8px;background:var(--ink);color:var(--paper);cursor:pointer}
+
+@media(max-width:1180px){
+  .work{grid-template-columns:1fr;height:auto}
+  .wk-statement{border-right:none;border-bottom:1px solid var(--line)}
+  .wk-ai{border-left:none;border-top:1px solid var(--line);min-height:420px}
+}
+
+/* ---------- 回复处置 ---------- */
+.msg-wrap{display:flex;flex-direction:column;gap:5px;max-width:92%}
+.msg-wrap.user{align-self:flex-end;align-items:flex-end}
+.msg-wrap.ai{align-self:flex-start;align-items:flex-start}
+.msg-wrap .msg{max-width:100%}
+.disp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+.disp button{font:inherit;font-size:11.5px;padding:2px 9px;border:1px solid var(--line-2);
+  background:#fff;border-radius:999px;cursor:pointer;color:var(--ink-2)}
+.disp button:hover{border-color:var(--accent);color:var(--accent)}
+.disp button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.disp.done .q{opacity:.55}
+
+/* ---------- 静默锁屏 ---------- */
+#idle{position:fixed;inset:0;z-index:70;background:rgba(28,25,23,.42);
+  display:grid;place-items:center;backdrop-filter:blur(2px)}
+#idle .card{background:var(--paper-2);border-radius:14px;padding:26px 30px;width:360px;
+  text-align:center;box-shadow:var(--shadow-hover)}
+#idle h2{font-family:var(--serif);margin:0 0 8px;font-size:20px}
+#idle p{color:var(--muted);font-size:13.5px;margin:0 0 16px;line-height:1.75}
+#idle button{font:inherit;font-weight:600;padding:9px 22px;border:none;border-radius:9px;
+  background:var(--ink);color:var(--paper);cursor:pointer}
+
+
+/* ---------- 提交确认条 ---------- */
+.confirm-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;
+  background:#a1620712;border:1px solid #a1620740;border-radius:9px;padding:8px 12px;color:var(--ink-2)}
+.confirm-bar[hidden]{display:none}
+.confirm-bar button{font:inherit;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:7px;
+  border:none;background:var(--ink);color:var(--paper);cursor:pointer}
+.confirm-bar .ghost{background:#fff;color:var(--ink-2);border:1px solid var(--line-2);font-weight:400}
+.state.saved{color:var(--ok)}
+.state.fail{color:var(--danger)}
+
