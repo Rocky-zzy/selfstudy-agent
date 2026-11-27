@@ -1,0 +1,358 @@
+{% extends "base.html" %}
+{% block title %}{{ '出题 AI · Math for AI' if is_teacher else '我的 AI · Math for AI' }}{% endblock %}
+{% block body %}
+<div class="ai-page">
+  <p class="eyebrow">AI 设置</p>
+  <h1>{{ '出题 AI' if is_teacher else '我的 AI' }}</h1>
+  {% if is_teacher %}
+  <p class="lede">
+    平台默认用课程自己的模型。你可以把出题用的 API 换成自己的——出题、复核、修改都用这一份配置；
+    生成的题目里只有连接信息是你填的，Key 不会回到浏览器。
+  </p>
+  {% else %}
+  <p class="lede">
+    平台默认用课程自己的模型。如果你觉得它不够用，可以把你自己的 API 接进来——
+    助教、出题、批改三个人工智能都用这一份配置。
+  </p>
+  {% endif %}
+  <p class="muted small ai-privacy">
+    密钥只存在课程服务器上，只用于你自己的请求；导出的研究数据和任何日志都不包含它。
+  </p>
+
+  {% set init_preset = current.preset_id if current.kind == 'preset' else (providers[0].id if current.kind == 'platform' else '') %}
+  {% set init_base = cfg.base_url if cfg.base_url else providers[0].base_url %}
+  {% set init_model = cfg.model if cfg.model else providers[0].default_model %}
+  {% set init_gen = cfg.gen_model if cfg.gen_model else init_model %}
+  {% set init_review = cfg.review_model if cfg.review_model else init_model %}
+
+  <div class="card ai-status">
+    <div class="ai-status-main">
+      <span class="ai-status-kicker">当前使用</span>
+      {% if current.kind == 'platform' %}
+        <b>平台默认模型</b>
+        <span class="muted">{{ current.model }}</span>
+        <span class="ai-status-note">不配置也能用。</span>
+      {% else %}
+        <b>{{ current.name or '自定义接口' }}</b>
+        <span class="muted">{{ current.model }}</span>
+        {% if current.masked %}<span class="ai-mask">{{ current.masked }}</span>{% endif %}
+      {% endif %}
+    </div>
+    {% if current.kind != 'platform' %}
+    <button class="btn ghost small" type="button" id="btnClearTop">清空，用回平台默认</button>
+    {% endif %}
+  </div>
+
+  <div class="ai-layout">
+  <section class="ai-section">
+    <div class="ai-section-head">
+      <h2>选一个服务商</h2>
+      <p class="muted small">点「使用」，接口地址和三个模型会自动填好；你只需要贴自己的 Key。</p>
+    </div>
+    <div class="ai-grid">
+      {% for p in providers %}
+      <article class="ai-card {% if init_preset == p.id %}is-selected{% endif %}"
+               data-preset="{{ p.id }}" data-name="{{ p.name }}"
+               data-base="{{ p.base_url }}" data-model="{{ p.default_model }}"
+               data-gen="{{ p.gen_model }}" data-review="{{ p.review_model }}">
+        <div class="ai-card-top">
+          <span class="ai-mark" style="background:{{ p.accent }}18;color:{{ p.accent }}">{{ p.mark }}</span>
+          <div class="ai-card-title">
+            <b>{{ p.name }}</b>
+            {% if not EN and p.cn %}<span>{{ p.cn }}</span>{% endif %}
+          </div>
+          {% if p.id == 'deepseek' %}<span class="ai-recommend">推荐</span>{% endif %}
+        </div>
+        <p class="ai-tagline">{{ p.tagline }}</p>
+        <div class="ai-tags">{% for t in p.tags %}<span>{{ t }}</span>{% endfor %}</div>
+        <label class="ai-model-pick">模型
+          <select class="ai-model-select" aria-label="模型">
+            {% for m in p.models %}<option value="{{ m }}" {% if m == p.default_model %}selected{% endif %}>{{ m }}</option>{% endfor %}
+          </select>
+        </label>
+        <div class="ai-card-foot">
+          <button class="btn primary small ai-use" type="button">使用</button>
+          <a class="ai-key-link" href="{{ p.key_url }}" target="_blank" rel="noopener noreferrer">获取 Key ↗</a>
+        </div>
+        <p class="ai-note">{{ p.note }}</p>
+      </article>
+      {% endfor %}
+
+      <article class="ai-card ai-card-custom {% if current.kind == 'custom' %}is-selected{% endif %}"
+               id="aiCustomCard" data-preset="custom" data-name="自定义接口"
+               data-base="" data-model="" data-gen="" data-review="">
+        <div class="ai-card-top">
+          <span class="ai-mark" style="background:#78716c18;color:#57534e">+</span>
+          <div class="ai-card-title"><b>自定义</b><span>OpenAI 兼容</span></div>
+        </div>
+        <p class="ai-tagline">已经有一个兼容 /chat/completions 的接口？手动填地址和模型。</p>
+        <div class="ai-card-foot">
+          <button class="btn small" type="button" id="btnCustom">手动填写</button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <form id="aiForm" class="card ai-form" autocomplete="off">
+    <div class="ai-picked">
+      <div>
+        <span class="ai-status-kicker">已选</span>
+        <b id="aiPickedName">{{ current.name or (providers[0].name if current.kind == 'platform' else '自定义接口') }}</b>
+        <span class="muted small" id="aiPickedBase">{{ init_base }}</span>
+      </div>
+      <span class="muted small">在下面粘贴 Key，然后点「保存并测试」。</span>
+    </div>
+
+    <label class="ai-field ai-key-field">
+      <span>密钥</span>
+      <input name="api_key" type="password" autocomplete="new-password"
+             placeholder="{{ '已设置 ' ~ masked ~ '（留空＝不改）' if masked else 'sk-...' }}">
+      <span class="muted small">留空＝沿用已保存的 Key；换服务商时必须重新填，旧 Key 不会被发到新地址。</span>
+    </label>
+
+    <div class="ai-actions">
+      <button class="btn primary" type="button" id="btnSaveTest">保存并测试</button>
+      <button class="btn" type="button" id="btnSave">仅保存</button>
+      <button class="btn" type="button" id="btnTest">测试连接</button>
+      <button class="btn ghost" type="button" id="btnClear">清空，用回平台默认</button>
+      <span id="aiMsg" class="muted small" role="status"></span>
+    </div>
+
+    <details class="ai-advanced" id="aiAdvanced">
+      <summary>高级设置（接口地址 / 模型）</summary>
+      <div class="ai-adv-grid">
+        <label class="ai-field">
+          <span>接口地址</span>
+          <input name="base_url" value="{{ init_base }}" placeholder="https://.../v1">
+          <span class="muted small">填到 /v1 就行，程序会自己补 /chat/completions。</span>
+        </label>
+        <label class="ai-field">
+          <span>模型名</span>
+          <input name="model" value="{{ init_model }}" list="aiModelOptions" placeholder="模型名">
+        </label>
+        <label class="ai-field">
+          <span>出题用模型（可选）</span>
+          <input name="gen_model" value="{{ init_gen }}" list="aiModelOptions" placeholder="留空＝同上">
+        </label>
+        <label class="ai-field">
+          <span>批改用模型（可选）</span>
+          <input name="review_model" value="{{ init_review }}" list="aiModelOptions" placeholder="留空＝同上">
+        </label>
+      </div>
+      <div class="ai-adv-actions">
+        <button class="btn small" type="button" id="btnModels">拉取可用模型</button>
+        <span class="muted small">拉取失败不影响使用；也可以直接手填模型名。</span>
+      </div>
+    </details>
+    <datalist id="aiModelOptions"></datalist>
+  </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var form = document.getElementById('aiForm');
+  if (!form) return;
+  var SAVE_URL = "{{ ai_save }}";
+  var TEST_URL = "{{ ai_test }}";
+  var MODELS_URL = "{{ ai_models }}";
+  var msg = document.getElementById('aiMsg');
+  var keyInput = form.querySelector('[name=api_key]');
+  var baseInput = form.querySelector('[name=base_url]');
+  var modelInput = form.querySelector('[name=model]');
+  var genInput = form.querySelector('[name=gen_model]');
+  var reviewInput = form.querySelector('[name=review_model]');
+  var pickedName = document.getElementById('aiPickedName');
+  var pickedBase = document.getElementById('aiPickedBase');
+  var modelOptions = document.getElementById('aiModelOptions');
+  var advanced = document.getElementById('aiAdvanced');
+  var busy = false;
+  var genTouched = false, reviewTouched = false;
+
+  function say(text) { if (msg) msg.textContent = text || ''; }
+  function body() {
+    return {
+      base_url: baseInput.value, api_key: keyInput.value,
+      model: modelInput.value, gen_model: genInput.value, review_model: reviewInput.value
+    };
+  }
+  function post(url, data) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data) }).then(function (r) { return r.json(); });
+  }
+  function cardName(card) {
+    var b = card.querySelector('.ai-card-title b');
+    return b ? b.textContent : (card.dataset.name || '');
+  }
+  function mark(card) {
+    Array.prototype.forEach.call(document.querySelectorAll('.ai-card'), function (c) {
+      c.classList.toggle('is-selected', c === card);
+    });
+    pickedName.textContent = cardName(card);
+    pickedBase.textContent = baseInput.value || '—';
+  }
+  function applyPreset(card) {
+    var sel = card.querySelector('.ai-model-select');
+    var model = sel ? sel.value : (card.dataset.model || '');
+    baseInput.value = card.dataset.base || '';
+    modelInput.value = model;
+    genInput.value = model;
+    reviewInput.value = model;
+    genTouched = false; reviewTouched = false;
+    mark(card);
+    say('已填好 ' + cardName(card) + '；现在粘贴 Key，然后点「保存并测试」。');
+    if (keyInput) keyInput.focus();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.ai-use'), function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('.ai-card');
+      if (card) applyPreset(card);
+    });
+  });
+
+  var custom = document.getElementById('btnCustom');
+  if (custom) {
+    custom.addEventListener('click', function () {
+      var card = document.getElementById('aiCustomCard');
+      advanced.open = true;
+      if (card && card.classList.contains('is-selected') && baseInput.value) {
+        // 已经在自定义接口上：不要清掉现有值，只把光标放到地址上。
+        mark(card);
+        say('在下面改接口地址或模型；换地址后要重新填 Key。');
+        baseInput.focus();
+        return;
+      }
+      baseInput.value = '';
+      modelInput.value = '';
+      genInput.value = '';
+      reviewInput.value = '';
+      genTouched = false; reviewTouched = false;
+      mark(card);
+      say('填接口地址和模型；地址要兼容 OpenAI 的 /chat/completions。');
+      baseInput.focus();
+    });
+  }
+
+  // 页面打开时把「已选」同步成服务端选中的那张卡。
+  var selected = document.querySelector('.ai-card.is-selected');
+  if (selected) {
+    pickedName.textContent = cardName(selected);
+    pickedBase.textContent = baseInput.value || '—';
+  }
+
+  genInput.addEventListener('input', function () { genTouched = true; });
+  reviewInput.addEventListener('input', function () { reviewTouched = true; });
+  modelInput.addEventListener('input', function () {
+    if (!genTouched) genInput.value = modelInput.value;
+    if (!reviewTouched) reviewInput.value = modelInput.value;
+  });
+
+  document.querySelectorAll('.ai-model-select').forEach(function (sel) {
+    sel.addEventListener('change', function () {
+      var card = sel.closest('.ai-card');
+      if (card && card.classList.contains('is-selected')) {
+        var model = sel.value;
+        modelInput.value = model;
+        genInput.value = model;
+        reviewInput.value = model;
+      }
+    });
+  });
+
+  function disable(v) {
+    busy = v;
+    ['btnSaveTest', 'btnSave', 'btnTest', 'btnModels', 'btnClear', 'btnClearTop'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.disabled = v;
+    });
+  }
+
+  function doSave() {
+    return post(SAVE_URL, body()).then(function (j) {
+      if (!j.ok) { say(j.error || '保存失败'); throw new Error('save'); }
+      return j;
+    });
+  }
+  function doTest() {
+    return post(TEST_URL, body()).then(function (j) { return j; });
+  }
+
+  var btnSaveTest = document.getElementById('btnSaveTest');
+  if (btnSaveTest) btnSaveTest.addEventListener('click', function () {
+    if (busy) return;
+    disable(true);
+    say('保存中…');
+    doSave().then(function (j) {
+      if (j.cleared) { location.reload(); return; }
+      say('已保存，测试中…（最多 40 秒）');
+      return doTest();
+    }).then(function (t) {
+      if (!t) return;
+      if (t.ok) {
+        say('已保存，连接成功：' + (t.model || '模型已响应'));
+        setTimeout(function () { location.reload(); }, 900);
+      } else {
+        say('已保存，但测试没连上：' + (t.error || '检查 Key / 模型名'));
+      }
+    }).catch(function () {}).then(function () { disable(false); });
+  });
+
+  var btnSave = document.getElementById('btnSave');
+  if (btnSave) btnSave.addEventListener('click', function () {
+    if (busy) return;
+    disable(true);
+    say('保存中…');
+    doSave().then(function (j) {
+      if (j.cleared) { location.reload(); return; }
+      say('已保存');
+      setTimeout(function () { location.reload(); }, 600);
+    }).catch(function () {}).then(function () { disable(false); });
+  });
+
+  var btnTest = document.getElementById('btnTest');
+  if (btnTest) btnTest.addEventListener('click', function () {
+    if (busy) return;
+    disable(true);
+    say('测试中…（最多 40 秒）');
+    doTest().then(function (t) {
+      say(t.ok ? ('连上了，回显模型：' + (t.model || '—')) : ('没连上：' + (t.error || '检查 Key / 模型名')));
+    }).catch(function () { say('测试失败'); }).then(function () { disable(false); });
+  });
+
+  function clearConfig() {
+    var ask = window.uiConfirm
+      ? window.uiConfirm('清空自己的配置，改用平台的模型？', { okText: '清空', danger: true })
+      : Promise.resolve(window.confirm ? window.confirm('清空自己的配置，改用平台的模型？') : false);
+    ask.then(function (ok) {
+      if (!ok || busy) return;
+      disable(true);
+      post(SAVE_URL, { clear: true }).then(function () { location.reload(); });
+    });
+  }
+  ['btnClear', 'btnClearTop'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('click', clearConfig);
+  });
+
+  var btnModels = document.getElementById('btnModels');
+  if (btnModels) btnModels.addEventListener('click', function () {
+    if (busy) return;
+    disable(true);
+    say('拉取模型中…');
+    post(MODELS_URL, body()).then(function (j) {
+      if (!j.ok) { say('没拉到模型：' + (j.error || '接口可能不支持 /models')); return; }
+      modelOptions.innerHTML = '';
+      (j.models || []).forEach(function (m) {
+        var o = document.createElement('option');
+        o.value = m;
+        modelOptions.appendChild(o);
+      });
+      say('拉到 ' + (j.count || (j.models || []).length) + ' 个模型；在模型名输入框里选。');
+    }).catch(function () { say('拉取失败'); }).then(function () { disable(false); });
+  });
+})();
+</script>
+{% endblock %}

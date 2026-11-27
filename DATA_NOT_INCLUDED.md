@@ -1,65 +1,77 @@
-# 仓库里**没有**什么，以及为什么
+# 数据与源材料：哪些不在仓库里
 
-> 这个仓库是**程序本体 + 知识结构 + 证据文档**。
-> 第三方课程课件与数据集**不入库**（有版权、体积大）。所以 clone 之后，
-> 部分流程**不能直接跑**——这份文件说清缺什么、怎么补。
+这个仓库保存**程序本体 + 知识结构 + 文档**。
+课程 PDF、运行数据库、导出、trial 快照、模型密钥不入 git。
+这份文件说明缺什么、是否需要、怎么恢复。
 
-## 没入库的东西
+## 不在仓库里的内容
 
-| 路径 | 大小 | 为什么没入库 | 缺了会怎样 |
-|---|---|---|---|
-| `2711课件/` | 69.8 MB | AIAA 2711 课程 PDF，**第三方版权**，不是本项目的产出 | 无法重建知识库 |
-| `RosenDiscreteMath.pdf` | 36.7 MB | Rosen《离散数学及其应用》第 8 版，**第三方教材** | 无法重建第 1 章知识库 |
-| `data/rosen/` | ~0.4 MB | 从上面那本教材抽取的知识库——**内容仍是第三方的**，只换了格式 | 同上（跑一次抽取脚本即可） |
-| `temp_material/` | 24.7 MB | 用户提供的临时课件（PPTX/PDF）+ 视觉转写用的渲染图 | 临时素材相关的实验无法复现 |
-| `datasets/` | 6.8 MB | 第三方数据集（MathDial 等），当前未使用 | 无影响（本来就没用） |
-| `knowledge_base/_pages/` | 18.8 MB | 150 dpi 渲染出的页图；**可由课件 PDF 重建** | 无法回查原图核对公式（见下） |
-| `data/ratings.jsonl` | — | 本机实测评分（含运行态数据） | 无影响；你跑起来就有了 |
-| `data/mqi/` `data/rubrik/` | — | 盲评输入与判定结果（运行态） | 无影响；工具在 `scripts/`，可以重跑 |
-| `.env` | — | **含 API key，绝不入库** | 需要自己建（见下） |
-| `logs/` | — | 本机日志 | 无影响 |
+| 路径 | 大小 | 为什么不在 | 缺了会怎样 |
+|---|---:|---|---|
+| `Math for ai/` | ~95 MB | 11 份 AIAA 2711 手写笔记 PDF，源材料，版权 / 体积 | 不能重建 `data/kb_mathforai`；平台做题不受影响 |
+| `_archive/2711课件/` | ~70 MB | 课程 lecture slides，源材料，不入 git | 不影响当前平台；只影响回查旧 slides |
+| `data/question_bank.db` | ~0.6 MB | 运行数据，含学生作答；服务器另有一份 | 新库会从种子重建，但没有历史作答 / 学生 |
+| `data/events.jsonl` | 随运行增长 | 事件镜像，运行数据 | 平台仍可用；研究分析缺本地事件流 |
+| `data/kb_mathforai/` | ~19 MB | 从手写笔记视觉转写出的知识库 | 知识图 evidence 回溯和重建会缺输入 |
+| `data/trial/` | ~1.2 MB | 服务器 trial 快照，含真实学生数据 | 不影响平台；历史 trial 分析缺数据 |
+| `data/thinking_ab/` | 小 | 思考模式实验报告 | 不影响平台 |
+| `data/gen_drafts/` | 小 | 出题过程草稿（按 id 一个 JSON） | 不影响已入库题目；历史草稿丢失 |
+| `data/gen_out/` | 小 | 出题产线 JSON 与 L04–L06 导入包 | 不影响已入库题目；重复导入 / 追溯缺文件 |
+| `exports/` | ~1 MB | 分析数据导出（CSV / zip） | 不影响平台；已有导出丢失 |
+| `.env` | 小 | **含 API key 和 `MATH_SECRET`，绝不入 git** | 需要自己创建；没有 key 时 AI 功能不可用 |
 
-## 入库的东西（以及为什么）
+> `data/walkthrough/`、`data/_form/`、旧 `exports` 测试产物已在 2026-11-20 清理。
+> `_archive` 里与当前平台无关的旧 Agent 代码 / 知识库 / 数据集 / 旧平台数据 / Rosen 教材
+> 也已清理；只保留 `2711课件/` 和 `_archive/MANIFEST.md`。
+
+## 在仓库里的关键数据
 
 | 路径 | 为什么入库 |
 |---|---|
-| `app/` | 程序本体：检索、生成、数学渲染、盲评界面、自检 |
-| `scripts/` | 知识库构建、课件转写、回填工具、知识结构校验 |
-| `data/graph/` | **L0 知识结构**——手工策划的成果，不是运行产物（`L01.json` 是唯一真相源，`L01.md` 由脚本生成） |
-| `knowledge_base/*.jsonl` `manifest.json` `raw/` `transcripts/` | 知识库**文本产物**（1.8 MB），体积小且正是产出 |
-| `docs/` | 项目的方法纪律、证据基础、已否决路线、实测记录 |
-| `experiments/` | 已封存实验的记录与结论 |
+| `data/graph/mathforai_L0X.py` | L01–L09 讲内知识图的唯一真相源（手工维护） |
+| `data/graph/mathforai_cross.py` | 跨讲图 / 复习主线 / 综合题钩子的唯一真相源 |
+| `data/graph/mathforai-*.json` | `chapters.py` 运行时读取的构建产物 |
+| `platform/seed_paper.json` | 平台种子题的源数据 |
+| `platform/work_zh.json` | 英文题库的中文做题覆盖层 |
+| `platform/i18n_en.json` | 英文界面文案 |
+| `docs/GRAPH_*.md` | 由构建脚本生成的图谱总览，供人读 |
 
 ## 恢复步骤
 
 ```powershell
-# 1) 配置 API key（唯一必需的凭据）
-#    在仓库根目录新建 .env，内容一行：
-#      DEEPSEEK_API_KEY=sk-你的key
-
-# 2) 装依赖
+# 1) 依赖
 python -m pip install -r requirements.txt
 
-# 3) 自检（不需要任何课件）
-python app\smoke_test.py --no-model
-python app\test_mathrender.py
-python scripts\ui_regression_test.py --headless
-python scripts\graph_check.py --selftest
+# 2) 配置（不要提交）
+#    DEEPSEEK_API_KEY=sk-...
+#    MATH_SECRET=一串随机字符
+#    MATH_LANG=zh（本地）或 en（服务器）
 
-# 4) 想跑「课件 → 知识库」这条链，需要自己放课件 PDF 到 2711课件\，然后：
-python scripts\transcribe_pages.py     # 无文本层的页走视觉转写
-python scripts\build_kb.py
-python scripts\verify_kb.py
-
-# 5) Rosen 离散数学第 1 章（主数据集）：把 RosenDiscreteMath.pdf 放到仓库根目录，然后：
-python scripts\build_rosen_kb.py --chapter 1 --out data\rosen\ch1\chunks.jsonl
-python scripts\survey_rosen.py --json  # 需要看全书章节结构时
+# 3) 启动
+python platform/app.py
 ```
+
+如果要恢复知识库：
+
+1. 把 11 份笔记 PDF 放回 `Math for ai/`（文件名要和 `scripts/build_notes_kb.py` 的 `FILES` 一致）；
+2. 设置 `DEEPSEEK_API_KEY`；
+3. 运行 `python scripts/build_notes_kb.py`（会渲染页面并逐页视觉转写，耗时 / 会产生 API 费用）；
+4. 运行 `python scripts/build_math_graph.py --build` 重新校验并生成图谱。
+
+如果要恢复服务器数据：
+
+- 从服务器 `data/question_bank.db` 或其备份复制到 `data/question_bank.db`；
+- `data/events.jsonl` 可在服务器上随运行重新生成，历史事件要以数据库为准；
+- 不要把服务器数据库上传覆盖本地，反之亦然。
 
 ## 一个必须知道的限制
 
-`knowledge_base/_pages/` 没入库，所以**无法回查渲染原图**。
+`data/kb_mathforai` 的文本是 **DeepSeek 视觉转写**，不是 PDF 文本层。
+中文旁注、公式、上下标大多保留，但手写连笔仍可能有偏差；涉及公式的严格结论要回查
+`data/kb_mathforai/pages/` 原图。页图可由 `Math for ai/` 的 PDF 重新渲染。
 
-这一点有实际影响：本项目的知识库说明（`knowledge_base/README.md`）里写明，
-视觉转写的文本**"作为逐字引用级证据不足"**，凡涉及公式的严格结论建议回查原图。
-要恢复这个能力：把课件 PDF 放回 `2711课件/`，跑一次渲染即可重建 `_pages/`。
+## 当前不使用的旧材料
+
+- Rosen 离散数学教材 / `rosen-ch1` 图：旧项目材料，已清理。
+- 旧知识库、旧 Agent 代码、旧平台 v1、旧实验数据：已在 2026-11-20 清理；
+  旧项目文档仍在 `docs/archive/`。

@@ -1,25 +1,32 @@
 {% extends "base.html" %}
 {% block title %}{{ q.title }} · 作答{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='work.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='work.css') }}?v=20261125a">
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/mathlive/mathlive-fonts.css') }}">
 {% endblock %}
 
 {% block body %}
-<div class="work" id="work" data-paper="{{ paper.id }}" data-qid="{{ q.id }}"
+<div class="work" id="work" data-assignment="{{ assignment.id }}" data-qid="{{ q.id }}"
+     data-lang="{{ work_lang }}" data-ask-limit="{{ ask_limit }}" data-ask-warn="{{ ask_warn_at }}"
      data-anchors="{{ anchors }}" data-ui="{{ ui }}" data-checks="{{ checks }}">
 
   <section class="wk-statement">
+    {% if tryout %}
+    <div class="wk-tryout">
+      <span><b>教师试做</b> · 不计入学生成绩</span>
+      <a href="{{ back_url }}">返回教师视图</a>
+    </div>
+    {% endif %}
     <div class="wk-crumb">
-      {% if paper.id %}<a href="{{ url_for('paper', pid=paper.id) }}">← 套题</a>
-      {% else %}<a href="{{ url_for('question', qid=q.id) }}">← 题目</a>{% endif %}
+      <a href="{{ back_url }}">{{ back_label_en if EN else back_label }}</a>
       {% if q.section %}<span>{{ q.section }}</span>{% endif %}
+      <a class="wk-lang" href="{{ lang_switch_url }}">{{ 'English' if work_lang == 'zh' else '中文' }}</a>
     </div>
     <h1>{{ q.title }}{% if q.status == 'draft' %}
       <span style="font-size:12px;font-weight:400;border:1px solid #b45309;color:#b45309;
         border-radius:999px;padding:1px 8px;vertical-align:middle">草稿</span>{% endif %}</h1>
     <div class="md">{{ q.statement_html | safe }}</div>
-    <p class="wk-delivery">{{ q.delivery }}</p>
+    <p class="wk-delivery md">{{ q.delivery }}</p>
   </section>
 
   <section class="wk-answer">
@@ -69,12 +76,14 @@
   </section>
 
   <aside class="wk-ai">
-    <header><b>问助教</b><span id="askCount">已问 0 轮</span></header>
+    <header><b>问助教</b><span id="askCount">已问 0 / {{ ask_limit }} 轮</span></header>
+    <div id="askWarning" class="wk-ask-warning" hidden></div>
     <div id="chat"></div>
     <div class="wk-ask">
       <textarea id="askInput" placeholder="问你想问的（例如：我这一步为什么不对？）"></textarea>
       <div class="row">
-        <span class="tip">助教不会直接给答案，会看你的思路回答。</span>
+        <span class="tip">助教不会直接给答案，会看你的思路回答。
+          <a href="{{ model_url }}" target="_blank">{{ '出题模型' if tryout else '模型不好用？接自己的' }}</a></span>
         <button id="btnAsk">发送</button>
       </div>
     </div>
@@ -111,6 +120,11 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/mathlive/mathlive.min.js') }}"></script>
-<script src="{{ url_for('static', filename='mathlite.js') }}"></script>
-<script src="{{ url_for('static', filename='work.js') }}"></script>
+{% if work_lang == 'zh' %}
+<script src="{{ url_for('assets', name='mathlite.js', lang='zh') }}"></script>
+<script src="{{ url_for('assets', name='work.js', lang='zh') }}"></script>
+{% else %}
+<script src="{{ url_for('assets', name='mathlite.js') }}"></script>
+<script src="{{ url_for('assets', name='work.js') }}"></script>
+{% endif %}
 {% endblock %}

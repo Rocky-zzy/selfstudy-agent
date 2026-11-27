@@ -6,35 +6,209 @@
 """
 from __future__ import annotations
 
+import difflib
+import math
 import os
 import re
 import sys
 import threading
+import time
+from datetime import timedelta
 from pathlib import Path
 
 from flask import (Flask, Response, abort, jsonify, redirect, render_template, request,
-                   send_file, url_for)
+                   send_file, session, url_for)
 
 APP_DIR = Path(__file__).resolve().parent
 ROOT = APP_DIR.parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+import ai_helper       # noqa: E402
+import ai_presets      # noqa: E402
 import chapters        # noqa: E402
-import generator       # noqa: E402
+import pipeline        # noqa: E402
 import review as review_mod  # noqa: E402
 import md              # noqa: E402
 import store           # noqa: E402
+import i18n            # noqa: E402
+import work_store      # noqa: E402
+import work_zh         # noqa: E402
+import grading as grading_mod  # noqa: E402
+import grading_queue   # noqa: E402
+import rubrics         # noqa: E402
+from jinja2 import FileSystemLoader  # noqa: E402
 
 app = Flask(__name__, template_folder=str(APP_DIR / "templates"),
             static_folder=str(APP_DIR / "static"))
 app.secret_key = os.environ.get("MATH_SECRET", "dev")
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_NAME="mathforai_session",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+)
+
+# 界面语言：开发版默认中文；服务器 .env 里设 MATH_LANG=en 就是英文（模板在加载时换掉界面文字）
+app.jinja_loader = i18n.TemplateLoader(str(APP_DIR / "templates"))
+
+
+# ============================================================ 登录与角色边界
+# 学生 / 教师（开发者）使用两套入口和两套页面；不再有「切换角色」的 cookie。
+# 教师端路径默认拒绝学生，学生端路径默认拒绝教师；新路由如果没归类，按教师端处理。
+PUBLIC_PATHS = ("/login", "/logout", "/api/health")
+PUBLIC_PREFIXES = ("/login/", "/assets/", "/static/")
+STUDENT_PREFIXES = ("/student/", "/q/", "/assignments/",
+                    "/api/student/", "/api/attempt")
+TEACHER_PREFIXES = ("/grading", "/chapters/", "/questions", "/generate", "/gen/",
+                    "/teacher/", "/api/teacher/", "/api/gen/", "/api/questions",
+                    "/export/", "/submissions/")
+
+
+def _required_role(path: str) -> str:
+    if path == "/":
+        return ""
+    if path.startswith(STUDENT_PREFIXES):
+        return "student"
+    if path.startswith(TEACHER_PREFIXES):
+        return "teacher"
+    return "teacher"          # 未归类的页面/API 默认只给教师端
+
+
+def _wants_json() -> bool:
+    return request.path.startswith("/api/")
+
+
+def _login_redirect():
+    nxt = request.full_path if request.query_string else request.path
+    return redirect(url_for("login", next=nxt.rstrip("?")))
+
+
+def _clear_login():
+    session.clear()
+
+
+TRYOUT_PREFIX = "__tryout__:"
+
+
+def _teacher_tryout_sid(username: str = "") -> str:
+    """教师试做使用独立身份，不建 students 行，也不会混进学生统计。"""
+    username = (username or session.get("teacher_username") or "").strip().lower()
+    return TRYOUT_PREFIX + username
+
+
+def _is_tryout_attempt(attempt) -> bool:
+    return bool(attempt and str(attempt.get("student_id") or "").startswith(TRYOUT_PREFIX))
+
+
+def _teacher_tryout_path(path: str) -> bool:
+    """教师可以试做的学生路径；其他学生页仍然不开放。"""
+    if path.startswith("/q/"):
+        return True
+    if path.startswith("/api/attempt"):
+        return True
+    return path.startswith("/assignments/") and "/q/" in path
+
+
+@app.before_request
+def _auth_guard():
+    path = request.path
+    if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
+        return None
+
+    role = session.get("role") or ""
+    if _required_role(path) and role not in ("student", "teacher"):
+        if _wants_json():
+            return jsonify({"ok": False, "need_login": True,
+                            "error": i18n.t("请先登录")}), 401
+        return _login_redirect()
+
+    if role == "student":
+        sid = session.get("student_id") or ""
+        if not sid or not work_store.get_student(sid):
+            _clear_login()
+            if _wants_json():
+                return jsonify({"ok": False, "need_login": True,
+                                "error": i18n.t("登录已过期，请重新登录")}), 401
+            return _login_redirect()
+        if path.startswith("/api/attempts/"):
+            aid = (request.view_args or {}).get("aid") or ""
+            attempt = work_store.get_attempt(aid)
+            if not attempt or attempt.get("student_id") != sid:
+                if _wants_json():
+                    return jsonify({"ok": False, "error": i18n.t("没有这份作答")}), 404
+                abort(404)
+    elif role == "teacher":
+        username = session.get("teacher_username") or ""
+        if not username or not work_store.get_teacher_by_username(username):
+            _clear_login()
+            if _wants_json():
+                return jsonify({"ok": False, "need_login": True,
+                                "error": i18n.t("登录已过期，请重新登录")}), 401
+            return _login_redirect()
+        if path.startswith("/api/attempts/"):
+            aid = (request.view_args or {}).get("aid") or ""
+            attempt = work_store.get_attempt(aid)
+            if not attempt or attempt.get("student_id") != _teacher_tryout_sid(username):
+                if _wants_json():
+                    return jsonify({"ok": False, "error": i18n.t("没有这份作答")}), 404
+                abort(404)
+    else:
+        if _wants_json():
+            return jsonify({"ok": False, "need_login": True,
+                            "error": i18n.t("请先登录")}), 401
+        return _login_redirect()
+
+    need = _required_role(path)
+    tryout = role == "teacher" and _teacher_tryout_path(path)
+    if need and need != role and not tryout:
+        if _wants_json():
+            return jsonify({"ok": False, "error": i18n.t("没有访问权限")}), 403
+        # 学生端不展示教师页，也不把教师页伪装成“重定向”：直接当作不存在。
+        abort(404)
+    return None
+
+
+@app.before_request
+def _ensure_grading_worker():
+    """首个请求（含健康检查）才启动本进程 worker；fork 后按 PID 重建。"""
+    try:
+        grading_queue.ensure_worker()
+    except Exception:
+        pass
+    return None
+
+
+@app.before_request
+def _gen_ai_cfg():
+    """出题相关 API 用教师配置的模型（没有配置就退回平台模型）。"""
+    if request.path.startswith("/api/gen/"):
+        try:
+            pipeline.set_ai_cfg(work_store.get_teacher_ai())
+        except Exception:
+            pipeline.set_ai_cfg(None)
 
 store.init()
 store.seed_if_empty()
 store.sync_seed_meta()
+try:
+    work_store.init()
+    work_store.ensure_default_teacher()
+except Exception as _auth_exc:
+    # 数据库还没就绪时不要挡住只读页面；登录时会再失败一次并显示错误。
+    print("teacher seed failed:", _auth_exc)
 
-DOC_ROOTS = [ROOT / "docs", ROOT / "platform"]
+# 英文界面：题库内容也换成英文（只改写还是中文原样的行，老师改过的跳过）
+if i18n.EN:
+    try:
+        import bank_en
+        _en_rep = bank_en.apply_to_db()
+        if _en_rep.get("questions") or _en_rep.get("assignments"):
+            print("bank_en:", _en_rep)
+    except Exception as _en_exc:
+        print("bank_en failed:", _en_exc)
+
+# 平台里不再提供"设计文档"浏览（2026-11-04 去掉）：文档只在仓库里看
 
 
 def _fmt_num(x):
@@ -44,15 +218,27 @@ def _fmt_num(x):
     if isinstance(x, float):
         return f"{x:.2f}"
     if isinstance(x, (list, tuple)):
-        return "[" + ", ".join(_fmt_num(i) for i in x) + "]"
+        # 学生和老师看的是数学写法，不是 JSON
+        return "(" + ", ".join(_fmt_num(i) for i in x) + ")"
     if isinstance(x, dict):
         if not x:
             return "—"
-        return "，".join(f"{k} = {_fmt_num(v)}" for k, v in x.items())
+        return i18n.t("，").join(f"{k} = {_fmt_num(v)}" for k, v in x.items())
     return str(x)
 
 
 app.jinja_env.filters["fmt"] = _fmt_num
+
+
+@app.template_global()
+def asset_url(name: str) -> str:
+    """带文件修改时间的静态资源 URL，避免浏览器拿着旧 JS 点击无反应。"""
+    p = APP_DIR / "static" / name
+    try:
+        v = int(p.stat().st_mtime)
+    except OSError:
+        v = 0
+    return url_for("assets", name=name, v=v)
 
 
 def _qs(q: dict) -> dict:
@@ -60,7 +246,7 @@ def _qs(q: dict) -> dict:
     q["statement_html"] = md.render(q.get("statement") or "")
     q["solution_html"] = md.render(q.get("solution") or "")
     plain = q.get("statement") or ""
-    plain = re.sub(r"\$\$.*?\$\$", "（公式）", plain, flags=re.S)   # 独立公式
+    plain = re.sub(r"\$\$.*?\$\$", i18n.t("（公式）"), plain, flags=re.S)   # 独立公式
     plain = re.sub(r"\$([^$\n]*)\$", r" \1 ", plain)              # 行内公式：去掉 $，保留式子
     plain = re.sub(r"[#*`>]", "", plain)
     plain = re.sub(r"\\[a-zA-Z]+", "", plain)                     # 残留的 latex 命令
@@ -72,59 +258,277 @@ def _qs(q: dict) -> dict:
 # ------------------------------------------------------------------ 页面
 @app.context_processor
 def _inject_role():
-    return {"role": request.cookies.get("role") or ""}
+    return {"auth_role": session.get("role") or "",
+            "student_ext": session.get("student_external_id") or "",
+            "teacher_username": session.get("teacher_username") or "",
+            "LANG": i18n.LANG, "EN": i18n.EN}
 
 
-@app.get("/mode/<name>")
-def set_mode(name: str):
-    """选学生版 / 教师版（只影响界面，不做鉴权）。"""
-    if name not in ("student", "teacher"):
+@app.get("/assets/<path:name>")
+def assets(name: str):
+    """静态文件；英文模式下 .js 里写死的中文先换掉（页面文案有一部分在 JS 里）。"""
+    base = (APP_DIR / "static").resolve()
+    path = (base / name).resolve()
+    if base not in path.parents or not path.is_file():
         abort(404)
-    resp = redirect(request.args.get("next") or "/")
-    resp.set_cookie("role", name, max_age=86400 * 30, samesite="Lax")
-    return resp
+    if request.args.get("lang") == "zh" or not i18n.EN or path.suffix.lower() != ".js":
+        return send_file(path)
+    return Response(i18n.t(path.read_text(encoding="utf-8")),
+                    mimetype="application/javascript; charset=utf-8")
+
+
+def _safe_next(nxt: str, role: str) -> str:
+    """只允许站内、且目标页面属于刚登录角色的地址。"""
+    nxt = (nxt or "").strip()
+    if (not nxt.startswith("/") or nxt.startswith("//")
+            or "\\" in nxt or "\r" in nxt or "\n" in nxt):
+        return "/"
+    path = nxt.split("?", 1)[0]
+    need = _required_role(path)
+    if need and need != role and not (role == "teacher" and _teacher_tryout_path(path)):
+        return "/"
+    return nxt
+
+
+def _login_page(role: str, error: str = "", student_id: str = "", username: str = "",
+                nxt: str | None = None):
+    if session.get("role") in ("student", "teacher"):
+        return redirect(url_for("index"))
+    role = role if role in ("student", "teacher") else "student"
+    if nxt is None:
+        nxt = request.values.get("next") or ""
+    return render_template("login.html", login_role=role, error=error,
+                           student_id=student_id, username=username,
+                           next=_safe_next(nxt, role))
+
+
+@app.get("/login")
+def login():
+    return _login_page((request.args.get("role") or "student").strip().lower(),
+                       nxt=request.args.get("next") or "")
+
+
+@app.post("/login/student")
+def login_student():
+    sid = (request.form.get("student_id") or "").strip()
+    nxt = request.form.get("next") or ""
+    if not re.fullmatch(r"[0-9]{8}", sid):
+        return _login_page("student", i18n.t("学号必须是 8 位数字。"),
+                           student_id=sid, username=""), 400
+    stu = work_store.ensure_student(sid)
+    session.clear()
+    session.permanent = True
+    session["role"] = "student"
+    session["student_id"] = stu["id"]
+    session["student_external_id"] = stu["external_id"]
+    return redirect(_safe_next(nxt, "student"))
+
+
+@app.post("/login/teacher")
+def login_teacher():
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    nxt = request.form.get("next") or ""
+    teacher = work_store.authenticate_teacher(username, password)
+    if not teacher:
+        return _login_page("teacher", i18n.t("用户名或密码不正确。"),
+                           username=username), 401
+    session.clear()
+    session.permanent = True
+    session["role"] = "teacher"
+    session["teacher_username"] = teacher["username"]
+    session["teacher_id"] = teacher["id"]
+    return redirect(_safe_next(nxt, "teacher"))
+
+
+@app.get("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
 
 
 @app.get("/")
 def index():
-    role = request.cookies.get("role")
-    if role == "student":
+    if session.get("role") == "student":
         return _student_home()
-    if role == "teacher":
+    if session.get("role") == "teacher":
         return _teacher_home()
-    return render_template("mode.html")
+    return redirect(url_for("login"))
 
 
 def _teacher_home():
     cs = []
     allc = store.counts()
-    for c in chapters.CHAPTERS:
+    for c in chapters.SITE_CHAPTERS:
         d = dict(c)
         d["counts"] = allc.get(c["code"], {"active": 0, "draft": 0, "total": 0})
         cs.append(d)
     total = sum(x["counts"]["total"] for x in cs)
     return render_template("index.html", chapters=cs, total=total,
-                           papers=store.list_papers())
+                           lecture_count=len(chapters.CHAPTERS),
+                           assignments=store.list_assignments())
 
 
 def _student_home():
-    """学生版：只有题目，没有批改、出题、人审。"""
-    groups = []
-    for c in chapters.CHAPTERS:
-        items = [_qs(q) for q in store.list_by_chapter(c["code"])]
-        if items:
-            groups.append({"code": c["code"], "cn": c.get("cn"), "questions": items})
-    return render_template("student_home.html", groups=groups)
+    """学生版：下一步卡片 + 课程章节路径。
+
+    首页只做三件事：告诉学生现在做什么、作业进度、从 L01→L09 看整门课。
+    练习不再按“每道题一张大卡”铺开，而是收进各章节的展开区。
+    """
+    stu = _student()
+    all_questions = []
+    for c in chapters.SITE_CHAPTERS:
+        all_questions.extend(store.list_by_chapter(c["code"], include_drafts=False))
+    states = work_store.attempt_states(stu["id"], [q["id"] for q in all_questions]) if stu else {}
+
+    # 作业：先取开放作业和每道题的作答状态；首页只做进度，不复制整张作业页。
+    assigns = []
+    assignment_by_qid = {}
+    for a in store.list_assignments():
+        if a.get("status") != "open":
+            continue
+        qs = store.assignment_questions(a["id"])
+        a = dict(a)
+        items = []
+        for q in qs:
+            st = states.get(q["id"]) or {}
+            item = {"q": _qs(q), "role": q.get("item_role") or "",
+                    "state": st, "done": st.get("status") == "submitted"}
+            item["href"] = url_for("work_in_assignment", aid=a["id"], qid=q["id"])
+            items.append(item)
+            assignment_by_qid[q["id"]] = item
+        a["items"] = items
+        a["done"] = sum(1 for it in items if it["done"])
+        a["total"] = len(items)
+        a["next_item"] = next((it for it in items if not it["done"]), None)
+        a["href"] = url_for("assignment_page", aid=a["id"])
+        assigns.append(a)
+
+    # 课程路径：章节内保留真实题目，空的章节也保留位置，明确显示“暂无题目”。
+    chapter_cards = []
+    for c in chapters.SITE_CHAPTERS:
+        qs = []
+        for q in all_questions:
+            if q.get("chapter") != c["code"]:
+                continue
+            q = _qs(q)
+            st = states.get(q["id"]) or {}
+            q["state"] = st
+            q["submitted"] = st.get("status") == "submitted"
+            q["started"] = bool(st) and not q["submitted"]
+            item = assignment_by_qid.get(q["id"])
+            q["in_assignment"] = bool(item)
+            q["href"] = item["href"] if item else url_for("work_question", qid=q["id"])
+            if q["submitted"]:
+                q["status_label"], q["status_label_en"] = "已交", "Done"
+                q["action_label"], q["action_label_en"] = "查看", "Review"
+            elif item:
+                q["status_label"], q["status_label_en"] = "作业", "Assignment"
+                q["action_label"], q["action_label_en"] = ("继续", "Continue") if q["started"] else ("开始", "Start")
+            elif q["started"]:
+                q["status_label"], q["status_label_en"] = "进行中", "In progress"
+                q["action_label"], q["action_label_en"] = "继续", "Continue"
+            else:
+                q["status_label"], q["status_label_en"] = "未开始", "Not started"
+                q["action_label"], q["action_label_en"] = "开始", "Start"
+            qs.append(q)
+        cc = dict(c)
+        cc["questions"] = qs
+        cc["total"] = len(qs)
+        cc["done"] = sum(1 for q in qs if q["submitted"])
+        cc["started"] = sum(1 for q in qs if q["started"])
+        cc["empty"] = not qs
+        chapter_cards.append(cc)
+
+    # 当前章节：第一个还有未提交题目的章节；没有则最后一个有题章节。
+    current_code = ""
+    for c in chapter_cards:
+        if c["total"] and c["done"] < c["total"]:
+            current_code = c["code"]
+            break
+    for c in chapter_cards:
+        c["current"] = c["code"] == current_code
+        c["pct"] = round(c["done"] * 100 / c["total"]) if c["total"] else 0
+
+    # 下一步：优先未完成的作业题；作业都交了再推练习；都没有则显示完成状态。
+    next_step = None
+    for a in assigns:
+        if not a["next_item"]:
+            continue
+        it = a["next_item"]
+        q = it["q"]
+        started = bool(it["state"])
+        next_step = {
+            "kind": "assignment",
+            "kicker": "本次作业",
+            "kicker_en": "This assignment",
+            "title": q.get("title") or "",
+            "preview": q.get("preview") or "",
+            "meta": a.get("title") or "",
+            "done": a["done"],
+            "total": a["total"],
+            "action": "继续做题" if started else "开始做题",
+            "action_en": "Continue" if started else "Start",
+            "progress_label": "作业进度",
+            "progress_label_en": "Assignment progress",
+            "href": it["href"],
+            "assignment_href": a["href"],
+            "progress": round(a["done"] * 100 / a["total"]) if a["total"] else 0,
+        }
+        break
+
+    if next_step is None:
+        practice = []
+        for c in chapter_cards:
+            for q in c["questions"]:
+                if not q["in_assignment"] and not q["submitted"]:
+                    practice.append((c, q))
+        # 已经动过手的题优先，避免让学生每次从第一题重新开始。
+        practice.sort(key=lambda pair: (not pair[1]["started"], pair[1]["id"]))
+        if practice:
+            c, q = practice[0]
+            next_step = {
+                "kind": "practice",
+                "kicker": "自由练习",
+                "kicker_en": "Practice",
+                "title": q.get("title") or "",
+                "preview": q.get("preview") or "",
+                "meta": f"{c['code']} · {c.get('cn') or ''}",
+                "done": c["done"],
+                "total": c["total"],
+                "action": "继续做题" if q["started"] else "开始做题",
+                "action_en": "Continue" if q["started"] else "Start",
+                "progress_label": "章节进度",
+                "progress_label_en": "Chapter progress",
+                "href": q["href"],
+                "assignment_href": "",
+                "progress": c["pct"],
+            }
+
+    empty_chapters = [c for c in chapter_cards if c["empty"]]
+    total_done = sum(1 for q in all_questions if (states.get(q["id"]) or {}).get("status") == "submitted")
+    total_started = sum(1 for q in all_questions
+                        if states.get(q["id"]) and (states.get(q["id"]) or {}).get("status") != "submitted")
+    return render_template("student_home.html", next_step=next_step, assignments=assigns,
+                           chapter_cards=chapter_cards, empty_chapters=empty_chapters, stu=stu,
+                           total_done=total_done, total_started=total_started,
+                           total_questions=len(all_questions))
 
 
 @app.get("/grading")
 def grading():
-    """批改总入口（只从首页进）。"""
+    """作业复核批改总入口。"""
     rows = []
-    for p in store.list_papers():
-        subs = work_store.paper_submissions(p["id"])
-        rows.append({"paper": p, "n": len(subs),
-                     "n_sub": sum(1 for r in subs if r.get("sub_ts"))})
+    for a in store.list_assignments():
+        subs = work_store.assignment_submissions(a["id"])
+        submitted = [r for r in subs if r.get("sub_ts")]
+        fins = [grading_mod.compute_final(r["attempt_id"], include_items=False) for r in submitted]
+        rows.append({"a": a, "n": len(subs), "n_sub": len(submitted),
+                     "n_review": sum(1 for f in fins if not f.get("review_status")),
+                     "n_inter": sum(1 for f in fins
+                                    if not (f.get("interaction") or {}).get("complete")),
+                     "n_todo": sum(1 for f in fins
+                                   if f.get("status") in ("pending", "failed", "needs_review"))})
     return render_template("grading.html", rows=rows)
 
 
@@ -143,7 +547,8 @@ def question(qid: str):
     q = store.get(qid)
     if not q:
         abort(404)
-    return render_template("compare.html", q=_qs(q), c=chapters.get(q["chapter"]))
+    return render_template("compare.html", q=_qs(q), c=chapters.get(q["chapter"]),
+                           followups=store.list_followups(qid))
 
 
 @app.get("/questions/<qid>/student")
@@ -161,7 +566,20 @@ def question_teacher(qid: str):
     q = store.get(qid)
     if not q:
         abort(404)
-    return render_template("question_teacher.html", q=_qs(q), c=chapters.get(q["chapter"]))
+    return render_template("question_teacher.html", q=_qs(q), c=chapters.get(q["chapter"]),
+                           followups=store.list_followups(qid))
+
+
+@app.get("/followups/<fid>")
+def followup_detail(fid: str):
+    """教师查看独立纸面 Follow-up；学生端不暴露。"""
+    f = store.get_followup(fid)
+    if not f:
+        abort(404)
+    parent = store.get(f.get("parent_question_id") or "") if f.get("parent_question_id") else None
+    return render_template("followup.html", f=f, parent=parent,
+                           statement_html=md.render(f.get("statement") or ""),
+                           solution_html=md.render(f.get("solution") or ""))
 
 
 @app.get("/questions/<qid>/submissions")
@@ -179,30 +597,26 @@ def question_submissions_page(qid: str):
         r["missing_n"] = len(r.get("missing") or [])
         r["started_fmt"] = _fmt_ts(r.get("started_at"))
         r["submitted_fmt"] = _fmt_ts(r.get("sub_ts"))
+        r["final"] = grading_mod.compute_final(r["attempt_id"], q, include_items=False)
+        r["status_label"] = _grade_status_label(r["final"])
     return render_template("question_submissions.html", q=_qs(q), rows=rows)
 
 
-@app.get("/papers")
-def papers_page():
-    return render_template("papers.html", papers=store.list_papers())
-
-
-@app.get("/papers/<pid>")
-def paper(pid: str):
-    p = store.get_paper(pid)
-    if not p:
+@app.get("/assignments/<aid>")
+def assignment_page(aid: str):
+    """学生版：一次作业里的题（L01 / L02 / 融合）。"""
+    a = store.get_assignment(aid)
+    if not a:
         abort(404)
-    qs = [_qs(q) for q in store.paper_questions(pid)]
-    return render_template("paper.html", p=p, questions=qs)
-
-
-@app.get("/papers/<pid>/teacher")
-def paper_teacher(pid: str):
-    p = store.get_paper(pid)
-    if not p:
-        abort(404)
-    qs = [_qs(q) for q in store.paper_questions(pid)]
-    return render_template("paper_teacher.html", p=p, questions=qs)
+    qs = store.assignment_questions(aid)
+    stu = _student()
+    states = work_store.attempt_states(stu["id"], [q["id"] for q in qs]) if stu else {}
+    items = []
+    for q in qs:
+        st = states.get(q["id"]) or {}
+        items.append({"q": _qs(q), "role": q.get("item_role") or "", "state": st,
+                      "done": st.get("status") == "submitted"})
+    return render_template("assignment.html", a=a, items=items, stu=stu)
 
 # ============================================================ 作答层
 import json  # noqa: E402
@@ -211,86 +625,423 @@ import ai_helper          # noqa: E402
 import ai_review          # noqa: E402
 import anchors as anchor_mod   # noqa: E402
 import validators         # noqa: E402
-import work_store         # noqa: E402
 
 work_store.init()
+# 固定大小的进程内 daemon 线程池；跨进程 claim 靠 SQLite lease。
+# 不在 import 时启动：Gunicorn --preload master 会把线程带进 fork；改为首个请求延迟启动。
 
+# 交卷后是否锁卷：测试期不锁（默认），正式投入使用设 MATH_LOCK=1。
+# 锁了以后：不能改、不能问、不能再交，只能看自己交过的答案和判定。
+LOCK_AFTER_SUBMIT = os.environ.get("MATH_LOCK", "0") == "1"
 
-@app.get("/dev/as/<external_id>")
-def dev_as(external_id: str):
-    """开发用：一行 URL 直接以某个学号进入（MATH_DEV=1 才开）。"""
-    if os.environ.get("MATH_DEV") != "1":
-        abort(404)
-    stu = work_store.ensure_student(external_id)
-    resp = redirect(request.args.get("next") or "/papers/paper_l01_l03_01")
-    resp.set_cookie("sid", stu["id"], max_age=86400 * 30, samesite="Lax")
-    return resp
+# 每道题的助教问答硬上限。第 10 轮开始提示剩余轮数，答满 15 轮后锁住输入。
+ASK_LIMIT = 15
+ASK_WARN_AT = 10
 
 
 def _student():
-    sid = request.cookies.get("sid")
-    if not sid:
+    """学生身份只来自登录 session；不再接受任何「填学号即进入」的 cookie。"""
+    if session.get("role") != "student":
         return None
-    return work_store.get_student(sid)
+    return work_store.get_student(session.get("student_id") or "")
 
 
-def _work_ctx(paper, q: dict) -> dict:
+def _teacher():
+    if session.get("role") != "teacher":
+        return None
+    return work_store.get_teacher_by_username(session.get("teacher_username") or "")
+
+
+def _teacher_name() -> str:
+    return session.get("teacher_username") or "teacher"
+
+
+def _finite_number(value, default=None):
+    if value in (None, ""):
+        return default
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _revision_guard(aid: str, body: dict):
+    """教师写评分前校验页面 revision；旧 tab 不能给新提交打分。"""
+    latest = work_store.latest_revision(aid)
+    req = str(body.get("revision_id") or "").strip()
+    if latest:
+        if req != latest.get("id"):
+            return None, (jsonify({"ok": False, "error": "提交已更新，请刷新后重试",
+                                   "code": "revision_mismatch"}), 409)
+        return latest, None
+    sub = work_store.get_submission(aid)
+    if not sub:
+        return None, (jsonify({"ok": False, "error": "还没有提交"}), 400)
+    # 旧数据没有 revision：只允许空 revision，且只能按 legacy 处理。
+    if req:
+        return None, (jsonify({"ok": False, "error": "提交版本不存在",
+                               "code": "revision_mismatch"}), 409)
+    return None, None
+
+
+_ANCHOR_PUBLIC = ("key", "type", "label", "hint", "dim", "count", "rows", "cols",
+                  "labels", "min", "max", "maxlen")
+_CHECK_PUBLIC = ("id", "kind", "title", "prompt", "inputs")
+
+
+def _public_anchor(a: dict) -> dict:
+    """作答页只需要画输入框的字段；reference / validator 留在服务端。"""
+    return {k: a.get(k) for k in _ANCHOR_PUBLIC if k in a}
+
+
+def _public_check(c: dict) -> dict:
+    """作答页只需要标题、提示和输入形状；evaluator / reference_inputs 留在服务端。"""
+    out = {k: c.get(k) for k in _CHECK_PUBLIC if k in c}
+    if c.get("inputs"):
+        out["inputs"] = [{k: v for k, v in (inp or {}).items()
+                          if k in ("key", "type", "dim", "count", "rows", "cols", "label", "labels", "maxlen")}
+                         for inp in c["inputs"]]
+    return out
+
+
+def _work_ctx(assignment, q: dict) -> dict:
     q = _qs(q)
-    return dict(paper=paper or {"id": "", "title": ""}, q=q,
-                anchors=json.dumps(q.get("anchors") or [], ensure_ascii=False),
+    return dict(assignment=assignment or {"id": "", "title": ""}, q=q,
+                ask_limit=ASK_LIMIT, ask_warn_at=ASK_WARN_AT,
+                anchors=json.dumps([_public_anchor(a) for a in (q.get("anchors") or [])],
+                                   ensure_ascii=False),
                 ui=json.dumps(q.get("ui") or {}, ensure_ascii=False),
-                checks=json.dumps(q.get("checks") or [], ensure_ascii=False))
+                checks=json.dumps([_public_check(c) for c in (q.get("checks") or [])],
+                                  ensure_ascii=False))
 
 
-@app.get("/papers/<pid>/q/<qid>")
-def work_page(pid: str, qid: str):
-    paper = store.get_paper(pid)
+def _work_lang_url(lang: str) -> str:
+    args = dict(request.view_args or {})
+    args["lang"] = lang
+    return url_for(request.endpoint, **args)
+
+
+def _work_page_ctx(assignment, q: dict, tryout: bool = False,
+                   teacher: str = "") -> dict:
+    ctx = _work_ctx(assignment, q)
+    ctx["work_lang"] = "en"
+    ctx["work_js_lang"] = ""
+    ctx["lang_switch_url"] = _work_lang_url("zh")
+    ctx["tryout"] = tryout
+    ctx["tryout_user"] = teacher
+    if tryout:
+        ctx["back_url"] = url_for("question_teacher", qid=q["id"])
+        ctx["back_label"] = "← 教师视图"
+        ctx["back_label_en"] = "← Teacher view"
+        ctx["model_url"] = url_for("teacher_ai_page")
+    elif assignment and assignment.get("id"):
+        ctx["back_url"] = url_for("assignment_page", aid=assignment["id"])
+        ctx["back_label"] = "← 作业"
+        ctx["back_label_en"] = "← Assignment"
+        ctx["model_url"] = url_for("student_ai_page")
+    else:
+        ctx["back_url"] = url_for("index") + "#path"
+        ctx["back_label"] = "← 学习路径"
+        ctx["back_label_en"] = "← Learning path"
+        ctx["model_url"] = url_for("student_ai_page")
+    return ctx
+
+
+def _work_display_q(q: dict, lang: str) -> dict:
+    if (lang or "").strip().lower() == "zh":
+        return work_zh.get(q.get("id") or "", q.get("code") or "") or q
+    return q
+
+
+def _render_work_zh(assignment, q: dict, tryout: bool = False,
+                    teacher: str = ""):
+    """用不翻译的原始模板渲染中文做题页；英文主库不动。"""
+    zh = work_zh.get(q.get("id") or "", q.get("code") or "")
+    if not zh:
+        return None
+    ctx = _work_ctx(assignment, zh)
+    ctx["work_lang"] = "zh"
+    ctx["work_js_lang"] = "zh"
+    ctx["lang_switch_url"] = _work_lang_url("en")
+    ctx["tryout"] = tryout
+    ctx["tryout_user"] = teacher
+    if tryout:
+        ctx["back_url"] = url_for("question_teacher", qid=q["id"])
+        ctx["back_label"] = "← 教师视图"
+        ctx["back_label_en"] = "← Teacher view"
+        ctx["model_url"] = url_for("teacher_ai_page")
+    elif assignment and assignment.get("id"):
+        ctx["back_url"] = url_for("assignment_page", aid=assignment["id"])
+        ctx["back_label"] = "← 作业"
+        ctx["back_label_en"] = "← Assignment"
+        ctx["model_url"] = url_for("student_ai_page")
+    else:
+        ctx["back_url"] = url_for("index") + "#path"
+        ctx["back_label"] = "← 学习路径"
+        ctx["back_label_en"] = "← Learning path"
+        ctx["model_url"] = url_for("student_ai_page")
+    app.update_template_context(ctx)
+    ctx["EN"] = False
+    ctx["LANG"] = "zh"
+    env = app.jinja_env.overlay(loader=FileSystemLoader(str(APP_DIR / "templates")))
+    return env.get_template("work.html").render(**ctx)
+
+
+@app.get("/assignments/<aid>/q/<qid>")
+def work_in_assignment(aid: str, qid: str):
+    a = store.get_assignment(aid)
     q = store.get(qid)
-    if not paper or not q:
+    if not a or not q:
         abort(404)
-    return render_template("work.html", **_work_ctx(paper, q))
+    tryout = session.get("role") == "teacher"
+    teacher = session.get("teacher_username") or ""
+    if (request.args.get("lang") or "").strip().lower() == "zh":
+        html = _render_work_zh(a, q, tryout=tryout, teacher=teacher)
+        if html is not None:
+            return html
+    return render_template("work.html", **_work_page_ctx(a, q, tryout=tryout, teacher=teacher))
 
 
 @app.get("/q/<qid>")
 def work_question(qid: str):
-    """散题入口：不进套题也能做。paper_id 记为空。"""
+    """练习入口：不进作业也能做（assignment 记为空）。"""
     q = store.get(qid)
     if not q:
         abort(404)
-    return render_template("work.html", **_work_ctx(None, q))
+    tryout = session.get("role") == "teacher"
+    teacher = session.get("teacher_username") or ""
+    if (request.args.get("lang") or "").strip().lower() == "zh":
+        html = _render_work_zh(None, q, tryout=tryout, teacher=teacher)
+        if html is not None:
+            return html
+    return render_template("work.html", **_work_page_ctx(None, q, tryout=tryout, teacher=teacher))
 
 
-@app.post("/api/enter")
-def api_enter():
-    body = request.get_json(force=True, silent=True) or {}
-    ext = (body.get("external_id") or "").strip()
-    if not ext:
-        return jsonify({"ok": False, "error": "需要学号"}), 400
-    stu = work_store.ensure_student(ext)
-    resp = jsonify({"ok": True, "student": {"id": stu["id"], "anon": stu["anon"],
-                                            "external_id": stu["external_id"]}})
-    resp.set_cookie("sid", stu["id"], max_age=86400 * 180, samesite="Lax")
-    return resp
+def _mask_key(k: str) -> str:
+    k = (k or "").strip()
+    if not k:
+        return ""
+    return "••••" + k[-4:] if len(k) > 6 else "••••"
+
+
+def _render_ai_page(stu, cfg: dict, is_teacher: bool):
+    current = {"kind": "platform", "preset_id": "", "name": "", "model": ai_helper.MODEL,
+               "masked": ""}
+    if cfg and (cfg.get("base_url") or "").strip():
+        p = ai_presets.find_by_base(cfg["base_url"])
+        current = {
+            "kind": "preset" if p else "custom",
+            "preset_id": p["id"] if p else "",
+            "name": p["name"] if p else "",
+            "model": (cfg.get("model") or "").strip() or ai_helper.MODEL,
+            "masked": _mask_key(cfg.get("api_key") or ""),
+        }
+    cats = [(cid, (en if i18n.EN else zh)) for cid, zh, en in ai_presets.CATEGORIES]
+    prefix = "/api/teacher/ai" if is_teacher else "/api/student/ai"
+    return render_template("student_ai.html", stu=stu, cfg=cfg,
+                           masked=_mask_key(cfg.get("api_key") or ""),
+                           default_model=ai_helper.MODEL,
+                           providers=ai_presets.public(i18n.LANG),
+                           cats=cats, current=current, is_teacher=is_teacher,
+                           ai_save=prefix, ai_test=prefix + "/test",
+                           ai_models=prefix + "/models")
+
+
+@app.get("/student/ai")
+def student_ai_page():
+    """学生自己的模型：助教 / 出题 / 批改 三个都用这份配置。"""
+    stu = _student()
+    return _render_ai_page(stu, work_store.get_ai(stu["id"]) if stu else {}, False)
+
+
+@app.get("/teacher/ai")
+def teacher_ai_page():
+    """教师出题用的模型：平台级一份，先这样；以后有教师登录再按人分。"""
+    return _render_ai_page(None, work_store.get_teacher_ai(), True)
+
+
+def _base_key(b: str) -> str:
+    return (b or "").strip().rstrip("/")
+
+
+def _ai_cfg_from(body: dict, stu_id: str | None = None, old: dict | None = None) -> dict:
+    """表单 → 配置。密钥留空 = 不修改；连同 clear 一起给别的东西时以 clear 为准。"""
+    if old is None:
+        old = work_store.get_ai(stu_id) if stu_id else {}
+    base = (body.get("base_url") or "").strip()
+    key = (body.get("api_key") or "").strip()
+    if not key:
+        key = old.get("api_key") or ""
+    model = (body.get("model") or "").strip() or ai_helper.MODEL
+    gen = (body.get("gen_model") or "").strip()
+    review = (body.get("review_model") or "").strip()
+    return {"base_url": base, "api_key": key, "model": model,
+            "gen_model": gen, "review_model": review}
+
+
+def _key_reuse_guard(body: dict, old: dict) -> str:
+    """换了接口地址还留空密钥时，不能把旧 Key 发给新地址。返回错误文案或空串。"""
+    raw_key = (body.get("api_key") or "").strip()
+    new_base = _base_key(body.get("base_url") or "")
+    old_base = _base_key(old.get("base_url") or "")
+    if raw_key and not new_base:
+        return i18n.t("先选一个服务商，或填接口地址")
+    if new_base and old_base and new_base != old_base and not raw_key:
+        return i18n.t("换了接口地址，请重新填写密钥")
+    return ""
+
+
+@app.post("/api/student/ai")
+def api_student_ai_save():
+    stu = _student()
+    if not stu:
+        return jsonify({"ok": False, "need_student": True}), 401
+    body = request.get_json(silent=True) or {}
+    if body.get("clear"):
+        work_store.clear_ai(stu["id"])
+        return jsonify({"ok": True, "cleared": True})
+    old = work_store.get_ai(stu["id"])
+    bad = _key_reuse_guard(body, old)
+    if bad:
+        return jsonify({"ok": False, "error": bad}), 400
+    if not _base_key(body.get("base_url") or ""):
+        # 接口地址清空 = 用回平台默认；不要留下一个没有地址的 Key。
+        work_store.clear_ai(stu["id"])
+        return jsonify({"ok": True, "cleared": True})
+    cfg = _ai_cfg_from(body, stu["id"])
+    if cfg["base_url"] and not cfg["base_url"].startswith(("http://", "https://")):
+        return jsonify({"ok": False, "error": i18n.t("接口地址要以 http:// 或 https:// 开头")}), 400
+    if cfg["base_url"] and not cfg["api_key"]:
+        return jsonify({"ok": False, "error": i18n.t("填了自己的接口地址，就要一起填密钥")}), 400
+    work_store.set_ai(stu["id"], cfg["base_url"], cfg["api_key"], cfg["model"],
+                      cfg["gen_model"], cfg["review_model"])
+    return jsonify({"ok": True, "masked": _mask_key(cfg["api_key"])})
+
+
+@app.post("/api/student/ai/test")
+def api_student_ai_test():
+    stu = _student()
+    if not stu:
+        return jsonify({"ok": False, "need_student": True}), 401
+    body = request.get_json(silent=True) or {}
+    old = work_store.get_ai(stu["id"])
+    bad = _key_reuse_guard(body, old)
+    if bad:
+        return jsonify({"ok": False, "error": bad}), 400
+    cfg = _ai_cfg_from(body, stu["id"])
+    if cfg["base_url"] and not cfg["base_url"].startswith(("http://", "https://")):
+        return jsonify({"ok": False, "error": i18n.t("接口地址要以 http:// 或 https:// 开头")}), 400
+    if cfg["base_url"] and not cfg["api_key"]:
+        return jsonify({"ok": False, "error": i18n.t("填了自己的接口地址，就要一起填密钥")}), 400
+    res = ai_helper.ping(cfg if cfg["base_url"] else {})
+    res["ok"] = bool(res.get("ok"))
+    return jsonify(res)
+
+
+@app.post("/api/student/ai/models")
+def api_student_ai_models():
+    """拉一次 OpenAI 兼容的 /models；拿不到就让用户手填模型名。"""
+    stu = _student()
+    if not stu:
+        return jsonify({"ok": False, "need_student": True}), 401
+    body = request.get_json(silent=True) or {}
+    old = work_store.get_ai(stu["id"])
+    bad = _key_reuse_guard(body, old)
+    if bad:
+        return jsonify({"ok": False, "error": bad}), 400
+    cfg = _ai_cfg_from(body, stu["id"])
+    if not cfg["base_url"]:
+        return jsonify({"ok": False, "error": i18n.t("先选一个服务商，或填接口地址")}), 400
+    if not cfg["base_url"].startswith(("http://", "https://")):
+        return jsonify({"ok": False, "error": i18n.t("接口地址要以 http:// 或 https:// 开头")}), 400
+    res = ai_helper.list_models(cfg["base_url"], cfg["api_key"])
+    return jsonify(res)
+
+
+@app.post("/api/teacher/ai")
+def api_teacher_ai_save():
+    """教师出题模型：平台级一份（以后按教师账号分）。"""
+    body = request.get_json(silent=True) or {}
+    if body.get("clear"):
+        work_store.clear_teacher_ai()
+        return jsonify({"ok": True, "cleared": True})
+    old = work_store.get_teacher_ai()
+    bad = _key_reuse_guard(body, old)
+    if bad:
+        return jsonify({"ok": False, "error": bad}), 400
+    if not _base_key(body.get("base_url") or ""):
+        work_store.clear_teacher_ai()
+        return jsonify({"ok": True, "cleared": True})
+    cfg = _ai_cfg_from(body, old=old)
+    if cfg["base_url"] and not cfg["base_url"].startswith(("http://", "https://")):
+        return jsonify({"ok": False, "error": i18n.t("接口地址要以 http:// 或 https:// 开头")}), 400
+    if cfg["base_url"] and not cfg["api_key"]:
+        return jsonify({"ok": False, "error": i18n.t("填了自己的接口地址，就要一起填密钥")}), 400
+    work_store.set_teacher_ai(cfg["base_url"], cfg["api_key"], cfg["model"],
+                              cfg["gen_model"], cfg["review_model"])
+    return jsonify({"ok": True, "masked": _mask_key(cfg["api_key"])})
+
+
+@app.post("/api/teacher/ai/test")
+def api_teacher_ai_test():
+    body = request.get_json(silent=True) or {}
+    old = work_store.get_teacher_ai()
+    bad = _key_reuse_guard(body, old)
+    if bad:
+        return jsonify({"ok": False, "error": bad}), 400
+    cfg = _ai_cfg_from(body, old=old)
+    if cfg["base_url"] and not cfg["base_url"].startswith(("http://", "https://")):
+        return jsonify({"ok": False, "error": i18n.t("接口地址要以 http:// 或 https:// 开头")}), 400
+    if cfg["base_url"] and not cfg["api_key"]:
+        return jsonify({"ok": False, "error": i18n.t("填了自己的接口地址，就要一起填密钥")}), 400
+    res = ai_helper.ping(cfg if cfg["base_url"] else {})
+    res["ok"] = bool(res.get("ok"))
+    return jsonify(res)
+
+
+@app.post("/api/teacher/ai/models")
+def api_teacher_ai_models():
+    body = request.get_json(silent=True) or {}
+    old = work_store.get_teacher_ai()
+    bad = _key_reuse_guard(body, old)
+    if bad:
+        return jsonify({"ok": False, "error": bad}), 400
+    cfg = _ai_cfg_from(body, old=old)
+    if not cfg["base_url"]:
+        return jsonify({"ok": False, "error": i18n.t("先选一个服务商，或填接口地址")}), 400
+    if not cfg["base_url"].startswith(("http://", "https://")):
+        return jsonify({"ok": False, "error": i18n.t("接口地址要以 http:// 或 https:// 开头")}), 400
+    return jsonify(ai_helper.list_models(cfg["base_url"], cfg["api_key"]))
 
 
 @app.post("/api/attempt")
 def api_attempt():
     stu = _student()
-    if not stu:
+    tryout = False
+    if stu:
+        sid = stu["id"]
+        external_id = stu["external_id"]
+    elif session.get("role") == "teacher":
+        sid = _teacher_tryout_sid()
+        external_id = ""
+        tryout = True
+    else:
         return jsonify({"ok": False, "need_student": True}), 401
     body = request.get_json(force=True, silent=True) or {}
     q = store.get(body.get("question_id") or "")
     if not q:
-        return jsonify({"ok": False, "error": "没有这道题"}), 404
-    a = work_store.open_attempt(stu["id"], body.get("paper_id") or "", q["id"])
+        return jsonify({"ok": False, "error": i18n.t("没有这道题")}), 404
+    qd = _work_display_q(q, body.get("lang") or "")
+    a = work_store.open_attempt(sid, body.get("assignment_id") or "", q["id"])
     sub = work_store.get_submission(a["id"])
-    return jsonify({"ok": True, "attempt": a, "submission": sub,
+    return jsonify({"ok": True, "attempt": a, "submission": sub, "tryout": tryout,
                     "draft": work_store.last_snapshot(a["id"]),
-                    "solution_html": _qs(q)["solution_html"] if sub else "",
+                    "solution_html": _qs(qd)["solution_html"] if sub else "",
                     "messages": work_store.messages(a["id"]),
                     "dispositions": work_store.dispositions(a["id"]),
                     "checks": work_store.check_summary(a["id"]),
-                    "student": {"id": stu["id"], "external_id": stu["external_id"]}})
+                    "student": {"id": sid, "external_id": external_id}})
 
 
 @app.post("/api/attempts/<aid>/save")
@@ -298,6 +1049,8 @@ def api_save(aid: str):
     a = work_store.get_attempt(aid)
     if not a:
         return jsonify({"ok": False}), 404
+    if a.get("locked"):
+        return jsonify({"ok": False, "error": i18n.t("本题已提交")}), 400
     body = request.get_json(force=True, silent=True) or {}
     first = work_store.snapshot_count(aid) == 0
     snid = work_store.add_snapshot(aid, body.get("kind") or "auto",
@@ -315,11 +1068,11 @@ def api_check(aid: str, cid: str):
     if not a:
         return jsonify({"ok": False}), 404
     if a.get("locked"):
-        return jsonify({"ok": False, "error": "本题已提交"}), 400
+        return jsonify({"ok": False, "error": i18n.t("本题已提交")}), 400
     q = store.get(a["question_id"]) or {}
     conf = next((c for c in (q.get("checks") or []) if c.get("id") == cid), None)
     if not conf:
-        return jsonify({"ok": False, "error": "没有这条校验"}), 404
+        return jsonify({"ok": False, "error": i18n.t("没有这条校验")}), 404
     body = request.get_json(force=True, silent=True) or {}
     inputs = body.get("inputs") or {}
     ctx = body.get("anchors") or {}
@@ -330,7 +1083,7 @@ def api_check(aid: str, cid: str):
     try:
         res = validators.check(ev, answer, ctx)
     except validators.BadParams as exc:
-        return jsonify({"ok": False, "error": f"这条校验的配置有问题：{exc}"}), 500
+        return jsonify({"ok": False, "error": i18n.t("这条校验的配置有问题：") + str(exc)}), 500
     run_id = work_store.add_check_run(aid, cid, inputs, res.get("ok"), res.get("detail", ""),
                                       (ev or {}).get("name", ""))
     work_store.log_event(aid, "CHECK_RUN", {"check_id": cid, "ok": res.get("ok")})
@@ -344,16 +1097,22 @@ def api_ask(aid: str):
     if not a:
         return jsonify({"ok": False}), 404
     if a.get("locked"):
-        return jsonify({"ok": False, "error": "本题已提交"}), 400
+        return jsonify({"ok": False, "error": i18n.t("本题已提交")}), 400
     body = request.get_json(force=True, silent=True) or {}
     message = (body.get("message") or "").strip()
     if not message:
-        return jsonify({"ok": False, "error": "没有提问"}), 400
+        return jsonify({"ok": False, "error": i18n.t("没有提问")}), 400
     text = body.get("text") or ""
     msgs = work_store.messages(aid)
+    asked = sum(1 for m in msgs if m.get("role") == "user")
+    if asked >= ASK_LIMIT:
+        return jsonify({"ok": False, "limit_reached": True,
+                        "error": i18n.t("本题问答已达上限（15 轮），不能再问了。请基于已有提示继续作答。"),
+                        "asked": asked, "ask_limit": ASK_LIMIT, "remaining": 0}), 429
+    round_no = asked + 1
     if not any(m["role"] == "assistant" for m in msgs):
         work_store.add_snapshot(aid, "before_ai", body.get("blocks") or {}, text, force=True)
-    work_store.log_event(aid, "ASK_AI", {"chars": len(message), "round": len(msgs) // 2 + 1})
+    work_store.log_event(aid, "ASK_AI", {"chars": len(message), "round": round_no})
     work_store.add_message(aid, "user", message)
 
     q = store.get(a["question_id"]) or {}
@@ -363,17 +1122,27 @@ def api_ask(aid: str):
         if m["role"] == "assistant" and m.get("level") is not None:
             last_level = m["level"]
             break
-    res = ai_helper.ask(q, message, text, body.get("anchors") or {}, mem, last_level)
+    res = ai_helper.ask(q, message, text, body.get("anchors") or {}, mem, last_level, msgs[-10:],
+                        ai_cfg=work_store.get_ai(a["student_id"]),
+                        round_no=round_no, ask_limit=ASK_LIMIT)
     mid = work_store.add_message(aid, "assistant", res["text"], {
         "level": res["level"], "model": res["model"],
         "prompt_version": res["prompt_version"], "context_hash": res["context_hash"],
         "injected_chars": res["injected_chars"], "latency_ms": res["latency_ms"]})
     work_store.log_event(aid, "AI_REPLY", {"level": res["level"], "model": res["model"],
                                            "prompt_version": res["prompt_version"],
-                                           "message_id": mid})
+                                           "message_id": mid, "error": res.get("error") or ""})
+    remaining = max(0, ASK_LIMIT - round_no)
+    warning = ""
+    if round_no >= ASK_WARN_AT:
+        warning = (f"本题问答上限 {ASK_LIMIT} 轮，这是第 {round_no} 轮，"
+                   f"还剩 {remaining} 轮。请把问题集中在当前题目上。")
     return jsonify({"ok": True, "reply": res["text"], "level": res["level"],
                     "model": res["model"], "message_id": mid,
-                    "stub": res.get("stub", False)})
+                    "stub": res.get("stub", False),
+                    "asked": round_no, "ask_limit": ASK_LIMIT,
+                    "remaining": remaining, "warning": warning,
+                    "limit_reached": remaining <= 0})
 
 
 @app.post("/api/attempts/<aid>/submit")
@@ -382,41 +1151,64 @@ def api_submit(aid: str):
     if not a:
         return jsonify({"ok": False}), 404
     if a.get("locked"):
-        return jsonify({"ok": False, "error": "本题已提交"}), 400
+        return jsonify({"ok": False, "error": i18n.t("本题已提交")}), 400
     body = request.get_json(force=True, silent=True) or {}
     blocks = body.get("blocks") or {}
     text = body.get("text") or ""
     values = body.get("anchors") or {}
     q = store.get(a["question_id"]) or {}
+    qd = _work_display_q(q, body.get("lang") or "")
     code = q.get("code") or ""
-    spec = q.get("anchors") or []
+    is_zh = (body.get("lang") or "").strip().lower() == "zh"
+    spec = (qd.get("anchors") if is_zh else q.get("anchors")) or []
+    spec_disp = qd.get("anchors") or spec
 
     verdict = anchor_mod.validate(code, values, spec) if code else {}
-    missing = [s["label"] for s in spec
+    missing = [s["label"] for s in spec_disp
                if values.get(s["key"]) in (None, "", [], {})]
     points = float(q.get("points") or 10)
     penalty = float(q.get("missing_penalty") if q.get("missing_penalty") is not None else 0.2)
     auto_score = max(0.0, points * (1 - penalty * len(missing)))
 
+    is_tryout = _is_tryout_attempt(a)
+    binding = rubrics.find_for_question(q)
+    frozen_rubric = rubrics.frozen(binding["rubric"]) if binding.get("ok") else {}
+    rubric_ver = (binding.get("version") or "") if binding.get("ok") else ""
+    rubric_hash = (binding.get("hash") or "") if binding.get("ok") else ""
+    rubric_policy = (binding.get("policy") or {}) if binding.get("ok") else {}
+    checks = work_store.check_summary(aid)
     work_store.add_snapshot(aid, "final", blocks, text, force=True)
-    work_store.save_submission(aid, blocks, values, text, verdict, missing, auto_score)
+    rev_id = work_store.save_submission(
+        aid, blocks, values, text, verdict, missing, auto_score,
+        lock=LOCK_AFTER_SUBMIT, question=q, rubric=frozen_rubric,
+        rubric_version=rubric_ver, rubric_hash=rubric_hash,
+        checks=checks, policy=rubric_policy)
+    job = {}
+    if not is_tryout:
+        job = grading_queue.enqueue(aid, rev_id)
+        grading_queue.ensure_worker()
     work_store.log_event(aid, "SUBMIT", {"chars": len(text), "missing": len(missing),
-                                         "anchors": len(spec), "auto_score": auto_score})
-    threading.Thread(target=_run_review, args=(aid,), daemon=True).start()
+                                         "anchors": len(spec), "auto_score": auto_score,
+                                         "tryout": is_tryout, "revision_id": rev_id,
+                                         "rubric_version": binding.get("version") or "",
+                                         "rubric_ok": bool(binding.get("ok")),
+                                         "job_id": job.get("id") or ""})
 
-    ev = work_store.log_event(aid, "SCORE", {"items": len(verdict)})
-    for key, r in verdict.items():
-        if r.get("ok") is False:
-            work_store.memory_add(a["student_id"],
-                                  f"{code} 的 {key} 判定未通过：{r.get('detail','')}",
-                                  "anchor_fail", ev, node=q.get("chapter", ""))
+    if not is_tryout:
+        ev = work_store.log_event(aid, "SCORE", {"items": len(verdict)})
+        for key, r in verdict.items():
+            if r.get("ok") is False:
+                work_store.memory_add(a["student_id"],
+                                      f"{code} 的 {key} 判定未通过：{r.get('detail','')}",
+                                      "anchor_fail", ev, node=q.get("chapter", ""))
 
-    cfg_checks = q.get("checks") or []
+    cfg_checks = (qd.get("checks") if is_zh else q.get("checks")) or []
     ran = sum(1 for c in cfg_checks if c.get("id") in work_store.check_summary(aid))
     return jsonify({"ok": True, "verdict": verdict, "missing": missing,
                     "auto_score": auto_score, "points": points,
                     "checks_total": len(cfg_checks), "checks_ran": ran,
-                    "solution_html": _qs(q)["solution_html"]})
+                    "locked": LOCK_AFTER_SUBMIT,
+                    "solution_html": _qs(qd)["solution_html"]})
 
 
 @app.get("/api/attempts/<aid>/messages")
@@ -425,57 +1217,18 @@ def api_messages(aid: str):
 
 
 def _run_review(aid: str) -> None:
-    """AI 判正确性（后台线程；失败不影响提交）。"""
+    """把重跑交给持久队列；HTTP 请求不在这里等模型。"""
     try:
         a = work_store.get_attempt(aid)
-        if not a:
+        if not a or _is_tryout_attempt(a):
             return
-        sub = work_store.get_submission(aid)
-        if not sub:
+        rev = work_store.latest_revision(aid)
+        if not rev:
             return
-        q = store.get(a["question_id"]) or {}
-        res = ai_review.review(q, sub.get("text") or "", sub.get("anchors") or {},
-                               sub.get("verdict") or {})
-        a_score = _anchor_score(q, sub.get("verdict") or {},
-                                work_store.check_summary(aid))
-        total = (a_score or 0) + (res["score"] or 0)
-        work_store.set_ai_review(aid, round(total, 1), res["verdict"], res["model"],
-                                 res["prompt_version"], res["raw"], res["error"],
-                                 anchor_score=a_score, answer_score=res["score"])
-        work_store.log_event(aid, "AI_REVIEW",
-                             {"ok": res["ok"], "anchor": a_score, "answer": res["score"],
-                              "total": round(total, 1), "error": res["error"]})
-    except Exception as e:
-        try:
-            work_store.set_ai_review(aid, None, {}, "error", ai_review.PROMPT_VERSION, "", str(e)[:200])
-        except Exception:
-            pass
-
-
-def _anchor_score(question: dict, mech: dict, checks: dict | None = None):
-    """锚点分：对=1、需复核=0.5、错=0，逐条平均 × 锚点满分。
-
-    三步校验（questions.checks）也算在锚点分里：取**最后一次**运行结果；
-    从没跑过 = 0 分（等同缺一项），但不影响能不能提交。
-    """
-    spec = question.get("anchors") or []
-    conf = question.get("checks") or []
-    full = float(question.get("anchor_points") if question.get("anchor_points") is not None else 4)
-    n = len(spec) + len(conf)
-    if n == 0:
-        return None
-    w = 0.0
-    for s in spec:
-        r = (mech or {}).get(s["key"]) or {}
-        ok = r.get("ok")
-        w += 1.0 if ok is True else (0.5 if ok is None else 0.0)
-    for c in conf:
-        r = (checks or {}).get(c["id"])
-        if r is None:
-            continue                      # 没跑过：0 分
-        ok = r.get("ok")
-        w += 1.0 if ok is True else (0.5 if ok is None else 0.0)
-    return round(full * w / n, 1)
+        grading_queue.enqueue(aid, rev["id"], force=True)
+        grading_queue.ensure_worker()
+    except Exception:
+        pass
 
 
 def _interaction_metrics(aid: str) -> dict:
@@ -500,22 +1253,164 @@ def _interaction_metrics(aid: str) -> dict:
 
 @app.post("/api/teacher/attempts/<aid>/review")
 def api_teacher_review(aid: str):
+    """教师重跑：只入队，立即返回 job 状态，不在请求里等模型。"""
     a = work_store.get_attempt(aid)
     if not a:
         return jsonify({"ok": False}), 404
-    _run_review(aid)
-    return jsonify({"ok": True, "review": work_store.get_ai_review(aid)})
+    if _is_tryout_attempt(a):
+        return jsonify({"ok": False, "error": i18n.t("教师试做不跑 AI 复核")}), 400
+    q = store.get(a["question_id"]) or {}
+    binding = rubrics.find_for_question(q)
+    rev_id = work_store.ensure_revision(
+        aid, question=q,
+        rubric=rubrics.frozen(binding["rubric"]) if binding.get("ok") else {},
+        rubric_version=(binding.get("version") or "") if binding.get("ok") else "",
+        rubric_hash=(binding.get("hash") or "") if binding.get("ok") else "",
+        policy=(binding.get("policy") or {}) if binding.get("ok") else {})
+    if not rev_id:
+        return jsonify({"ok": False, "error": i18n.t("还没有提交，不能重跑")}), 400
+    job = grading_queue.enqueue(aid, rev_id, force=True)
+    grading_queue.ensure_worker()
+    work_store.log_event(aid, "AI_RERUN", {"job_id": job.get("id") or "",
+                                            "revision_id": rev_id})
+    return jsonify({"ok": True, "job": job,
+                    "grading": grading_mod.compute_final(aid, q, include_items=False)})
 
 
-@app.post("/api/teacher/papers/<pid>/review_missing")
-def api_teacher_review_missing(pid: str):
-    rows = work_store.paper_submissions(pid)
-    todo = [r["attempt_id"] for r in rows if r.get("sub_ts") and not r.get("ai_ts")]
-    done = 0
-    for aid in todo[:20]:
-        _run_review(aid)
-        done += 1
-    return jsonify({"ok": True, "reviewed": done, "remaining": max(0, len(todo) - done)})
+@app.post("/api/teacher/assignments/<aid>/review_missing")
+def api_teacher_review_missing(aid: str):
+    """批量补判：把失败、缺失、待复核的提交全部入队，HTTP 立即返回。"""
+    rows = work_store.assignment_submissions(aid)
+    queued = 0
+    skipped = 0
+    for row in rows:
+        if not row.get("sub_ts"):
+            continue
+        aid0 = row["attempt_id"]
+        q = store.get(row.get("question_id") or "") or {}
+        rev = work_store.latest_revision(aid0)
+        job = work_store.latest_job_for_revision((rev or {}).get("id") or "")
+        ai = work_store.latest_ai_run((rev or {}).get("id") or "")
+        job_status = str((job or {}).get("status") or "")
+        ai_status = str((ai or {}).get("status") or "")
+        # 只看 AI 任务是否缺失/失败/需复核；交互未批不是重跑 AI 的理由。
+        need = (not rev) or (not job and not ai) or job_status in (
+            "failed", "needs_review") or (job_status == "completed" and ai_status != "completed") \
+            or (not ai and job_status not in ("pending", "running"))
+        if not need or job_status in ("pending", "running"):
+            skipped += 1
+            continue
+        if any(str(r).startswith(("no_rubric", "rubric_"))
+               for r in (grading_mod.compute_final(aid0, q, include_items=False)
+                         .get("reasons") or [])):
+            skipped += 1
+            continue
+        binding = rubrics.find_for_question(q)
+        rev_id = work_store.ensure_revision(
+            aid0, question=q,
+            rubric=rubrics.frozen(binding["rubric"]) if binding.get("ok") else {},
+            rubric_version=(binding.get("version") or "") if binding.get("ok") else "",
+            rubric_hash=(binding.get("hash") or "") if binding.get("ok") else "",
+            policy=(binding.get("policy") or {}) if binding.get("ok") else {})
+        if not rev_id:
+            skipped += 1
+            continue
+        grading_queue.enqueue(aid0, rev_id, force=True)
+        queued += 1
+    grading_queue.ensure_worker()
+    return jsonify({"ok": True, "reviewed": queued, "queued": queued,
+                    "skipped": skipped, "remaining": 0})
+
+
+@app.post("/api/teacher/attempts/<aid>/answer_review")
+def api_teacher_answer_review(aid: str):
+    """教师复核 AI 的作答判定：给结论，必要时改判作答分。"""
+    a = work_store.get_attempt(aid)
+    if not a:
+        return jsonify({"ok": False}), 404
+    body = request.get_json(force=True, silent=True) or {}
+    rev, err = _revision_guard(aid, body)
+    if err:
+        return err
+    status = (body.get("status") or "").strip()
+    if status not in ("", "ok", "partial", "wrong"):
+        return jsonify({"ok": False, "error": i18n.t("结论只能是 ok / partial / wrong")}), 400
+    q = store.get(a["question_id"]) or {}
+    amax = _finite_number(q.get("answer_points") if q.get("answer_points") is not None else 3, 3.0)
+    if amax is None or amax < 0:
+        return jsonify({"ok": False, "error": "正文满分不合法"}), 400
+    raw = body.get("answer_points")
+    pts = _finite_number(raw, None)
+    if raw not in (None, "") and pts is None:
+        return jsonify({"ok": False, "error": "分数必须是有限数字"}), 400
+    if pts is not None:
+        pts = max(0.0, min(amax, pts))
+    expected_rev = rev["id"] if rev else ""
+    try:
+        work_store.set_answer_review(aid, status, (body.get("comment") or "").strip(), pts,
+                                     _teacher_name(), expected_revision_id=expected_rev)
+    except work_store.RevisionConflict:
+        return jsonify({"ok": False, "error": "提交已更新，请刷新后重试",
+                        "code": "revision_mismatch"}), 409
+    work_store.log_event(aid, "GRADE_ANSWER", {"status": status, "answer_points": pts})
+    return jsonify({"ok": True, "status": status, "answer_points": pts,
+                    "grading": grading_mod.compute_final(aid, q, include_items=False)})
+
+
+@app.post("/api/teacher/attempts/<aid>/item_grade")
+def api_teacher_item_grade(aid: str):
+    """教师按固定评分项改判；绑定当前 submission revision。"""
+    a = work_store.get_attempt(aid)
+    if not a:
+        return jsonify({"ok": False}), 404
+    if _is_tryout_attempt(a):
+        return jsonify({"ok": False, "error": i18n.t("教师试做不计成绩")}), 400
+    body = request.get_json(force=True, silent=True) or {}
+    rev, err = _revision_guard(aid, body)
+    if err:
+        return err
+    kind = (body.get("kind") or "").strip()
+    item_id = (body.get("item_id") or "").strip()
+    verdict = (body.get("verdict") or "").strip().lower()
+    reason = (body.get("reason") or "").strip()
+    if kind not in ("answer", "manual"):
+        return jsonify({"ok": False, "error": i18n.t("kind 只能是 answer / manual")}), 400
+    if verdict not in grading_mod.VERDICTS:
+        return jsonify({"ok": False, "error": i18n.t("非法判定")}), 400
+    if not rev:
+        q0 = store.get(a["question_id"]) or {}
+        binding0 = rubrics.find_for_question(q0)
+        rev_id = work_store.ensure_revision(
+            aid, question=q0,
+            rubric=rubrics.frozen(binding0["rubric"]) if binding0.get("ok") else {},
+            rubric_version=(binding0.get("version") or "") if binding0.get("ok") else "",
+            rubric_hash=(binding0.get("hash") or "") if binding0.get("ok") else "",
+            policy=(binding0.get("policy") or {}) if binding0.get("ok") else {})
+        rev = work_store.get_revision(rev_id) if rev_id else None
+    if not rev:
+        return jsonify({"ok": False, "error": i18n.t("还没有提交")}), 400
+    try:
+        rubric = json.loads(rev.get("rubric_json") or "{}")
+    except Exception:
+        rubric = {}
+    valid = (
+        any(str(x.get("id")) == item_id for x in rubric.get("answer_items") or [])
+        if kind == "answer" else
+        any(str(x.get("key")) == item_id for x in rubric.get("manual_anchors") or [])
+    )
+    if not valid:
+        return jsonify({"ok": False, "error": i18n.t("评分表里没有这一项")}), 400
+    try:
+        work_store.set_item_grade(rev["id"], kind, item_id, verdict, reason, _teacher_name(),
+                                  expected_revision_id=rev["id"])
+    except work_store.RevisionConflict:
+        return jsonify({"ok": False, "error": "提交已更新，请刷新后重试",
+                        "code": "revision_mismatch"}), 409
+    work_store.log_event(aid, "GRADE_ITEM", {"kind": kind, "item_id": item_id,
+                                              "verdict": verdict, "reason": reason[:120],
+                                              "revision_id": rev["id"]})
+    return jsonify({"ok": True, "kind": kind, "item_id": item_id, "verdict": verdict,
+                    "grading": grading_mod.compute_final(aid, store.get(a["question_id"]) or {})})
 
 
 @app.post("/api/teacher/attempts/<aid>/interaction")
@@ -524,23 +1419,33 @@ def api_teacher_interaction(aid: str):
     if not a:
         return jsonify({"ok": False}), 404
     body = request.get_json(force=True, silent=True) or {}
+    rev, err = _revision_guard(aid, body)
+    if err:
+        return err
     raw = body.get("points")
-    try:
-        pts = None if raw in (None, "") else float(raw)
-    except (TypeError, ValueError):
-        pts = None
+    pts = _finite_number(raw, None)
+    if raw not in (None, "") and pts is None:
+        return jsonify({"ok": False, "error": "分数必须是有限数字"}), 400
     tags = body.get("tags") or []
     if not isinstance(tags, list):
         tags = []
     q = store.get(a["question_id"]) or {}
-    imax = float(q.get("interaction_points") if q.get("interaction_points") is not None else 3)
+    imax = _finite_number(q.get("interaction_points") if q.get("interaction_points") is not None else 3, 3.0)
+    if imax is None or imax < 0:
+        return jsonify({"ok": False, "error": "交互满分不合法"}), 400
     if pts is not None:
         pts = max(0.0, min(imax, pts))
-    work_store.set_interaction_grade(aid, pts, (body.get("comment") or "").strip(),
-                                     [str(t)[:30] for t in tags],
-                                     (body.get("grader") or "").strip() or "teacher")
+    expected_rev = rev["id"] if rev else ""
+    try:
+        work_store.set_interaction_grade(aid, pts, (body.get("comment") or "").strip(),
+                                         [str(t)[:30] for t in tags],
+                                         _teacher_name(), expected_revision_id=expected_rev)
+    except work_store.RevisionConflict:
+        return jsonify({"ok": False, "error": "提交已更新，请刷新后重试",
+                        "code": "revision_mismatch"}), 409
     work_store.log_event(aid, "GRADE_INTERACTION", {"points": pts, "tags": tags})
-    return jsonify({"ok": True, "points": pts})
+    return jsonify({"ok": True, "points": pts,
+                    "grading": grading_mod.compute_final(aid, q, include_items=False)})
 
 
 @app.post("/api/attempts/<aid>/dispositions")
@@ -551,14 +1456,14 @@ def api_disposition(aid: str):
     body = request.get_json(force=True, silent=True) or {}
     action = (body.get("action") or "").strip()
     if action not in ("helpful", "not_helpful"):
-        return jsonify({"ok": False, "error": "action 只能是 helpful / not_helpful"}), 400
+        return jsonify({"ok": False, "error": i18n.t("action 只能是 helpful / not_helpful")}), 400
     try:
         mid = int(body.get("message_id"))
     except (TypeError, ValueError):
-        return jsonify({"ok": False, "error": "缺少 message_id"}), 400
+        return jsonify({"ok": False, "error": i18n.t("缺少 message_id")}), 400
     m = work_store.message_belongs(aid, mid)
     if not m or m["role"] != "assistant":
-        return jsonify({"ok": False, "error": "这条消息不属于本题"}), 400
+        return jsonify({"ok": False, "error": i18n.t("这条消息不属于本题")}), 400
     work_store.set_disposition(aid, mid, action)
     work_store.log_event(aid, "ACCEPT_AI" if action == "helpful" else "REJECT_AI",
                          {"message_id": mid, "action": action})
@@ -576,7 +1481,7 @@ def api_attempt_event(aid: str):
     body = request.get_json(force=True, silent=True) or {}
     etype = (body.get("type") or "").strip()
     if etype not in EVENT_WHITELIST:
-        return jsonify({"ok": False, "error": "不允许的事件类型"}), 400
+        return jsonify({"ok": False, "error": i18n.t("不允许的事件类型")}), 400
     payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
     work_store.log_event(aid, etype, payload)
     return jsonify({"ok": True})
@@ -589,34 +1494,80 @@ def _fmt_ts(ts) -> str:
     from datetime import datetime, timedelta, timezone
     return datetime.fromtimestamp(float(ts), timezone(timedelta(hours=8))).strftime("%m-%d %H:%M")
 
-@app.get("/papers/<pid>/submissions")
-def paper_submissions(pid: str):
-    p = store.get_paper(pid)
+
+def _grade_status_label(fin: dict) -> str:
+    reasons = [str(x) for x in (fin or {}).get("reasons") or []]
+    if any(r.startswith(("no_rubric", "rubric_")) for r in reasons):
+        return i18n.t("评分标准待生成")
+    if (fin or {}).get("complete"):
+        return i18n.t("已完成")
+    st = (fin or {}).get("status") or ""
+    job = (fin or {}).get("job_status") or ""
+    if job == "running":
+        return i18n.t("批改中")
+    if st == "failed" or job == "failed":
+        return i18n.t("批改失败")
+    if st == "needs_review" or job == "needs_review":
+        return i18n.t("需复核")
+    if st == "completed":
+        return i18n.t("已完成")
+    return i18n.t("待批改")
+
+
+def _pending_labels(fin: dict) -> list[str]:
+    labels = []
+    for r in (fin or {}).get("reasons") or []:
+        r = str(r)
+        if r.startswith(("no_rubric", "rubric_")):
+            labels.append(i18n.t("评分标准待生成（由 Codex 维护）"))
+        elif r == "interaction_pending":
+            labels.append(i18n.t("交互分待批"))
+        elif r.startswith("body_pending"):
+            labels.append(i18n.t("正文评分待完成"))
+        elif r.startswith("anchor_pending"):
+            labels.append(i18n.t("锚点判定待完成"))
+        elif r == "ai_not_accepted":
+            labels.append(i18n.t("AI 批改待完成"))
+    return list(dict.fromkeys(labels))
+
+@app.get("/grading/<aid>")
+def grading_assignment(aid: str):
+    p = store.get_assignment(aid)
     if not p:
         abort(404)
-    rows = work_store.paper_submissions(pid)
+    rows = work_store.assignment_submissions(aid)
     for r in rows:
         v = r.get("verdict") or {}
         r["n_ok"] = sum(1 for x in v.values() if x.get("ok") is True)
         r["n_bad"] = sum(1 for x in v.values() if x.get("ok") is False)
         r["n_manual"] = sum(1 for x in v.values() if x.get("ok") is None)
         r["missing_n"] = len(r.get("missing") or [])
-        r["ai_max"] = (r.get("q_anchor_points") or 4) + (r.get("q_answer_points") or 3)
-        r["imax"] = r.get("q_interaction_points") or 3
+        r["ai_max"] = ((r.get("q_anchor_points") if r.get("q_anchor_points") is not None else 4)
+                       + (r.get("q_answer_points") if r.get("q_answer_points") is not None else 3))
+        r["imax"] = r.get("q_interaction_points") if r.get("q_interaction_points") is not None else 3
         r["started_fmt"] = _fmt_ts(r.get("started_at"))
         r["submitted_fmt"] = _fmt_ts(r.get("sub_ts"))
+        r["final"] = grading_mod.compute_final(r["attempt_id"], include_items=False)
+        r["status_label"] = _grade_status_label(r["final"])
     submitted = [r for r in rows if r.get("sub_ts")]
     counts = {
         "all": len(rows),
         "submitted": len(submitted),
-        "todo_ai": sum(1 for r in submitted if not r.get("ai_ts")),
-        "todo_interaction": sum(1 for r in submitted if r.get("interaction_points") is None),
+        "todo_ai": sum(1 for r in submitted
+                       if (r.get("final") or {}).get("status") in ("pending", "failed")),
+        "todo_review": sum(1 for r in submitted if not (r.get("final") or {}).get("review_status")),
+        "todo_interaction": sum(1 for r in submitted
+                                if not ((r.get("final") or {}).get("interaction") or {}).get("complete")),
     }
     f = request.args.get("f") or "all"
     if f == "todo_ai":
-        rows = [r for r in submitted if not r.get("ai_ts")]
+        rows = [r for r in submitted
+                if (r.get("final") or {}).get("status") in ("pending", "failed")]
+    elif f == "todo_review":
+        rows = [r for r in submitted if not (r.get("final") or {}).get("review_status")]
     elif f == "todo_interaction":
-        rows = [r for r in submitted if r.get("interaction_points") is None]
+        rows = [r for r in submitted
+                if not ((r.get("final") or {}).get("interaction") or {}).get("complete")]
     elif f == "submitted":
         rows = submitted
 
@@ -628,13 +1579,62 @@ def paper_submissions(pid: str):
     queue_next = None
     if qcode:
         pend = [r for r in submitted if r.get("code") == qcode
-                and r.get("interaction_points") is None]
+                and not ((r.get("final") or {}).get("interaction") or {}).get("complete")]
         if pend:
             queue_next = pend[0]["attempt_id"]
 
+    codes = [q.get("code") for q in store.assignment_questions(aid) if q.get("code")]
     return render_template("submissions.html", p=p, rows=rows, counts=counts, f=f,
-                           qcode=qcode, queue_next=queue_next,
+                           qcode=qcode, queue_next=queue_next, codes=codes,
                            n_submitted=len(submitted), n_total=counts["all"])
+
+
+# ---------------------------------------------------------------- 提问前后
+_MATH_TOK = re.compile(r"⟦(.*?)⟧", re.S)
+
+
+def _split_prose(s: str) -> list[str]:
+    """按换行和句读切块，块内原样保留（不丢字）。"""
+    return [p for p in re.findall(r"[^\n。；;！？!?]+[。；;！？!?]?|\n", s) if p]
+
+
+def _diff_blocks(text: str) -> list[str]:
+    """切成比对块：公式 ⟦…⟧ 整块不可拆，其余按句。公式转成 $…$ 交给页面渲染。"""
+    text = text or ""
+    out: list[str] = []
+    pos = 0
+    for m in _MATH_TOK.finditer(text):
+        if m.start() > pos:
+            out.extend(_split_prose(text[pos:m.start()]))
+        tex = m.group(1).strip()
+        if tex:
+            out.append("$" + tex + "$")
+        pos = m.end()
+    if pos < len(text):
+        out.extend(_split_prose(text[pos:]))
+    return [x for x in out if x]
+
+
+def _diff_text(before: str, after: str) -> tuple[list[dict], int]:
+    """提问前的稿子 → 最后提交的稿子。返回 (分段, 改动块数)。"""
+    a, b = _diff_blocks(before), _diff_blocks(after)
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    segs: list[dict] = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            segs.append({"op": "same", "text": "".join(a[i1:i2])})
+            continue
+        if i1 < i2:
+            segs.append({"op": "del", "text": "".join(a[i1:i2])})
+        if j1 < j2:
+            segs.append({"op": "add", "text": "".join(b[j1:j2])})
+    merged: list[dict] = []
+    for s in segs:
+        if merged and merged[-1]["op"] == s["op"]:
+            merged[-1]["text"] += s["text"]
+        else:
+            merged.append(dict(s))
+    return merged, sum(1 for m in merged if m["op"] != "same")
 
 
 @app.get("/submissions/<aid>")
@@ -644,6 +1644,12 @@ def submission_detail(aid: str):
         abort(404)
     q = store.get(a["question_id"]) or {}
     sub = work_store.get_submission(aid)
+    pre = work_store.first_snapshot(aid, "before_ai")
+    pre_text = (pre or {}).get("text") or ""
+    final_text = (sub or {}).get("text") or ""
+    diff, diff_changed = _diff_text(pre_text, final_text) if (pre and sub) else ([], 0)
+    pre_line = (i18n.t("提问前 %s 字 · 提交时 %s 字")
+                % (len(pre_text), len(final_text))) if (pre and sub) else ""
     blocks = (sub or {}).get("blocks") or {}
     blocks_json = json.dumps(blocks, ensure_ascii=False).replace("</", "<\\/")
     msgs = work_store.messages(aid)
@@ -659,8 +1665,8 @@ def submission_detail(aid: str):
 
     # ---- 批改队列：同一道题、已提交，按提交时间排 ----
     qcode = q.get("code") or ""
-    same = [r for r in work_store.paper_submissions(a["paper_id"])
-            if r.get("sub_ts") and (not qcode or r.get("code") == qcode)]
+    same = [r for r in work_store.question_submissions(a["question_id"])
+            if r.get("sub_ts")]
     same.sort(key=lambda r: r.get("sub_ts") or 0)
     ids = [r["attempt_id"] for r in same]
     idx = ids.index(aid) if aid in ids else -1
@@ -671,12 +1677,21 @@ def submission_detail(aid: str):
         "prev": ids[idx - 1] if idx > 0 else None,
         "next": ids[idx + 1] if 0 <= idx < len(ids) - 1 else None,
         "next_pending": next((r["attempt_id"] for r in same[idx + 1:]
-                              if r.get("interaction_points") is None), None),
+                              if not ((grading_mod.compute_final(r["attempt_id"], q,
+                                                             include_items=False)
+                                       .get("interaction") or {}).get("complete"))), None),
     }
+    fin = grading_mod.compute_final(aid, q)
+    anchor_view = {str(x.get("id")): x for x in (fin.get("anchor") or {}).get("items") or []}
     review = work_store.get_ai_review(aid)
-    anns = (review or {}).get("verdict", {}).get("annotations", []) if review else []
+    anns = fin.get("annotations") or []
     ann_json = json.dumps(anns, ensure_ascii=False).replace("</", "<\\/")
-    # ---- 三步校验：配置 + 全部运行记录（一次一行）----
+    # ---- 三步校验：展示提交时冻结值；运行历史另列 ----
+    rev = work_store.latest_revision(aid)
+    try:
+        check_sum = json.loads(rev.get("checks_json") or "{}") if rev else work_store.check_summary(aid)
+    except Exception:
+        check_sum = work_store.check_summary(aid)
     check_conf = {c.get("id"): c for c in (q.get("checks") or [])}
     c_runs = work_store.check_runs(aid)
     for r_ in c_runs:
@@ -685,9 +1700,12 @@ def submission_detail(aid: str):
     return render_template(
         "submission_detail.html", a=a, q=_qs(q),
         check_conf=check_conf, check_runs=c_runs,
-        check_sum=work_store.check_summary(aid),
+        check_sum=check_sum,
+        pre=pre, diff=diff, diff_changed=diff_changed, pre_line=pre_line,
         stu=work_store.get_student(a["student_id"]) or {},
-        sub=sub, grade=work_store.get_grade(aid),
+        sub=sub, grade=work_store.get_grade(aid), final=fin,
+        anchor_view=anchor_view,
+        status_label=_grade_status_label(fin), pending_labels=_pending_labels(fin),
         review=review, metrics=metrics, ann_json=ann_json, queue=queue,
         tags=["问得具体", "泛泛而问", "持续追问", "被 AI 带着走", "有验证意识", "直接要答案"],
         msgs=msgs, evs=evs, blocks_json=blocks_json,
@@ -695,36 +1713,48 @@ def submission_detail(aid: str):
         submitted_fmt=_fmt_ts(a.get("submitted_at")))
 
 
-@app.get("/papers/<pid>/export.csv")
-def export_scores(pid: str):
+@app.get("/grading/<aid>/export.csv")
+def export_scores(aid: str):
     import csv as _csv
     import io as _io
-    p = store.get_paper(pid)
+    p = store.get_assignment(aid)
     if not p:
         abort(404)
-    rows = work_store.paper_submissions(pid)
+    rows = work_store.assignment_submissions(aid)
     buf = _io.StringIO()
     w = _csv.writer(buf)
-    w.writerow(["学号", "题号", "题目", "状态", "锚点分", "作答分", "交互分", "合计",
-                "满分", "缺项数", "提交时间", "交互评语", "交互标签"])
+    w.writerow(["学号", "题号", "题目", "批改状态", "是否完整", "锚点已知", "锚点满分",
+                "正文已知", "正文满分", "交互分", "交互满分", "已知分", "合计", "满分",
+                "缺项数", "提交时间", "复核结论", "待处理", "交互评语", "交互标签"])
     for r in rows:
         if not r.get("sub_ts"):
             continue
-        ai = r.get("ai_score") or 0
-        inter = r.get("interaction_points")
-        total = (ai + inter) if inter is not None else ""
+        fin = grading_mod.compute_final(r["attempt_id"], include_items=False)
+        anchor = (fin.get("anchor") or {}).get("known")
+        body = (fin.get("body") or {}).get("known")
+        inter = (fin.get("interaction") or {}).get("points")
         g = work_store.get_grade(r["attempt_id"]) or {}
-        w.writerow([r.get("external_id"), r.get("code"), r.get("title"), "已提交",
-                    "" if r.get("anchor_score") is None else round(r["anchor_score"], 1),
-                    "" if r.get("answer_score") is None else round(r["answer_score"], 1),
+        rev_review = work_store.get_teacher_review(fin.get("revision_id") or "") or {}
+        w.writerow([r.get("external_id"), r.get("code"), r.get("title"),
+                    fin.get("status") or "pending", "是" if fin.get("complete") else "否",
+                    "" if anchor is None else round(anchor, 1),
+                    "" if (fin.get("anchor") or {}).get("max") is None else round((fin.get("anchor") or {}).get("max"), 1),
+                    "" if body is None else round(body, 1),
+                    "" if (fin.get("body") or {}).get("max") is None else round((fin.get("body") or {}).get("max"), 1),
                     "" if inter is None else round(inter, 1),
-                    total, r.get("points") or 10, len(r.get("missing") or []),
+                    "" if (fin.get("interaction") or {}).get("max") is None else round((fin.get("interaction") or {}).get("max"), 1),
+                    "" if fin.get("known") is None else round(fin.get("known"), 1),
+                    "" if fin.get("total") is None else round(fin.get("total"), 1),
+                    fin.get("possible") if fin.get("possible") is not None else 10,
+                    len(r.get("missing") or []),
                     _fmt_ts(r.get("sub_ts")),
+                    fin.get("review_status") or rev_review.get("status") or "",
+                    "；".join(fin.get("reasons") or []),
                     g.get("interaction_comment", ""),
                     "、".join(g.get("interaction_tags") or [])])
     body = "\ufeff" + buf.getvalue()
     return Response(body, mimetype="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": "attachment; filename=scores_%s.csv" % pid})
+                    headers={"Content-Disposition": "attachment; filename=scores_%s.csv" % aid})
 
 
 @app.post("/api/teacher/attempts/<aid>/grade")
@@ -733,13 +1763,15 @@ def api_grade(aid: str):
     if not a:
         return jsonify({"ok": False}), 404
     body = request.get_json(force=True, silent=True) or {}
+    rev, err = _revision_guard(aid, body)
+    if err:
+        return err
     raw = body.get("points")
-    try:
-        pts = None if raw in (None, "") else float(raw)
-    except (TypeError, ValueError):
-        pts = None
+    pts = _finite_number(raw, None)
+    if raw not in (None, "") and pts is None:
+        return jsonify({"ok": False, "error": "分数必须是有限数字"}), 400
     work_store.set_grade(aid, pts, (body.get("comment") or "").strip(),
-                         (body.get("grader") or "").strip() or "teacher")
+                         _teacher_name())
     work_store.log_event(aid, "GRADE", {"points": pts})
     return jsonify({"ok": True, "points": pts})
 
@@ -748,9 +1780,117 @@ def api_grade(aid: str):
 
 @app.get("/generate")
 def generate_page():
-    code = request.args.get("chapter") or (chapters.CHAPTERS[0]["code"] if chapters.CHAPTERS else "")
-    return render_template("generate.html", chapters=chapters.CHAPTERS,
-                           c=chapters.get(code), has_key=bool(generator._env_key()))
+    tree = [{"code": c["code"], "cn": c.get("cn") or c["code"],
+             "summary": c.get("summary") or "",
+             "nodes": [{"id": n["id"], "title": n["title"]} for n in c.get("nodes") or []]}
+            for c in chapters.CHAPTERS]
+    themes = []
+    try:
+        for t in pipeline.themes():
+            nodes = []
+            for lec, nid in t.get("path") or []:
+                n = chapters.node(lec, nid)
+                if n:
+                    nodes.append({"lecture": lec, "id": nid, "title": n["title"],
+                                  "lec_cn": (chapters.get(lec) or {}).get("cn", lec)})
+            themes.append({"id": t["id"], "title": t["title"], "goal": t.get("goal") or "",
+                           "hooks": t.get("hooks") or [], "nodes": nodes})
+    except ValueError:
+        themes = []
+    tai = work_store.get_teacher_ai()
+    tp = ai_presets.find_by_base(tai.get("base_url") or "") if tai else None
+    return render_template("generate.html", chapters=chapters.CHAPTERS, tree=tree,
+                           themes=themes, rules=pipeline.RULES,
+                           rules_en=pipeline.RULES_EN, has_key=bool(ai_helper._key()),
+                           preselect=(request.args.get("chapter") or "").strip().upper(),
+                           teacher_ai=tai, teacher_preset=tp,
+                           platform_model=ai_helper.MODEL,
+                           gen_lang=("en" if i18n.EN else "zh"))
+
+
+@app.get("/api/gen/drafts")
+def api_gen_drafts():
+    """列出可续出的草稿（未结束、未入库），最近保存的在前。"""
+    out = []
+    for did, d in pipeline.list_open_drafts(10):
+        q = d.get("question") or {}
+        out.append({
+            "id": did,
+            "title": q.get("title") or "",
+            "intent": (d.get("intent") or "").strip()[:160],
+            "mode": d.get("mode") or "single",
+            "chapter": d.get("chapter") or "",
+            "stage": _draft_stage(d),
+            "ts": d.get("ts") or 0,
+        })
+    return jsonify({"ok": True, "drafts": out})
+
+
+def _draft_stage(d: dict) -> str:
+    """A=题面阶段；B=锚点阶段；C=校验阶段。靠草稿里已有的键推断。"""
+    q = d.get("question") or {}
+    if not q.get("anchors"):
+        return "A"
+    if "checks" not in q:
+        return "B"
+    return "C"
+
+
+@app.post("/api/gen/render")
+def api_gen_render():
+    """把出题编辑器里的 Markdown/LaTeX 片段渲染成 HTML（只给教师端预览用）。"""
+    body = request.get_json(silent=True) or {}
+    texts = body.get("texts") or []
+    if not isinstance(texts, list) or len(texts) > 20:
+        return jsonify({"error": i18n.t("一次最多预览 20 段")}), 400
+    if any(len(str(t or "")) > 20000 for t in texts):
+        return jsonify({"error": i18n.t("单段太长")}), 400
+    return jsonify({"ok": True, "htmls": [md.render(str(t or "")) for t in texts]})
+
+
+@app.get("/api/gen/draft/<did>/resume")
+def api_gen_resume(did: str):
+    """恢复一份未结束的草稿：返回前端渲染三步所需的全部数据与原表单输入。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    if d.get("closed") or (d.get("imported") or {}).get("qid"):
+        return jsonify({"ok": False, "closed": True,
+                        "error": i18n.t("这份草稿已经结束或已入库，不能再续出")}), 410
+    q = d.get("question") or {}
+    if pipeline.normalize_question_shapes(q):
+        d["question"] = q
+        pipeline.save_draft(did, d)
+    try:
+        issues = _draft_issues(d, q)
+    except Exception as exc:
+        issues = ["草稿检查跑不通：" + str(exc)[:120]]
+    out = {
+        "ok": True,
+        "id": did,
+        "stage": _draft_stage(d),
+        "question": q,
+        "anchors": q.get("anchors") or [],
+        "checks": q.get("checks") or [],
+        "issues": issues,
+        "statement_html": md.render(q.get("statement") or ""),
+        "solution_html": md.render(q.get("solution") or ""),
+        "ts": d.get("ts") or 0,
+        "brief": {
+            "mode": d.get("mode") or "single",
+            "chapter": d.get("chapter") or "",
+            "nodes": d.get("nodes") or [],
+            "theme": d.get("theme") or "",
+            "intent": d.get("intent") or "",
+            "rules": d.get("rules") or [],
+            "ref": d.get("ref") or "",
+            "judgment": d.get("judgment") or "",
+            "cognitive": d.get("cognitive") or "",
+            "lang": d.get("lang") or "zh",
+        },
+    }
+    out.update(_draft_extra(d))
+    return jsonify(out)
 
 
 @app.get("/questions/new")
@@ -760,23 +1900,793 @@ def new_question():
 
 
 # ------------------------------------------------------------------ API
-@app.post("/api/generate")
-def api_generate():
+def _fail(e: Exception):
+    return jsonify({"error": type(e).__name__ + ": " + str(e)}), 500
+
+
+def _pick(body: dict) -> tuple[str, list, str, list]:
+    chapter = (body.get("chapter") or "").strip()
+    nodes = [str(n).strip() for n in (body.get("nodes") or []) if str(n).strip()]
+    intent = (body.get("intent") or "").strip()
+    rules = [r for r in (body.get("rules") or []) if r in pipeline.RULES]
+    return chapter, nodes, intent, rules
+
+
+@app.post("/api/gen/draft")
+def api_gen_draft():
     body = request.get_json(silent=True) or {}
-    code = (body.get("chapter") or "").strip()
-    ch = chapters.get(code)
-    if not ch:
-        return jsonify({"error": "章节不存在"}), 400
+    mode = (body.get("mode") or "single").strip()
+    lang = (body.get("lang") or "").strip().lower()
+    if lang not in ("en", "zh"):
+        lang = "en" if i18n.EN else "zh"
+    pipeline.set_lang(lang)
+    intent = (body.get("intent") or "").strip()
+    rules = [r for r in (body.get("rules") or []) if r in pipeline.RULES]
+    ref = (body.get("ref") or "").strip()
+    if not intent:
+        return jsonify({"error": i18n.t("先写一句：想让学生判断什么")}), 400
+
+    if mode == "composite":
+        theme_id = (body.get("theme") or "").strip()
+        if not theme_id:
+            return jsonify({"error": i18n.t("先选一条复习主线")}), 400
+        try:
+            pairs = pipeline.parse_nodes(body.get("nodes") or [])
+            t = pipeline.theme(theme_id)
+            q = pipeline.stage_draft_composite(theme_id, pairs, intent, rules, ref,
+                                               judgment=(body.get("judgment") or "").strip(),
+                                               cognitive=(body.get("cognitive") or "").strip())
+            q, probs, issues = pipeline.self_review_composite(q, theme_id, pairs, rules)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        except Exception as e:
+            return _fail(e)
+        if probs:
+            return jsonify({"error": i18n.t("综合题复核连着改了 3 轮还没过，这一版已经丢掉（没进草稿、没入库）。"
+                                     "换个说法或换一条主线再试。问题示例：") + probs[0]}), 400
+        did = pipeline.new_draft({
+            "prompt_version": pipeline.PROMPT_VERSION,
+            "mode": "composite", "theme": theme_id, "theme_title": t.get("title"),
+            "chapter": "MIX", "nodes": [pipeline.qkey(p) for p in pairs],
+            "intent": intent, "rules": rules, "ref": ref,
+            "judgment": (body.get("judgment") or "").strip(),
+            "cognitive": (body.get("cognitive") or "").strip(),
+            "model": pipeline.current_model(), "lang": lang,
+            "question": q})
+        return jsonify({"ok": True, "id": did, "mode": "composite", "question": q,
+                        "issues": issues, "unmet": pipeline.check_rules(q, rules),
+                        "theme": {"id": theme_id,
+                                                   "title": t.get("title"), "goal": t.get("goal")},
+                        "statement_html": md.render(q.get("statement") or ""),
+                        "solution_html": md.render(q.get("solution") or "")})
+
+    chapter, nodes, intent, rules = _pick(body)
+    if not nodes:
+        return jsonify({"error": i18n.t("至少勾一个知识点")}), 400
     try:
-        r = generator.generate(code, body.get("topic") or "", body.get("difficulty") or "",
-                               body.get("judgment") or "", body.get("cognitive") or "",
-                               body.get("notes") or "")
+        titles = pipeline.node_titles(chapter, nodes)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    try:
+        q = pipeline.stage_draft(chapter, nodes, intent, titles, rules, ref,
+                                 judgment=(body.get("judgment") or "").strip(),
+                                 cognitive=(body.get("cognitive") or "").strip())
+        q, probs, issues = pipeline.self_review(q, rules)
     except Exception as e:
-        return jsonify({"error": type(e).__name__ + ": " + str(e)}), 500
-    q = r["question"]
-    store.log_gen(code, body.get("topic") or "", r["model"], not r["stub"], r.get("log") or "")
-    return jsonify({"ok": True, "stub": r["stub"], "model": r["model"], "question": q,
-                    "statement_html": md.render(q.get("statement") or "")})
+        return _fail(e)
+    if probs:
+        return jsonify({"error": i18n.t("复核连着自动改了 3 轮还有数学问题，这一版已经丢掉（没进草稿、没入库）。"
+                                 "换个说法再生成一次。问题示例：") + probs[0]}), 400
+    did = pipeline.new_draft({
+        "prompt_version": pipeline.PROMPT_VERSION,
+        "mode": "single",
+        "chapter": chapter, "nodes": nodes, "intent": intent, "rules": rules, "ref": ref,
+        "judgment": (body.get("judgment") or "").strip(),
+        "cognitive": (body.get("cognitive") or "").strip(),
+        "model": pipeline.current_model(), "lang": lang,
+        "question": q})
+    return jsonify({"ok": True, "id": did, "mode": "single", "question": q, "issues": issues,
+                    "unmet": pipeline.check_rules(q, rules),
+                    "statement_html": md.render(q.get("statement") or ""),
+                    "solution_html": md.render(q.get("solution") or "")})
+
+
+def _draft_extra(d: dict) -> dict:
+    """重来/改稿的响应也要带 mode + theme，否则前端会丢掉综合题的桥接卡片。"""
+    out = {"mode": d.get("mode") or "single"}
+    if out["mode"] == "composite":
+        try:
+            t = pipeline.theme(d.get("theme") or "")
+            out["theme"] = {"id": t.get("id"), "title": t.get("title"), "goal": t.get("goal")}
+        except ValueError:
+            out["theme"] = {"id": d.get("theme"), "title": d.get("theme_title") or "", "goal": ""}
+    return out
+
+
+def _brief_from(body: dict) -> dict:
+    """表单里的「这一轮要求」：给了就以新的为准，没给的沿用草稿。"""
+    brief = {}
+    for k in ("mode", "chapter", "theme", "intent", "ref", "judgment", "cognitive"):
+        if k in body and body.get(k) is not None:
+            brief[k] = str(body.get(k)).strip()
+    if "nodes" in body:
+        brief["nodes"] = [str(n).strip() for n in (body.get("nodes") or []) if str(n).strip()]
+    if "rules" in body:
+        brief["rules"] = [r for r in (body.get("rules") or []) if r in pipeline.RULES]
+    return brief
+
+
+def _apply_brief(d: dict, brief: dict) -> None:
+    """把新要求落到草稿上，旧的一份进 briefs 历史（这一轮改过什么，事后能查）。"""
+    keep = ("mode", "chapter", "nodes", "theme", "intent", "rules", "ref")
+    snap = {k: d.get(k) for k in keep}
+    if any(brief.get(k) is not None and brief.get(k) != snap.get(k) for k in keep):
+        d.setdefault("briefs", []).append(dict(ts=time.time(), **snap))
+        d["briefs"] = d["briefs"][-10:]
+    for k, v in brief.items():
+        if v is not None:
+            d[k] = v
+
+
+def _rebuild_steps(d: dict, q: dict) -> tuple[dict, list[str]]:
+    """Regenerate anchors + checks for a freshly changed question, with shape normalization."""
+    composite = d.get("mode") == "composite"
+    q.pop("anchors", None)
+    q.pop("checks", None)
+    anchors = pipeline.normalize_anchors(pipeline.stage_anchors(q))
+    q["anchors"] = anchors
+    checks = pipeline.normalize_checks(
+        pipeline.stage_checks(q, anchors, composite=composite))
+    q["checks"] = checks
+    issues = pipeline.check_anchors(anchors) + pipeline.check_checks(checks, anchors)
+    return q, issues
+
+
+def _redraft_response(did: str, brief: dict):
+    """同一轮里重出题面：带上一版 + 这次改了什么 + 这一轮的修改意见。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    old = d.get("question") or {}
+    note = pipeline._brief_note(d, brief)
+    mode = (brief.get("mode") or d.get("mode") or "single")
+    rules = [r for r in (brief.get("rules") if brief.get("rules") is not None
+                         else d.get("rules") or []) if r in pipeline.RULES]
+    try:
+        q = pipeline.redraft(d, brief)
+        if mode == "composite":
+            pairs = pipeline.parse_nodes(brief.get("nodes") or d.get("nodes") or [])
+            q, probs, issues = pipeline.self_review_composite(
+                q, brief.get("theme") or d.get("theme"), pairs, rules)
+        else:
+            q, probs, issues = pipeline.self_review(q, rules)
+    except pipeline.Impossible as exc:
+        return jsonify({"ok": False, "impossible": True,
+                        "error": i18n.t("这条要求做不到：") + str(exc)}), 422
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return _fail(exc)
+    if probs:
+        return jsonify({"error": i18n.t("复核连着改了 3 轮还有数学问题，这一版丢掉了（草稿还是上一版）。"
+                                 "问题示例：") + probs[0]}), 400
+    d.setdefault("versions", []).append({
+        "ts": time.time(), "title": old.get("title"),
+        "statement": (old.get("statement") or "")[:300], "changed": note})
+    d["versions"] = d["versions"][-8:]
+    _apply_brief(d, brief)
+    if note:
+        d["revisions"] = (d.get("revisions") or []) + ["（改了要求）" + note.replace("\n", " ")[:160]]
+    q.pop("anchors", None)
+    q.pop("checks", None)
+    steps_state = "cleared"
+    step_issues = []
+    try:
+        q, step_issues = _rebuild_steps(d, q)
+        steps_state = "regenerated"
+    except Exception as exc:
+        q.pop("anchors", None)
+        q.pop("checks", None)
+        step_issues = ["自动重生成锚点/校验失败：" + str(exc)[:120]]
+    issues = list(issues or []) + list(step_issues or [])
+    d["question"] = q
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "id": did, "question": q, "issues": issues,
+                    "anchors": q.get("anchors") or [],
+                    "checks": q.get("checks") or [],
+                    "steps": steps_state,
+                    "unmet": pipeline.check_rules(q, rules),
+                    **_draft_extra(d),
+                    "statement_html": md.render(q.get("statement") or ""),
+                    "solution_html": md.render(q.get("solution") or "")})
+
+
+@app.post("/api/gen/draft/<did>/regenerate")
+def api_gen_regenerate(did: str):
+    """老师在表单里改了知识点 / 要求，点「按现在的选择重出」：同一轮，按新要求覆盖。"""
+    body = request.get_json(silent=True) or {}
+    return _redraft_response(did, _brief_from(body))
+
+
+@app.post("/api/gen/draft/<did>/restate")
+def api_gen_restate(did: str):
+    """要求不变，换一版（不吃表单：防止把表单里没提交的旧值混进来）。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    d["revisions"] = (d.get("revisions") or []) + ["要求没变，换一版（别和上一版一样）"]
+    pipeline.save_draft(did, d)
+    return _redraft_response(did, {})
+
+
+@app.post("/api/gen/draft/<did>/close")
+def api_gen_close(did: str):
+    """结束这一轮：草稿留档，但不再当作当前会话。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    d["closed"] = True
+    d["closed_at"] = time.time()
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "id": did})
+
+
+@app.post("/api/gen/draft/<did>/revise")
+def api_gen_revise(did: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    body = request.get_json(silent=True) or {}
+    instruction = (body.get("instruction") or "").strip()
+    if not instruction:
+        return jsonify({"error": i18n.t("写一句要改什么")}), 400
+    q = d.get("question") or {}
+    try:
+        if d.get("mode") == "composite":
+            pairs = pipeline.parse_nodes(d["nodes"])
+            q = pipeline.revise_composite(q, d["theme"], pairs,
+                                          [f"老师的修改意见：{instruction}"])
+            issues = (pipeline.check_draft(q, lo=120, hi=800)
+                      + pipeline.check_rules(q, d.get("rules") or [])
+                      + pipeline.check_composite(q, d["theme"], pairs))
+            if issues:
+                return jsonify({"error": i18n.t("按这条改完没过检查，已经保留原来那版。原因：") + issues[0],
+                                "issues": issues}), 400
+        else:
+            q, issues = pipeline.revise_by_instruction(q, instruction, d.get("rules") or [])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return _fail(e)
+    d["question"] = q
+    d["revisions"] = (d.get("revisions") or []) + [instruction[:200]]
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "id": did, "question": q, "issues": issues, **_draft_extra(d),
+                    "statement_html": md.render(q.get("statement") or ""),
+                    "solution_html": md.render(q.get("solution") or "")})
+
+
+def _draft_issues(d: dict, q: dict) -> list[str]:
+    """A/B/C/D 里能不用模型就算的检查；手改后和入库前都跑这一份。"""
+    pipeline.normalize_question_shapes(q)
+    anchors = q.get("anchors") or []
+    issues = []
+    try:
+        issues += pipeline.check_draft(
+            q, pipeline.anchor_ctx(anchors),
+            lo=120 if d.get("mode") == "composite" else 80,
+            hi=800 if d.get("mode") == "composite" else 600)
+    except Exception as exc:
+        issues.append("题面/解答检查跑不通：" + str(exc)[:120])
+    issues += pipeline.check_rules(q, d.get("rules") or [])
+    issues += pipeline.check_anchors(anchors)
+    issues += pipeline.check_checks(q.get("checks") or [], anchors)
+    if d.get("mode") == "composite":
+        try:
+            issues += pipeline.check_composite(q, d.get("theme") or "",
+                                               pipeline.parse_nodes(d.get("nodes") or []))
+        except Exception as exc:
+            issues.append("综合题检查跑不通：" + str(exc)[:120])
+    return issues
+
+
+def _manual_changes(old_q: dict, new_q: dict, old_anchors: list, old_checks: list) -> list[dict]:
+    out = []
+    for f in ("title", "statement", "solution", "delivery"):
+        a, b = (old_q.get(f) or ""), (new_q.get(f) or "")
+        if a != b:
+            out.append({"field": f, "before": str(a)[:300], "after": str(b)[:300]})
+    old_a = {a.get("key"): a for a in old_anchors if isinstance(a, dict)}
+    for a in (new_q.get("anchors") or []):
+        key = a.get("key")
+        if key not in old_a:
+            continue
+        for f in ("label", "hint"):
+            if (old_a[key].get(f) or "") != (a.get(f) or ""):
+                out.append({"field": f"锚点 {key} 的 {f}",
+                            "before": str(old_a[key].get(f) or "")[:300],
+                            "after": str(a.get(f) or "")[:300]})
+    old_c = {c.get("id"): c for c in old_checks if isinstance(c, dict)}
+    for c in (new_q.get("checks") or []):
+        cid = c.get("id")
+        if cid not in old_c:
+            continue
+        for f in ("title", "prompt"):
+            if (old_c[cid].get(f) or "") != (c.get(f) or ""):
+                out.append({"field": f"校验 {cid} 的 {f}",
+                            "before": str(old_c[cid].get(f) or "")[:300],
+                            "after": str(c.get(f) or "")[:300]})
+    return out
+
+
+@app.post("/api/gen/draft/<did>/edit")
+def api_gen_edit(did: str):
+    """老师直接手改题目/解答/锚点文字/校验文字。判法参数不动。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    body = request.get_json(silent=True) or {}
+    q = d.get("question") or {}
+    old_q = dict(q)
+    old_anchors = [dict(a) for a in (q.get("anchors") or []) if isinstance(a, dict)]
+    old_checks = [dict(c) for c in (q.get("checks") or []) if isinstance(c, dict)]
+    for f in ("title", "statement", "solution", "delivery"):
+        if f in body and isinstance(body.get(f), str):
+            q[f] = body[f].strip()
+    by_key = {a.get("key"): a for a in (q.get("anchors") or []) if isinstance(a, dict)}
+    anchor_items = [x for x in (body.get("anchors") or []) if isinstance(x, dict)]
+    if body.get("replace_anchors"):
+        # 结构化编辑：文本框清空 = 删掉这条；保持顺序，判法参数仍取原对象。
+        kept = []
+        for item in anchor_items:
+            a = by_key.get(item.get("key"))
+            if not a:
+                continue
+            for f in ("label", "hint"):
+                if f in item and isinstance(item.get(f), str):
+                    a[f] = item[f].strip()
+            kept.append(a)
+        q["anchors"] = kept
+    else:
+        for item in anchor_items:
+            a = by_key.get(item.get("key"))
+            if not a:
+                continue
+            for f in ("label", "hint"):
+                if f in item and isinstance(item.get(f), str):
+                    a[f] = item[f].strip()
+    by_id = {c.get("id"): c for c in (q.get("checks") or []) if isinstance(c, dict)}
+    check_items = [x for x in (body.get("checks") or []) if isinstance(x, dict)]
+    if body.get("replace_checks"):
+        kept = []
+        for item in check_items:
+            c0 = by_id.get(item.get("id"))
+            if not c0:
+                continue
+            for f in ("title", "prompt"):
+                if f in item and isinstance(item.get(f), str):
+                    c0[f] = item[f].strip()
+            kept.append(c0)
+        q["checks"] = kept
+    else:
+        for item in check_items:
+            c0 = by_id.get(item.get("id"))
+            if not c0:
+                continue
+            for f in ("title", "prompt"):
+                if f in item and isinstance(item.get(f), str):
+                    c0[f] = item[f].strip()
+    changes = _manual_changes(old_q, q, old_anchors, old_checks)
+    if changes:
+        d["manual_changes"] = ((d.get("manual_changes") or [])[-20:] + changes)[-20:]
+    pipeline.normalize_question_shapes(q)
+    steps_state = "kept"
+    sync_issues = []
+    old_statement = old_q.get("statement") or ""
+    if (q.get("statement") or "") != old_statement and (q.get("anchors") or q.get("checks")):
+        kind = pipeline.statement_change_kind(old_statement, q.get("statement") or "")
+        need_rebuild = kind == "major"
+        if kind == "minor":
+            a_issues = pipeline.check_anchors(q.get("anchors") or [])
+            c_issues = pipeline.check_checks(q.get("checks") or [], q.get("anchors") or [])
+            need_rebuild = bool(a_issues or c_issues)
+        if need_rebuild:
+            try:
+                q, sync_issues = _rebuild_steps(d, q)
+                steps_state = "rebuilt"
+            except Exception as exc:
+                q.pop("anchors", None)
+                q.pop("checks", None)
+                steps_state = "cleared"
+                sync_issues = ["题面大改后自动重生成锚点/校验失败：" + str(exc)[:120]]
+    d["question"] = q
+    d["edited_at"] = time.time()
+    pipeline.save_draft(did, d)
+    issues = _draft_issues(d, q)
+    issues = list(issues or []) + list(sync_issues or [])
+    return jsonify({"ok": True, "id": did, "question": q, "issues": issues,
+                    "anchors": q.get("anchors") or [], "checks": q.get("checks") or [],
+                    "steps": steps_state,
+                    "unmet": pipeline.check_rules(q, d.get("rules") or []),
+                    **_draft_extra(d),
+                    "statement_html": md.render(q.get("statement") or ""),
+                    "solution_html": md.render(q.get("solution") or "")})
+
+
+@app.post("/api/gen/draft/<did>/review")
+def api_gen_draft_review(did: str):
+    """AI 复核：只看真问题，不自动改稿；老师的改动优先。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    q = d.get("question") or {}
+    try:
+        got = pipeline.review_teacher(q, d.get("manual_changes") or [])
+    except Exception as exc:
+        return jsonify({"ok": False, "error": "复核调用失败：" + str(exc)[:160]}), 500
+    issues = _draft_issues(d, q)
+    return jsonify({"ok": True, "id": did, "problems": got.get("problems") or [],
+                    "scenario_note": got.get("scenario_note") or "",
+                    "issues": issues})
+
+
+@app.post("/api/gen/draft/<did>/anchors")
+def api_gen_anchors(did: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    q = d.get("question") or {}
+    try:
+        anchors = pipeline.stage_anchors(q)
+        issues = pipeline.check_anchors(anchors)
+    except Exception as e:
+        return _fail(e)
+    q["anchors"] = anchors
+    q.pop("checks", None)
+    d["question"] = q
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "anchors": anchors, "issues": issues})
+
+
+@app.post("/api/gen/draft/<did>/revise-anchors")
+def api_gen_revise_anchors(did: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    body = request.get_json(silent=True) or {}
+    instruction = (body.get("instruction") or "").strip()
+    if not instruction:
+        return jsonify({"error": i18n.t("写一句要改什么")}), 400
+    q = d.get("question") or {}
+    anchors = q.get("anchors") or []
+    if not anchors:
+        return jsonify({"error": i18n.t("还没有锚点")}), 400
+    try:
+        anchors, issues = pipeline.revise_anchors(q, anchors, instruction)
+    except Exception as e:
+        return _fail(e)
+    if issues:
+        return jsonify({"error": i18n.t("这条改完没过检查，已经保留原来那版。原因：") + issues[0],
+                        "issues": issues}), 400
+    q["anchors"] = anchors
+    d["question"] = q
+    d["revisions"] = (d.get("revisions") or []) + ["锚点：" + instruction[:160]]
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "anchors": anchors, "issues": issues})
+
+
+@app.post("/api/gen/draft/<did>/revise-checks")
+def api_gen_revise_checks(did: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    body = request.get_json(silent=True) or {}
+    instruction = (body.get("instruction") or "").strip()
+    if not instruction:
+        return jsonify({"error": i18n.t("写一句要改什么")}), 400
+    q = d.get("question") or {}
+    anchors = q.get("anchors") or []
+    if not anchors:
+        return jsonify({"error": i18n.t("先设计锚点")}), 400
+    try:
+        checks, issues = pipeline.revise_checks(q, anchors, q.get("checks") or [], instruction,
+                                            composite=d.get("mode") == "composite")
+    except Exception as e:
+        return _fail(e)
+    if issues:
+        return jsonify({"error": i18n.t("这条改完没过检查，已经保留原来那版。原因：") + issues[0],
+                        "issues": issues}), 400
+    q["checks"] = checks
+    d["question"] = q
+    d["revisions"] = (d.get("revisions") or []) + ["校验：" + instruction[:160]]
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "checks": checks, "issues": issues})
+
+
+@app.post("/api/gen/draft/<did>/checks")
+def api_gen_checks(did: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    q = d.get("question") or {}
+    if not q.get("anchors"):
+        return jsonify({"error": i18n.t("先设计锚点，再设计校验")}), 400
+    try:
+        checks = pipeline.stage_checks(q, q["anchors"], composite=d.get("mode") == "composite")
+        issues = pipeline.check_checks(checks, q["anchors"])
+    except Exception as e:
+        return _fail(e)
+    q["checks"] = checks
+    d["question"] = q
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "checks": checks, "issues": issues})
+
+
+@app.post("/api/gen/draft/<did>/anchor/<key>/revise")
+def api_gen_anchor_revise(did: str, key: str):
+    """只改这一条锚点（逐条改），别的锚点不动。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    body = request.get_json(silent=True) or {}
+    instruction = (body.get("instruction") or "").strip()
+    if not instruction:
+        return jsonify({"error": i18n.t("写一句这条锚点要改成什么")}), 400
+    q = d.get("question") or {}
+    anchors = q.get("anchors") or []
+    idx = next((i for i, a in enumerate(anchors) if a.get("key") == key), -1)
+    if idx < 0:
+        return jsonify({"error": i18n.t("没有这条锚点")}), 400
+    try:
+        got, issues = pipeline.revise_one_anchor(q, anchors, idx, instruction)
+    except Exception as e:
+        return _fail(e)
+    if issues:
+        return jsonify({"error": i18n.t("这条改完没过检查，已经保留原来那版。原因：") + issues[0],
+                        "issues": issues}), 400
+    q["anchors"] = got
+    dropped = []
+    if q.get("checks"):
+        left = pipeline.check_checks(q["checks"], got)
+        if left:
+            dropped = [c.get("title") or c.get("id") for c in q["checks"]]
+            q.pop("checks", None)
+    d["question"] = q
+    d["revisions"] = (d.get("revisions") or []) + ["锚点 %s：%s" % (key, instruction[:160])]
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "anchors": got, "checks": q.get("checks") or [],
+                    "dropped_checks": dropped, "issues": []})
+
+
+@app.post("/api/gen/draft/<did>/anchor/<key>/drop")
+def api_gen_anchor_drop(did: str, key: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    q = d.get("question") or {}
+    anchors = q.get("anchors") or []
+    try:
+        got, checks, issues = pipeline.drop_anchor(anchors, q.get("checks") or [], key)
+    except Exception as e:
+        return _fail(e)
+    if issues:
+        return jsonify({"error": issues[0], "issues": issues}), 400
+    q["anchors"] = got
+    if checks:
+        q["checks"] = checks
+    d["question"] = q
+    d["revisions"] = (d.get("revisions") or []) + ["删掉锚点 " + key]
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "anchors": got, "checks": checks, "issues": []})
+
+
+@app.post("/api/gen/draft/<did>/check/<cid>/revise")
+def api_gen_check_revise(did: str, cid: str):
+    """只改这一条校验（逐条改）。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    body = request.get_json(silent=True) or {}
+    instruction = (body.get("instruction") or "").strip()
+    if not instruction:
+        return jsonify({"error": i18n.t("写一句这条校验要改成什么")}), 400
+    q = d.get("question") or {}
+    anchors = q.get("anchors") or []
+    checks = q.get("checks") or []
+    try:
+        got, issues = pipeline.revise_one_check(q, anchors, checks, cid, instruction)
+    except Exception as e:
+        return _fail(e)
+    if issues:
+        return jsonify({"error": i18n.t("这条改完没过检查，已经保留原来那版。原因：") + issues[0],
+                        "issues": issues}), 400
+    q["checks"] = got
+    d["question"] = q
+    d["revisions"] = (d.get("revisions") or []) + ["校验 %s：%s" % (cid, instruction[:160])]
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "checks": got, "issues": []})
+
+
+@app.post("/api/gen/draft/<did>/drop-check")
+def api_gen_drop_check(did: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    body = request.get_json(silent=True) or {}
+    cid = (body.get("id") or "").strip()
+    q = d.get("question") or {}
+    q["checks"] = [c for c in (q.get("checks") or []) if c.get("id") != cid]
+    d["question"] = q
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "checks": q["checks"]})
+
+
+_DRAFT_LOCKS: dict[str, threading.Lock] = {}
+_DRAFT_LOCKS_GUARD = threading.Lock()
+
+
+def _draft_lock(did: str) -> threading.Lock:
+    """同一份草稿同一时刻只允许一个入库请求（防双击两次建两道题）。"""
+    with _DRAFT_LOCKS_GUARD:
+        return _DRAFT_LOCKS.setdefault(did, threading.Lock())
+
+
+@app.post("/api/gen/draft/<did>/followup")
+def api_gen_followup(did: str):
+    """为已入库的出题草稿生成一道独立纸面 Follow-up，并绑定父题。"""
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    parent_qid = ((d.get("imported") or {}).get("qid") or "").strip()
+    if not parent_qid:
+        return jsonify({"error": i18n.t("先把这道题保存进题库，才能生成 Follow-up")}), 400
+    parent = store.get(parent_qid)
+    if not parent:
+        return jsonify({"error": i18n.t("父题不存在或已删除")}), 404
+    body = request.get_json(silent=True) or {}
+    relation = (body.get("relation") or "follow_up").strip().lower()
+    if relation not in ("follow_up", "similar"):
+        return jsonify({"error": i18n.t("关系只能是 follow_up 或 similar")}), 400
+    lang = (body.get("lang") or d.get("lang") or ("en" if i18n.EN else "zh")).strip().lower()
+    if lang not in ("en", "zh"):
+        lang = "en" if i18n.EN else "zh"
+    pipeline.set_lang(lang)
+    lock = _draft_lock(did + ":followup")
+    if not lock.acquire(timeout=40):
+        return jsonify({"error": i18n.t("上一份 Follow-up 还在生成，等几秒再试")}), 409
+    try:
+        try:
+            data = pipeline.stage_followup(parent, relation=relation,
+                                           focus=(body.get("focus") or "").strip())
+        except Exception as exc:
+            return _fail(exc)
+        design = dict(data.get("design") or {})
+        design.update({
+            "parent_code": parent.get("code") or "",
+            "parent_question_id": parent_qid,
+            "relation_type": relation,
+            "paper_format": True,
+            "ai_interaction": False,
+            "original_visible": False,
+            "prompt_version": pipeline.FOLLOWUP_PROMPT_VERSION,
+        })
+        fid = store.create_followup(
+            parent_question_id=parent_qid,
+            parent_code=parent.get("code") or "",
+            relation_type=relation,
+            chapter=parent.get("chapter") or "",
+            title=(data.get("title") or "(无标题)").strip(),
+            statement=(data.get("statement") or "").strip(),
+            delivery=(data.get("delivery") or "").strip(),
+            solution=(data.get("solution") or "").strip(),
+            rubric=data.get("rubric") or [],
+            design=design,
+            source="followup_pipeline",
+            model=pipeline.current_model(),
+            status="draft",
+        )
+        f = store.get_followup(fid) or {}
+        return jsonify({
+            "ok": True,
+            "followup": f,
+            "statement_html": md.render(f.get("statement") or ""),
+            "solution_html": md.render(f.get("solution") or ""),
+            "parent_url": url_for("question", qid=parent_qid),
+        })
+    finally:
+        lock.release()
+
+
+@app.post("/api/gen/draft/<did>/save")
+def api_gen_save(did: str):
+    lock = _draft_lock(did)
+    if not lock.acquire(timeout=40):
+        return jsonify({"error": i18n.t("上一次入库还没结束，等几秒再点一次")}), 409
+    try:
+        return _save_locked(did)
+    finally:
+        lock.release()
+
+
+def _save_locked(did: str):
+    d = pipeline.load_draft(did)
+    if not d:
+        return jsonify({"error": i18n.t("草稿不存在或已过期")}), 404
+    q = d.get("question") or {}
+    anchors = q.get("anchors") or []
+    if not anchors:
+        return jsonify({"error": i18n.t("还没有锚点，入库后学生交的东西没法判")}), 400
+    sha = pipeline.content_sha(q)
+    prev = d.get("imported") or {}
+    if prev.get("qid") and prev.get("sha") == sha and store.get(prev["qid"]):
+        d["closed"] = True
+        d["closed_at"] = time.time()
+        pipeline.save_draft(did, d)
+        return jsonify({"ok": True, "id": prev["qid"], "already": True,
+                        "url": url_for("question", qid=prev["qid"])})
+    same = store.find_by_sha(sha)
+    if same:
+        d["imported"] = {"qid": same, "sha": sha, "ts": time.time()}
+        d["closed"] = True
+        d["closed_at"] = time.time()
+        pipeline.save_draft(did, d)
+        return jsonify({"ok": True, "id": same, "already": True,
+                        "url": url_for("question", qid=same)})
+    bad = pipeline.check_draft(q, pipeline.anchor_ctx(anchors),
+                               lo=120 if d.get("mode") == "composite" else 80,
+                               hi=800 if d.get("mode") == "composite" else 600) + \
+        pipeline.check_anchors(anchors) + \
+        pipeline.check_rules(q, d.get("rules") or []) + \
+        pipeline.check_checks(q.get("checks") or [], anchors)
+    if d.get("mode") == "composite":
+        try:
+            bad += pipeline.check_composite(q, d["theme"], pipeline.parse_nodes(d["nodes"]))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+    if bad:
+        return jsonify({"error": i18n.t("入库前复检没过，先回去改题面或重生成：") + "；".join(bad[:3]),
+                        "issues": bad}), 400
+    try:
+        meta = pipeline.stage_meta(q, anchors, q.get("checks") or [], d["chapter"], d["nodes"])
+    except Exception as e:
+        return _fail(e)
+    reqs = [r.get("text") if isinstance(r, dict) else str(r) for r in (meta.get("requirements") or [])]
+    maps = [(r.get("text"), r.get("maps_to")) for r in (meta.get("requirements") or []) if isinstance(r, dict)]
+    design = dict(meta.get("design") or {})
+    design.update({"nodes": d["nodes"], "maps_to": maps, "rules": d.get("rules") or [],
+                   "artifact": did})
+    def _pts(v):
+        try:
+            fv = float(v)
+            return int(fv) if fv.is_integer() else fv
+        except (TypeError, ValueError):
+            return None
+
+    scoring = [{"maps_to": r.get("maps_to"), "points": _pts(r.get("points")), "text": r.get("text")}
+               for r in (meta.get("requirements") or [])
+               if isinstance(r, dict) and _pts(r.get("points")) is not None]
+    if scoring:
+        design["scoring"] = scoring
+    if d.get("mode") == "composite":
+        design.update({"mode": "composite", "theme": d.get("theme"),
+                       "theme_title": d.get("theme_title"),
+                       "integration": q.get("integration") or {}})
+    if d.get("judgment"):
+        design["judgment"] = d["judgment"]
+    if d.get("cognitive"):
+        design["cognitive"] = d["cognitive"]
+    qid = store.create(
+        chapter=d["chapter"], title=q.get("title") or "(无标题)",
+        statement=q.get("statement") or "", requirements=reqs,
+        solution=q.get("solution") or "", design=design, source="pipeline",
+        model=d.get("model") or ai_helper.MODEL, status="draft", delivery=q.get("delivery") or "",
+        anchors=anchors, checks=q.get("checks") or [], ui=meta.get("ui") or {},
+        content_sha=sha)
+    d["imported"] = {"qid": qid, "sha": sha, "ts": time.time()}
+    d["closed"] = True
+    d["closed_at"] = time.time()
+    pipeline.save_draft(did, d)
+    return jsonify({"ok": True, "id": qid, "url": url_for("question", qid=qid)})
 
 
 @app.post("/api/questions")
@@ -784,12 +2694,12 @@ def api_create():
     body = request.get_json(silent=True) or {}
     code = (body.get("chapter") or "").strip()
     if not chapters.get(code):
-        return jsonify({"error": "章节不存在"}), 400
+        return jsonify({"error": i18n.t("章节不存在")}), 400
     q = body.get("question") or {}
     title = (q.get("title") or "").strip()
     stmt = (q.get("statement") or "").strip()
     if not title or not stmt:
-        return jsonify({"error": "标题和题面不能为空"}), 400
+        return jsonify({"error": i18n.t("标题和题面不能为空")}), 400
     reqs = q.get("requirements") or []
     if isinstance(reqs, str):
         reqs = [x.strip() for x in reqs.splitlines() if x.strip()]
@@ -800,19 +2710,50 @@ def api_create():
     return jsonify({"ok": True, "id": qid, "url": url_for("question", qid=qid)})
 
 
+@app.post("/api/followups/<fid>/edit")
+def api_followup_edit(fid: str):
+    """编辑已生成的纸面 Follow-up（题面/答案/rubric）。"""
+    f = store.get_followup(fid)
+    if not f:
+        return jsonify({"error": i18n.t("Follow-up 不存在")}), 404
+    parent = store.get(f.get("parent_question_id") or "")
+    if not parent:
+        return jsonify({"error": i18n.t("父题不存在")}), 404
+    body = request.get_json(silent=True) or {}
+    title = str(body.get("title") if body.get("title") is not None else f.get("title") or "").strip()
+    statement = str(body.get("statement") if body.get("statement") is not None else f.get("statement") or "").strip()
+    delivery = str(body.get("delivery") if body.get("delivery") is not None else f.get("delivery") or "").strip()
+    solution = str(body.get("solution") if body.get("solution") is not None else f.get("solution") or "").strip()
+    rubric = body.get("rubric") if isinstance(body.get("rubric"), list) else f.get("rubric") or []
+    design = f.get("design") or {}
+    check = {"title": title, "statement": statement, "delivery": delivery,
+             "solution": solution, "rubric": rubric, "design": design}
+    issues = pipeline.check_followup(check, parent, f.get("relation_type") or "follow_up")
+    if issues:
+        return jsonify({"error": i18n.t("Follow-up 修改没过检查：") + "；".join(issues[:3]),
+                        "issues": issues}), 400
+    if not store.update_followup(fid, title, statement, delivery, solution, rubric):
+        return jsonify({"error": i18n.t("保存失败")}), 500
+    f = store.get_followup(fid) or f
+    return jsonify({"ok": True, "followup": f,
+                    "statement_html": md.render(f.get("statement") or ""),
+                    "solution_html": md.render(f.get("solution") or ""),
+                    "parent_url": url_for("question", qid=parent["id"])})
+
+
 @app.post("/api/questions/<qid>/status")
 def api_status(qid: str):
     body = request.get_json(silent=True) or {}
     ok = store.set_status(qid, body.get("status") or "")
     if not ok:
-        return jsonify({"error": "状态非法或题目不存在"}), 400
+        return jsonify({"error": i18n.t("状态非法或题目不存在")}), 400
     return jsonify({"ok": True, "status": body.get("status")})
 
 
 @app.post("/api/questions/<qid>/delete")
 def api_delete(qid: str):
     if not store.delete(qid):
-        return jsonify({"error": "题目不存在"}), 404
+        return jsonify({"error": i18n.t("题目不存在")}), 404
     return jsonify({"ok": True})
 
 
@@ -872,14 +2813,14 @@ def api_gen_review(name: str):
     body = request.get_json(force=True, silent=True) or {}
     status = body.get("status")
     if status not in ("approved", "rejected"):
-        return jsonify({"ok": False, "error": "status 只能是 approved / rejected"}), 400
+        return jsonify({"ok": False, "error": i18n.t("status 只能是 approved / rejected")}), 400
     note = (body.get("note") or "").strip()[:500]
     if status == "rejected" and not note:
-        return jsonify({"ok": False, "error": "打回要写理由"}), 400
+        return jsonify({"ok": False, "error": i18n.t("打回要写理由")}), 400
     import time as _time
     payload = {"status": status, "checks": body.get("checks") or [], "note": note, "ts": _time.time()}
     if not review_mod.save_review(name, payload):
-        return jsonify({"ok": False, "error": "产物不存在"}), 404
+        return jsonify({"ok": False, "error": i18n.t("产物不存在")}), 404
     if status == "approved":
         got = review_mod.import_artifact(name)
         if not got.get("ok"):
@@ -888,52 +2829,17 @@ def api_gen_review(name: str):
     return jsonify({"ok": True})
 
 
-# ------------------------------------------------------------------ 文档兜底（GET/POST 都收）
-def _safe_doc(rel: str):
-    rel = (rel or "").strip().lstrip("/").replace(chr(92), "/")
-    if ".." in rel.split("/"):
-        return None
-    for root in DOC_ROOTS:
-        p = (root / rel).resolve()
-        try:
-            p.relative_to(root.resolve())
-        except ValueError:
-            continue
-        if p.exists() and p.is_file():
-            return p
-    return None
-
-
-@app.route("/docs", methods=["GET", "POST"])
-def docs_index():
-    items = []
-    for root in DOC_ROOTS:
-        if not root.exists():
-            continue
-        for f in sorted(root.rglob("*.md")):
-            items.append({"rel": f.relative_to(ROOT).as_posix(), "name": f.stem,
-                          "size": f.stat().st_size})
-    return render_template("docs_index.html", items=items)
-
-
-@app.route("/docs/<path:rel>", methods=["GET", "POST"])
-def docs_page(rel: str):
-    f = _safe_doc(rel) or _safe_doc("docs/" + rel) or _safe_doc("platform/" + rel)
-    if not f:
-        return ("没有这个文档", 404)
-    return render_template("docs_page.html", title=f.stem, rel=rel,
-                           body=md.render(f.read_text(encoding="utf-8")))
-
-
 @app.get("/api/health")
 def health():
-    return jsonify({"ok": True, "chapters": [c["code"] for c in chapters.CHAPTERS],
+    return jsonify({"ok": True, "chapters": [c["code"] for c in chapters.SITE_CHAPTERS],
                     "questions": store.counts(), "db": str(store.DB),
-                    "model": generator.MODEL, "has_key": bool(generator._env_key())})
+                    "model": ai_helper.MODEL, "has_key": bool(ai_helper._key())})
 
 
 def main():
-    app.run(host="127.0.0.1", port=int(os.environ.get("MATH_PORT", "5055")), debug=False)
+    # 本机开发默认只监听 127.0.0.1；搬到服务器上给别人用时设 MATH_HOST=0.0.0.0
+    app.run(host=os.environ.get("MATH_HOST", "127.0.0.1"),
+            port=int(os.environ.get("MATH_PORT", "5055")), debug=False, threaded=True)
 
 
 if __name__ == "__main__":

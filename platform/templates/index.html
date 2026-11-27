@@ -11,22 +11,22 @@
     <a class="btn ghost" href="{{ url_for('chapter', code='L01') }}">从 L01 开始</a>
   </div>
   <div class="stats">
-    <div><b>{{ chapters|length }}</b><span>章节</span></div>
+    <div><b>{{ lecture_count }}</b><span>讲正课</span></div>
     <div><b>{{ total }}</b><span>题目</span></div>
     <div><b>{{ chapters|map(attribute='node_count')|sum }}</b><span>知识节点</span></div>
   </div>
 </section>
 
-{% if papers %}
+{% if assignments %}
 <section class="paper-feature">
-  {% for p in papers %}
-  <a class="paper-banner" href="{{ url_for('paper', pid=p.id) }}">
+  {% for a in assignments %}
+  <a class="paper-banner" href="{{ url_for('grading_assignment', aid=a.id) }}">
     <div>
-      <span class="paper-kicker">套题 · {{ p.subtitle }}</span>
-      <h2>{{ p.title }}</h2>
-      <p>{{ p.description }}</p>
+      <span class="paper-kicker">作业 · {{ a.chapters|join(' + ') if a.chapters else '综合' }}</span>
+      <h2>{{ a.title }}</h2>
+      <p>{{ a.description }}</p>
     </div>
-    <span class="paper-open">打开套题 →</span>
+    <span class="paper-open">进复核批改 →</span>
   </a>
   {% endfor %}
 </section>
@@ -37,26 +37,17 @@
   <a class="chapter-card" href="{{ url_for('chapter', code=c.code) }}" style="--accent: {{ c.accent }}">
     <div class="chapter-top">
       <span class="chapter-code">{{ c.code }}</span>
-      <span class="chapter-count">{{ c.counts.total }} 题</span>
-    </div>
-    <h2>{{ c.cn }}</h2>
-    <p class="chapter-en">{{ c.en }}</p>
-    <p class="chapter-sum">{{ c.summary }}</p>
-    <div class="chapter-nodes">
-      {% for n in c.nodes[:4] %}<span class="chip">{{ n.title }}</span>{% endfor %}
-      {% if c.nodes|length > 4 %}<span class="chip more">+{{ c.nodes|length - 4 }}</span>{% endif %}
-    </div>
-    <div class="chapter-foot">
-      <span>{{ c.counts.active }} 已启用 · {{ c.counts.draft }} 草稿</span>
       <span class="arrow">→</span>
     </div>
+    <h2>{{ c.cn }}</h2>
+    <p class="chapter-sum">{{ c.summary }}</p>
   </a>
   {% endfor %}
 </section>
 
 <section class="note-card">
   <h2>题目从哪来</h2>
-  <p>题库按 L01–L03 三节组织。你可以手动录入，也可以让 AI 按「能力目标 + 判断节点 + 必须提交」的模板先出一份草稿，再人工审阅、启用。</p>
-  <p class="muted">当前草稿都来自候选题（K1–K6），尚未启用。选定之后我们再把它们转成正式题。</p>
+  <p>题库按 L01–L09 九讲组织；跨讲综合题放在 MIX（跨讲综合）里。每一讲都可以用「AI 出题」先生成草稿，再人工审阅、启用；也可以手动录入。</p>
+  <p class="muted">新章节目前没有默认题：生成后入库的题先是草稿，启用后才出现在学生练习区。</p>
 </section>
 {% endblock %}

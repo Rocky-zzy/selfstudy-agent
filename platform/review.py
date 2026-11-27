@@ -116,7 +116,6 @@ def import_artifact(name: str) -> dict:
         anchors=q.get("anchors") or [],
         checks=q.get("checks") or [],
         ui=q.get("ui") or {},
-        code=store.next_code("G"),
     )
     d["imported"] = {"qid": qid, "ts": __import__("time").time(), "artifact": name}
     (OUT / (name + ".json")).write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")

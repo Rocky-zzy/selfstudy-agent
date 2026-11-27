@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>作业平台管线：学生端插件 → 平台端</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --line: #e4e7ec;
+    --text: #101828;
+    --muted: #667085;
+    --faint: #98a2b3;
+    --band: #ffffff;
+    --band-line: #e4e7ec;
+    --accent-frontend: #2563eb;
+    --accent-cloud: #0e7490;
+    --accent-backend: #7e22ce;
+    --accent-security: #b42318;
+    --accent-external: #047857;
+    --chip: #f2f4f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115;
+      --card: #171a21;
+      --line: #262b36;
+      --text: #e6e8ee;
+      --muted: #98a2b3;
+      --faint: #667085;
+      --band: #13161c;
+      --band-line: #262b36;
+      --chip: #1d222c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: var(--text);
+    padding: 28px 20px 36px;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  .cap { margin: 0 0 12px 4px; }
+  .cap h1 { margin: 0; font-size: 22px; letter-spacing: .2px; }
+  .cap p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+  svg { display: block; width: 100%; height: auto; }
+  .band { fill: var(--band); stroke: var(--band-line); stroke-width: 1; }
+  .band-label { font-size: 13px; font-weight: 650; fill: var(--muted); letter-spacing: .3px; }
+  .node-title { font-size: 15px; font-weight: 650; fill: var(--text); }
+  .node-sub { font-size: 12px; fill: var(--muted); }
+  .edge { stroke: var(--faint); stroke-width: 1.6; fill: none; }
+  .edge-dashed { stroke-dasharray: 6 5; }
+  .edge-label { font-size: 11.5px; fill: var(--muted); }
+  .tag-bg { fill: var(--chip); }
+  .tag-tx { font-size: 10.5px; fill: var(--muted); }
+  .note { font-size: 12px; fill: var(--muted); }
+  @media print { body { background: #fff; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="cap">
+    <h1>作业平台管线：学生端插件 → 平台端</h1>
+    <p>学生在本地完成作业并生成一份签名文档，文档经 Canvas 进入平台；平台只负责收件、验收与人看的部分。</p>
+  </div>
+
+  <svg viewBox="0 0 1200 584" role="img" aria-label="作业平台双端流程图">
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="var(--faint)"/>
+      </marker>
+    </defs>
+
+    <!-- lane bands -->
+    <rect class="band" x="32" y="24" width="1136" height="280" rx="14"/>
+    <rect class="band" x="32" y="328" width="1136" height="200" rx="14"/>
+
+    <text class="band-label" x="48" y="50">学生端（插件 · 本地）</text>
+    <text class="band-label" x="48" y="354">平台端（服务器 · 教师 / 开发者）</text>
+
+    <!-- ============ student lane ============ -->
+    <g>
+      <rect x="48" y="74" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <rect x="48" y="74" width="4" height="76" rx="2" fill="var(--accent-frontend)"/>
+      <text class="node-title" x="66" y="106">安装与配置</text>
+      <text class="node-sub" x="66" y="128">学号 · 模型 key</text>
+    </g>
+    <g>
+      <rect x="238" y="74" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <rect x="238" y="74" width="4" height="76" rx="2" fill="var(--accent-cloud)"/>
+      <text class="node-title" x="256" y="106">同步作业包</text>
+      <text class="node-sub" x="256" y="128">题目 · 截止时间</text>
+    </g>
+    <g>
+      <rect x="428" y="74" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <rect x="428" y="74" width="4" height="76" rx="2" fill="var(--accent-backend)"/>
+      <rect class="tag-bg" x="524" y="84" width="44" height="18" rx="9"/>
+      <text class="tag-tx" x="534" y="97">受控</text>
+      <text class="node-title" x="446" y="106">作业模式</text>
+      <text class="node-sub" x="446" y="128">全量记录 · 可离线</text>
+    </g>
+    <g>
+      <rect x="618" y="74" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <rect x="618" y="74" width="4" height="76" rx="2" fill="var(--accent-security)"/>
+      <text class="node-title" x="636" y="106">提交</text>
+      <text class="node-sub" x="636" y="128">签名文档 · 交 Canvas</text>
+    </g>
+    <g>
+      <rect x="238" y="198" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)" stroke-dasharray="6 4"/>
+      <rect x="238" y="198" width="4" height="76" rx="2" fill="var(--accent-frontend)" opacity=".7"/>
+      <rect class="tag-bg" x="333" y="208" width="45" height="18" rx="9"/>
+      <text class="tag-tx" x="342" y="221">不上传</text>
+      <text class="node-title" x="256" y="230">练习模式</text>
+      <text class="node-sub" x="256" y="252">本地题库 · 本地判定</text>
+    </g>
+
+    <!-- ============ platform lane ============ -->
+    <g>
+      <rect x="618" y="378" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <rect x="618" y="378" width="4" height="76" rx="2" fill="var(--accent-backend)"/>
+      <text class="node-title" x="636" y="410">平台摄入</text>
+      <text class="node-sub" x="636" y="432">拉取 · 解析</text>
+    </g>
+    <g>
+      <rect x="808" y="378" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <rect x="808" y="378" width="4" height="76" rx="2" fill="var(--accent-security)"/>
+      <text class="node-title" x="826" y="410">验签与判重</text>
+      <text class="node-sub" x="826" y="432">答案分服务器重算</text>
+    </g>
+    <g>
+      <rect x="998" y="378" width="150" height="76" rx="10" fill="var(--card)" stroke="var(--line)"/>
+      <rect x="998" y="378" width="4" height="76" rx="2" fill="var(--accent-external)"/>
+      <text class="node-title" x="1016" y="410">教师批改</text>
+      <text class="node-sub" x="1016" y="432">开发者看全量数据</text>
+    </g>
+
+    <!-- ============ edges ============ -->
+    <line class="edge" x1="198" y1="112" x2="234" y2="112" marker-end="url(#arrow)"/>
+    <line class="edge" x1="388" y1="112" x2="424" y2="112" marker-end="url(#arrow)"/>
+    <text class="edge-label" x="406" y="100" text-anchor="middle">选作业</text>
+    <line class="edge" x1="578" y1="112" x2="614" y2="112" marker-end="url(#arrow)"/>
+
+    <line class="edge edge-dashed" x1="313" y1="150" x2="313" y2="194" marker-end="url(#arrow)"/>
+    <text class="edge-label" x="323" y="178">选练习</text>
+
+    <line class="edge" x1="693" y1="150" x2="693" y2="374" marker-end="url(#arrow)"/>
+    <text class="edge-label" x="705" y="268">上传 Canvas</text>
+
+    <line class="edge" x1="768" y1="416" x2="804" y2="416" marker-end="url(#arrow)"/>
+    <line class="edge" x1="958" y1="416" x2="994" y2="416" marker-end="url(#arrow)"/>
+    <text class="edge-label" x="786" y="404" text-anchor="middle">验收</text>
+    <text class="edge-label" x="976" y="404" text-anchor="middle">入库</text>
+
+    <!-- legend -->
+    <line class="edge" x1="48" y1="556" x2="78" y2="556"/>
+    <text class="note" x="86" y="560">主路径</text>
+    <line class="edge edge-dashed" x1="146" y1="556" x2="176" y2="556"/>
+    <text class="note" x="184" y="560">分支（不产生上传）</text>
+    <text class="note" x="1120" y="560" text-anchor="end">本地 agent · 平台只做验收</text>
+  </svg>
+</div>
+</body>
+</html>

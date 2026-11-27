@@ -16,7 +16,7 @@
       <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">自己试做</a>
     </div>
   </div>
-  <p class="muted small">不分套题：散题入口开始作答的也在这里。</p>
+  <p class="muted small">作业里做的和在练习区做的都在这张表里；同一学生同一道题只有一份作答。</p>
 
   {% if not rows %}
     <p class="muted">还没有人作答。</p>
@@ -28,22 +28,26 @@
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">状态</th>
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">锚点</th>
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">提交</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">AI 分</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">交互</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">批改</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">合计</th>
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)"></th>
     </tr>
     {% for r in rows %}
+    {% set fin = r.final or {} %}
     <tr>
       <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.external_id }}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
-        {% if r.paper_id %}<span class="muted small">套题</span>{% else %}<span class="muted small">散题</span>{% endif %}</td>
+        {% if r.assignment_id %}<span class="muted small">作业</span>{% else %}<span class="muted small">练习</span>{% endif %}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
         {{ '已提交' if r.sub_ts else '未提交' }}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
         {% if r.sub_ts %}✓ {{ r.n_ok }} · ✗ {{ r.n_bad }} · ? {{ r.n_manual }} · 缺 {{ r.missing_n }}{% else %}—{% endif %}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)" class="muted small">{{ r.submitted_fmt }}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.ai_score if r.ai_score is not none else '—' }}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.interaction_points if r.interaction_points is not none else '—' }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.status_label or (fin.status or '—') }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line)">
+        {% if fin.complete %}{{ "%.1f"|format(fin.total or 0) }}
+        {% elif r.sub_ts %}已知 {{ "%.1f"|format(fin.known or 0) }}<div class="muted small">待处理</div>
+        {% else %}—{% endif %}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
         <a href="{{ url_for('submission_detail', aid=r.attempt_id) }}">批改</a></td>
     </tr>

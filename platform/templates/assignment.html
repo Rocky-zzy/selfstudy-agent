@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ a.title }} · Math for AI{% endblock %}
+{% block body %}
+{% set roles = {'l01': 'L01 基础', 'l02': 'L02 基础', 'fusion': 'L01 × L02 融合'} %}
+<div style="max-width:1000px;margin:30px auto;padding:0 22px">
+  <p class="eyebrow" style="margin:0">作业</p>
+  <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">{{ a.title }}</h1>
+  <p class="muted">{{ a.description }}</p>
+  <p class="muted small">{{ a.chapters|join(' + ') if a.chapters else '' }} · 共 {{ items|length }} 题
+    · 已完成 {{ items|selectattr('done')|list|length }}</p>
+
+  {% for it in items %}
+  <div class="qcard" style="margin-top:12px">
+    <div class="qcard-top">
+      <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        {% if it.done %}<span class="status active">已交</span>
+        {% elif it.state and it.state.status == 'open' %}<span class="status draft">草稿</span>
+        {% else %}<span class="status">未开始</span>{% endif %}
+        {% if it.role %}<span class="chip">{{ roles.get(it.role, it.role) }}</span>{% endif %}
+      </span>
+      <span class="muted small">{{ it.q.code or '' }}</span>
+    </div>
+    <h3 style="margin:6px 0 8px">{{ it.q.title }}</h3>
+    <p class="qcard-preview">{{ it.q.preview }}</p>
+    <div class="qcard-foot">
+      <a class="link" href="{{ url_for('work_in_assignment', aid=a.id, qid=it.q.id) }}">
+        {{ '再看一遍 →' if it.done else '开始做 →' }}</a>
+    </div>
+  </div>
+  {% endfor %}
+  {% if not items %}<p class="muted">这次作业还没有题目。</p>{% endif %}
+</div>
+{% endblock %}

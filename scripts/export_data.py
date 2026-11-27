@@ -3,7 +3,7 @@
 
 用法：
     python scripts/export_data.py                 # 全平台
-    python scripts/export_data.py --paper paper_l01_l03_01
+    python scripts/export_data.py --assignment asg_l01_l02_01
 输出：exports/YYYYMMDD_HHMM/
 """
 from __future__ import annotations
@@ -43,7 +43,7 @@ def write_csv(path, rows, cols):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--paper", default="", help="只导某张套题；默认全平台")
+    ap.add_argument("--assignment", default="", help="只导某次作业；默认全平台")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
 
@@ -53,8 +53,8 @@ def main():
 
     c = sqlite3.connect(DB)
     c.row_factory = sqlite3.Row
-    where = "WHERE a.paper_id = ?" if args.paper else ""
-    params = (args.paper,) if args.paper else ()
+    where = "WHERE a.assignment_id = ?" if args.assignment else ""
+    params = (args.assignment,) if args.assignment else ()
     attempts = [dict(r) for r in c.execute(
         """SELECT a.*, s.anon AS student_anon, s.external_id AS student_ext,
                   q.code AS qcode, q.title AS qtitle, q.chapter AS chapter,
@@ -78,12 +78,12 @@ def main():
     write_csv(out / "01_students.csv", list(students.values()), ["student_anon", "external_id"])
 
     write_csv(out / "02_attempts.csv",
-              [{"attempt_id": a["id"], "student_anon": a["student_anon"], "paper": a["paper_id"],
+              [{"attempt_id": a["id"], "student_anon": a["student_anon"], "assignment": a["assignment_id"],
                 "question_code": a["qcode"], "question_title": a["qtitle"], "chapter": a["chapter"],
                 "started_at": iso(a["started_at"]), "submitted_at": iso(a["submitted_at"]),
                 "duration_s": int((a["submitted_at"] or 0) - a["started_at"]) if a["submitted_at"] else "",
                 "status": a["status"], "locked": a["locked"]} for a in attempts],
-              ["attempt_id", "student_anon", "paper", "question_code", "question_title", "chapter",
+              ["attempt_id", "student_anon", "assignment", "question_code", "question_title", "chapter",
                "started_at", "submitted_at", "duration_s", "status", "locked"])
 
     snaps = rows("SELECT * FROM snapshots WHERE attempt_id IN ({ids}) ORDER BY attempt_id, id")
@@ -141,6 +141,53 @@ def main():
               ["attempt_id", "points", "comment", "interaction_points", "interaction_comment",
                "interaction_tags", "grader", "ts"])
 
+    def has_table(name):
+        return bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                              (name,)).fetchone())
+
+    if has_table("ai_review_runs"):
+        ar = rows("SELECT * FROM ai_review_runs WHERE attempt_id IN ({ids})"
+                  " ORDER BY attempt_id, created_at")
+        write_csv(out / "13_ai_review_runs.csv",
+                  [{"attempt_id": r["attempt_id"], "revision_id": r["revision_id"],
+                    "ts": iso(r["created_at"]), "status": r["status"],
+                    "accepted": r["accepted"], "job_id": r["job_id"],
+                    "rubric_version": r["rubric_version"], "body_score": r["body_score"],
+                    "summary": r["summary"], "items": r["items_json"], "error": r["error"]}
+                   for r in ar],
+                  ["attempt_id", "revision_id", "ts", "status", "accepted", "job_id",
+                   "rubric_version", "body_score", "summary", "items", "error"])
+    if has_table("submission_revisions"):
+        sr = rows("SELECT * FROM submission_revisions WHERE attempt_id IN ({ids})"
+                  " ORDER BY attempt_id, seq")
+        write_csv(out / "14_submission_revisions.csv",
+                  [{"attempt_id": r["attempt_id"], "revision_id": r["id"], "seq": r["seq"],
+                    "ts": iso(r["created_at"]), "question_hash": r["question_hash"],
+                    "content_hash": r["content_hash"], "rubric_version": r["rubric_version"],
+                    "rubric_hash": r["rubric_hash"], "text": r["text"],
+                    "anchors": r["anchors_json"], "verdict": r["verdict_json"],
+                    "checks": r["checks_json"]} for r in sr],
+                  ["attempt_id", "revision_id", "seq", "ts", "question_hash", "content_hash",
+                   "rubric_version", "rubric_hash", "text", "anchors", "verdict", "checks"])
+    if has_table("item_grades"):
+        ig = rows("SELECT * FROM item_grades WHERE revision_id IN"
+                  " (SELECT id FROM submission_revisions WHERE attempt_id IN ({ids}))")
+        write_csv(out / "15_item_grades.csv",
+                  [{"revision_id": r["revision_id"], "kind": r["kind"], "item_id": r["item_id"],
+                    "verdict": r["verdict"], "reason": r["reason"], "grader": r["grader"],
+                    "ts": iso(r["ts"])} for r in ig],
+                  ["revision_id", "kind", "item_id", "verdict", "reason", "grader", "ts"])
+    if has_table("teacher_reviews"):
+        tr = rows("SELECT * FROM teacher_reviews WHERE revision_id IN"
+                  " (SELECT id FROM submission_revisions WHERE attempt_id IN ({ids}))")
+        write_csv(out / "16_teacher_reviews.csv",
+                  [{"revision_id": r["revision_id"], "status": r["status"],
+                    "comment": r["comment"], "answer_points": r["answer_points"],
+                    "grader": r["grader"], "ts": iso(r["ts"]),
+                    "superseded": r["superseded"]} for r in tr],
+                  ["revision_id", "status", "comment", "answer_points", "grader", "ts",
+                   "superseded"])
+
     qids = {a["question_id"] for a in attempts}
     qs = [dict(r) for r in c.execute(
         "SELECT * FROM questions WHERE id IN (%s)" % ",".join("?" * len(qids)), tuple(qids))] if qids else []
@@ -182,7 +229,7 @@ def main():
         after = [s for s in sn if first_ask and s["ts"] > first_ask]
         wide.append({
             "attempt_id": aid, "student_anon": a["student_anon"],
-            "question_code": a["qcode"], "paper": a["paper_id"],
+            "question_code": a["qcode"], "assignment": a["assignment_id"],
             "started_at": iso(a["started_at"]), "submitted_at": iso(a["submitted_at"]),
             "duration_s": int((a["submitted_at"] or 0) - a["started_at"]) if a["submitted_at"] else "",
             "submitted": int(bool(a["submitted_at"])),
@@ -204,7 +251,7 @@ def main():
             "missing_n": len(json.loads(sub.get("missing") or "[]")) if sub else "",
         })
     write_csv(out / "11_attempts_wide.csv", wide,
-              ["attempt_id", "student_anon", "question_code", "paper", "started_at", "submitted_at",
+              ["attempt_id", "student_anon", "question_code", "assignment", "started_at", "submitted_at",
                "duration_s", "submitted", "n_snapshots", "final_chars", "n_ask", "n_ai_replies",
                "levels", "first_ask_delay_s", "edits_after_first_ask", "n_check_runs",
                "n_check_fail", "check_all_pass", "anchor_score", "answer_score", "ai_total",
@@ -243,6 +290,10 @@ def main():
 | 10_questions.csv | 一道题的配置（锚点、校验、分值） |
 | 11_attempts_wide.csv | 宽表：一次作答一行，分数 + 过程指标 |
 | 12_check_runs_1row.csv | 每条校验按作答汇总 |
+| 13_ai_review_runs.csv | 一次 AI 批改历史（含 accepted / revision / 固定 item） |
+| 14_submission_revisions.csv | 一次提交冻结版本（题目/rubric/正文/checks 哈希） |
+| 15_item_grades.csv | 教师逐项改判 |
+| 16_teacher_reviews.csv | 教师整份复核结论 |
 
 ## 常用入口
 
@@ -258,7 +309,7 @@ def main():
 - verdict / anchors / payload 等列是 JSON 字符串，需要 json.loads；
 - 同一个 attempt 的 AI 判定可能被重跑（08 里以 ts 最新的一条为准）；
 - 学生的 external_id 是学号，属于个人信息，对外发表前要换成 anon。
-""" % (stamp, ("套题 " + args.paper) if args.paper else "全平台",
+""" % (stamp, ("作业 " + args.assignment) if args.assignment else "全平台",
        len(attempts), len(students), len(qs)), encoding="utf-8")
 
     (out / "00_codebook.md").write_text(

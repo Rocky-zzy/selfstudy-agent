@@ -31,7 +31,7 @@
     <div class="compare-label">学生视图 <span>学生只看到这一栏</span></div>
     <div class="md">{{ q.statement_html | safe }}</div>
     {% if q.delivery %}
-    <div class="delivery"><b>交付：</b>{{ q.delivery }}</div>
+    <div class="delivery md"><b>交付：</b>{{ q.delivery }}</div>
     {% endif %}
   </section>
 
@@ -43,6 +43,24 @@
     <ol class="req-list">
       {% for r in q.requirements %}<li>{{ r }}</li>{% endfor %}
     </ol>
+    {% if q.design and q.design.scoring %}
+    <div class="score-suggest">
+      <b>建议分值</b>
+      <span class="muted small">{% if EN %}Total {{ q.design.scoring | sum(attribute='points') }} pts (reference only; adjust per student){% else %}合计 {{ q.design.scoring | sum(attribute='points') }} 分（仅供参考，可按学生表现调整）{% endif %}</span>
+      <table><thead><tr><th>交付物</th><th>建议</th></tr></thead><tbody>
+      {% for s in q.design.scoring %}<tr><td>{{ s.text }}</td><td>{% if EN %}{{ s.points }} pts{% else %}{{ s.points }} 分{% endif %}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% elif q.requirements %}
+    {% set n = q.requirements | length %}
+    <div class="score-suggest">
+      <b>建议分值</b>
+      <span class="muted small">{% if EN %}Total 10 pts (even split across {{ n }} items; reference only){% else %}合计 10 分（按 {{ n }} 条均分，仅供参考）{% endif %}</span>
+      <table><thead><tr><th>评分依据</th><th>建议</th></tr></thead><tbody>
+      {% for r in q.requirements %}<tr><td>{{ r }}</td><td>{% if EN %}{{ (10 / n) | round(1) }} pts{% else %}{{ (10 / n) | round(1) }} 分{% endif %}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% endif %}
     {% endif %}
 
     {% if q.solution %}
@@ -57,16 +75,30 @@
       <summary>设计依据</summary>
       {% set labels = {'nodes':'节点','capability':'能力','cognitive':'认知活动','knowledge_type':'知识类型','judgment':'判断节点','ai_help':'AI 介入空间','student_judgment':'学生必须独立判断','evidence':'证据','risks':'预埋风险','shortcut_audit':'捷径审计','hidden_test':'隐藏测试'} %}
       <div class="design-grid">
-        {% for k, v in q.design.items() %}
+        {% for k, v in q.design.items() if k != 'scoring' %}
         <div class="design-row"><span class="design-key">{{ labels.get(k, k) }}</span><span class="design-val">{{ v | replace('**', '') }}</span></div>
         {% endfor %}
       </div>
     </details>
     {% endif %}
+
+    <section class="prose">
+      <h2>Follow-ups（纸面小测）</h2>
+      {% if followups %}
+      <ul>
+        {% for f in followups %}
+        <li><a href="{{ url_for('followup_detail', fid=f.id) }}">{{ f.id }} · {{ f.title }}</a>
+          <span class="muted small">{{ f.relation_type }} · {{ f.status }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">还没有 Follow-up。保存这道题后，可在 AI 出题页接着生成。</p>
+      {% endif %}
+    </section>
   </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ asset_url('app.js') }}"></script>
 {% endblock %}

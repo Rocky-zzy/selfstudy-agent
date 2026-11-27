@@ -1,0 +1,545 @@
+{
+  "scope": "mathforai-L06",
+  "lecture_title": "AIAA 2711 · L06 Backpropagation and Automatic Differentiation",
+  "kb": "data/kb_mathforai/chunks.jsonl",
+  "source_file": "Note 06 Backpropagation and Automatic Differentiation.pdf",
+  "pages": [
+    1,
+    6
+  ],
+  "cross_lecture": [
+    "L01: mv_product_columns · linear_mapping",
+    "L05: derivative · partial_derivative · chain_rule_partial · jacobian"
+  ],
+  "field_rationale": {
+    "prerequisites": "误差项 δ 是把链式法则压到网络上的结果，前置错一步后面全错",
+    "contrast": "反向传播 vs 自动微分（一个是网络的算法，一个是通用的链式法则实现）",
+    "misconceptions": "维度与转置是这一讲的重灾区（δ aᵀ vs a δᵀ）",
+    "subgoals": "误差项递归、训练五步、计算图反传都是程序性的",
+    "sources": "可回原文核对",
+    "evidence": "关键定义/定理的逐字原文"
+  },
+  "evidence": [
+    {
+      "page": "l06-p01",
+      "quote": "We need $\\frac{\\partial \\mathcal{L}(\\vec{y}, \\hat{y})}{\\partial W^{(\\ell)}}$, $\\frac{\\partial \\mathcal{L}(\\vec{y}, \\hat{y})}{\\partial \\vec{b}^{(\\ell)}}$ for any $\\ell \\in [1, L]$! ($y$ is complicated!)"
+    },
+    {
+      "page": "l06-p02",
+      "quote": "$$ \\frac{\\partial L(\\vec{y}, \\hat{\\vec{y}})}{\\partial W_{ij}^{(\\ell)}} = \\frac{\\partial \\vec{z}^{(\\ell)}}{\\partial W_{ij}^{(\\ell)}} \\cdot \\frac{\\partial L(\\vec{y}, \\hat{\\vec{y}})}{\\partial \\vec{z}^{(\\ell)}} \\quad (\\text{w.r.t. each element in } W) $$"
+    },
+    {
+      "page": "l06-p03",
+      "quote": "denoted by $\\vec{\\delta}^{(l)} = \\frac{\\partial L(\\vec{y}, \\hat{\\vec{y}})}{\\partial \\vec{z}^{(l)}} \\in \\mathbb{R}^{M_l \\times 1}$"
+    },
+    {
+      "page": "l06-p03",
+      "quote": "$$ = f'_l(\\vec{z}^{(l)}) \\odot (W^{(l+1)} \\vec{\\delta}^{(l+1)}) $$"
+    },
+    {
+      "page": "l06-p04",
+      "quote": "= \\vec{\\delta}^{(e)} (\\vec{a}^{(e-1)})^T."
+    },
+    {
+      "page": "l06-p04",
+      "quote": "Summarize: Procedure for training with backpropagation."
+    },
+    {
+      "page": "l06-p05",
+      "quote": "② if $f'_e(z) > 1 \\implies L \\uparrow, g^{(l)} \\to \\infty$ (grow exponentially!)"
+    },
+    {
+      "page": "l06-p05",
+      "quote": "$\\implies$ Automatic differentiation over computational graph."
+    },
+    {
+      "page": "l06-p06",
+      "quote": "$$ \\frac{\\partial f}{\\partial a} = \\frac{\\partial f}{\\partial b} \\cdot \\frac{\\partial b}{\\partial a} + \\frac{\\partial f}{\\partial c} \\cdot \\frac{\\partial c}{\\partial a} = \\frac{\\partial f}{\\partial b} \\cdot \\exp(a) + \\frac{\\partial f}{\\partial c} \\cdot 1 $$"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "fnn_notation",
+      "title": "前馈网络的记号（L、Mℓ、W、b、z、a）",
+      "keywords": [
+        "FNN",
+        "前馈网络",
+        "层数",
+        "神经元数",
+        "W^(l)",
+        "b^(l)",
+        "z^(l)",
+        "a^(l)",
+        "activation"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p01"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "activation_functions",
+        "error_term"
+      ],
+      "misconceptions": [
+        "把 $W^{(\\ell)}$ 的维度写成 $M_{\\ell-1}\\times M_\\ell$（应为 $M_\\ell\\times M_{\\ell-1}$）",
+        "把 $\\vec{z}^{(\\ell)}$ 和 $\\vec{a}^{(\\ell)}$ 混为一谈（z 是加权和，a 是激活后的输出）"
+      ],
+      "section": "0 · 记号"
+    },
+    {
+      "id": "activation_functions",
+      "title": "常见激活函数（sigmoid、tanh、ReLU、softplus、maxout）",
+      "keywords": [
+        "激活函数",
+        "sigmoid",
+        "logistic",
+        "tanh",
+        "ReLU",
+        "softplus",
+        "maxout",
+        "饱和"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p01"
+      ],
+      "prerequisites": [
+        "fnn_notation"
+      ],
+      "broader": "fnn_notation",
+      "contrast": [
+        "vanishing_gradient"
+      ],
+      "misconceptions": [
+        "把 sigmoid 与 tanh 当成同一个函数（tanh 取值 [-1,1]，sigmoid 取值 [0,1]）",
+        "以为 ReLU 处处可导（在 0 处不可导，只是次梯度可用）",
+        "把 softmax 与 softplus 混为一谈（softplus 是 $\\log(1+e^x)$）"
+      ],
+      "section": "0 · common activation function"
+    },
+    {
+      "id": "dz_dw",
+      "title": "∂z/∂W_ij：只在第 i 个位置是 a_j（其余为 0）",
+      "keywords": [
+        "dz/dW",
+        "稀疏",
+        "第 i 个位置",
+        "a_j",
+        "局部导数",
+        "单位向量"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p02"
+      ],
+      "prerequisites": [
+        "fnn_notation"
+      ],
+      "broader": "backprop_chain",
+      "contrast": [
+        "dz_db"
+      ],
+      "misconceptions": [
+        "以为 $\\partial \\vec{z}/\\partial W_{ij}$ 是个标量（它是 $M_\\ell\\times1$ 向量）",
+        "以为每个分量都有非零导数（只有第 i 个位置是 $a_j^{(\\ell-1)}$）"
+      ],
+      "section": "1 · ① dz/dW_ij"
+    },
+    {
+      "id": "dz_db",
+      "title": "∂z/∂b = I（bias 的局部导数是单位阵）",
+      "keywords": [
+        "dz/db",
+        "单位阵",
+        "identity",
+        "bias 导数",
+        "I_M"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p02"
+      ],
+      "prerequisites": [
+        "fnn_notation"
+      ],
+      "broader": "backprop_chain",
+      "contrast": [
+        "dz_dw"
+      ],
+      "misconceptions": [
+        "把 $\\partial \\vec{z}/\\partial \\vec{b}$ 当成 1（它是 $M_\\ell\\times M_\\ell$ 单位阵）",
+        "把 $\\partial L/\\partial \\vec{b}$ 也算成单位阵（单位阵在链式里消掉后结果就是 $\\vec{\\delta}$）"
+      ],
+      "section": "1 · ② dz/db"
+    },
+    {
+      "id": "error_term",
+      "title": "误差项 δ⁽ℓ⁾ = ∂L/∂z⁽ℓ⁾",
+      "keywords": [
+        "误差项",
+        "error term",
+        "delta",
+        "δ^(l)",
+        "损失对 z 的导数",
+        "反向信号"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p03"
+      ],
+      "prerequisites": [
+        "fnn_notation"
+      ],
+      "broader": "backprop_recursion",
+      "contrast": [
+        "weight_gradient",
+        "bias_gradient"
+      ],
+      "misconceptions": [
+        "把 δ 当成「损失本身」或「预测误差 y−ŷ」",
+        "把 δ 的维度写成 $M_\\ell\\times M_\\ell$（它是 $M_\\ell\\times1$ 向量）"
+      ],
+      "section": "1 · ③ error term"
+    },
+    {
+      "id": "backprop_chain",
+      "title": "逐元素链式法则：∂L/∂W_ij = ∂z/∂W_ij · ∂L/∂z",
+      "keywords": [
+        "链式法则",
+        "逐元素",
+        "backprop",
+        "W_ij 导数",
+        "拆成两段"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l06-p02",
+        "l06-p03"
+      ],
+      "prerequisites": [
+        "dz_dw",
+        "error_term"
+      ],
+      "broader": "backprop_recursion",
+      "contrast": [
+        "backprop_recursion"
+      ],
+      "misconceptions": [
+        "把乘法顺序写反导致维度对不上（应先 $\\partial\\vec{z}/\\partial W$、再乘 $\\partial L/\\partial\\vec{z}$）",
+        "忘了这是「对每个元素」的公式，直接套到整个矩阵上"
+      ],
+      "subgoals": [
+        {
+          "label": "把 ∂L/∂W_ij 拆成两个偏导相乘",
+          "source_line": "$$ \\frac{\\partial L(\\vec{y}, \\hat{\\vec{y}})}{\\partial W_{ij}^{(\\ell)}} = \\frac{\\partial \\vec{z}^{(\\ell)}}{\\partial W_{ij}^{(\\ell)}} \\cdot \\frac{\\partial L(\\vec{y}, \\hat{\\vec{y}})}{\\partial \\vec{z}^{(\\ell)}} \\quad (\\text{w.r.t. each element in } W) $$"
+        },
+        {
+          "label": "认出 ∂z/∂W_ij 只在第 i 个位置有 a_j",
+          "source_line": "$\\uparrow$ the $i$-th element is $a_j^{(\\ell-1)}$, 0 otherwise"
+        },
+        {
+          "label": "相乘得到 δᵢ aⱼ（第 (i,j) 个元素）",
+          "source_line": "= \\delta_i^{(l)} a_j^{(l-1)} \\Rightarrow \\text{the } (i,j)\\text{-th element}"
+        }
+      ],
+      "section": "1 · Backpropagation"
+    },
+    {
+      "id": "backprop_recursion",
+      "title": "误差项的递归：δ⁽ℓ⁾ = f′ ⊙ (W⁽ℓ⁺¹⁾ δ⁽ℓ⁺¹⁾)",
+      "keywords": [
+        "误差递归",
+        "delta 递归",
+        "反向传播",
+        "Hadamard",
+        "从后往前",
+        "layer l+1"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l06-p03"
+      ],
+      "prerequisites": [
+        "error_term",
+        "dz_dw",
+        "hadamard"
+      ],
+      "broader": null,
+      "contrast": [
+        "backprop_chain",
+        "autodiff"
+      ],
+      "misconceptions": [
+        "把递归方向写成从前往后（误差要从最后一层往回传）",
+        "把 $W^{(\\ell+1)}$ 写成 $W^{(\\ell)}$（误差用的是下一层的权重）",
+        "把 $f'$ 与 $W\\delta$ 的乘法当成矩阵乘（这里是逐元素 $\\odot$）"
+      ],
+      "subgoals": [
+        {
+          "label": "定义误差项 δ⁽ℓ⁾",
+          "source_line": "denoted by $\\vec{\\delta}^{(l)} = \\frac{\\partial L(\\vec{y}, \\hat{\\vec{y}})}{\\partial \\vec{z}^{(l)}} \\in \\mathbb{R}^{M_l \\times 1}$"
+        },
+        {
+          "label": "把 δ⁽ℓ⁾ 写成对 δ⁽ℓ⁺¹⁾ 的链式",
+          "source_line": "$$ \\vec{\\delta}^{(l)} = \\frac{\\partial \\vec{a}^{(l)}}{\\partial \\vec{z}^{(l)}} \\cdot \\frac{\\partial \\vec{z}^{(l+1)}}{\\partial \\vec{a}^{(l)}} \\cdot \\frac{\\partial L(\\vec{y}, \\hat{\\vec{y}})}{\\partial \\vec{z}^{(l+1)}} \\quad \\vec{\\delta}^{(l+1)} $$"
+        },
+        {
+          "label": "代入 ∂z/∂a = W⁽ℓ⁺¹⁾",
+          "source_line": "$$ \\frac{\\partial \\vec{z}^{(l+1)}}{\\partial \\vec{a}^{(l)}} = W^{(l+1)}"
+        },
+        {
+          "label": "代入 ∂a/∂z = diag(f′)",
+          "source_line": "$$ \\Rightarrow \\frac{\\partial \\vec{a}^{(l)}}{\\partial \\vec{z}^{(l)}} = \\frac{\\partial f_l(\\vec{z}^{(l)})}{\\partial \\vec{z}^{(l)}} = \\text{diag}([f'_{l_1}(\\vec{z}^{(l)}) \\dots f'_{l_{M_l}}(\\vec{z}^{(l)})]) $$"
+        },
+        {
+          "label": "合并成 f′ ⊙ (W δ) 的形式",
+          "source_line": "$$ = f'_l(\\vec{z}^{(l)}) \\odot (W^{(l+1)} \\vec{\\delta}^{(l+1)}) $$"
+        }
+      ],
+      "section": "1 · ③ δ 的递归"
+    },
+    {
+      "id": "hadamard",
+      "title": "Hadamard 积（逐元素相乘 ⊙）",
+      "keywords": [
+        "Hadamard",
+        "逐元素",
+        "elementwise",
+        "⊙",
+        "矩阵乘积的区别"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p03"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "outer_product"
+      ],
+      "misconceptions": [
+        "把 $\\odot$ 当成普通矩阵乘法",
+        "以为 $\\odot$ 要求两个矩阵同形之外的规则（它要求同形）"
+      ],
+      "section": "1 · Hadamard product"
+    },
+    {
+      "id": "outer_product",
+      "title": "外积 a ⊗ b = a bᵀ",
+      "keywords": [
+        "外积",
+        "outer product",
+        "a b^T",
+        "rank-1",
+        "矩阵化"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p04"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "hadamard"
+      ],
+      "misconceptions": [
+        "把外积与内积混为一谈（内积是标量，外积是矩阵）",
+        "把 $\\vec{a}\\vec{b}^T$ 写成 $\\vec{a}^T\\vec{b}$（维度完全不同）"
+      ],
+      "section": "1 · outer product"
+    },
+    {
+      "id": "weight_gradient",
+      "title": "权重梯度 ∂L/∂W = δ aᵀ（外积）",
+      "keywords": [
+        "权重梯度",
+        "dL/dW",
+        "delta a^T",
+        "外积",
+        "矩阵形式"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p03",
+        "l06-p04"
+      ],
+      "prerequisites": [
+        "error_term",
+        "outer_product"
+      ],
+      "broader": "training_procedure",
+      "contrast": [
+        "bias_gradient",
+        "backprop_chain"
+      ],
+      "misconceptions": [
+        "把顺序写成 $\\vec{a}\\vec{\\delta}^T$（应为 $\\vec{\\delta}\\vec{a}^T$，维度才对）",
+        "忘记转置：写成 $\\vec{\\delta}\\vec{a}$（维度乘不起来）"
+      ],
+      "section": "1 · ④ ∂L/∂W"
+    },
+    {
+      "id": "bias_gradient",
+      "title": "偏置梯度 ∂L/∂b = δ",
+      "keywords": [
+        "偏置梯度",
+        "dL/db",
+        "delta",
+        "bias 更新"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p04"
+      ],
+      "prerequisites": [
+        "error_term",
+        "dz_db"
+      ],
+      "broader": "training_procedure",
+      "contrast": [
+        "weight_gradient"
+      ],
+      "misconceptions": [
+        "把 $\\partial L/\\partial \\vec{b}$ 也写成外积（它就是 $\\vec{\\delta}$ 本身）",
+        "对每个样本的 $\\vec{\\delta}$ 求平均时忘了除以 batch 大小"
+      ],
+      "section": "1 · ④ ∂L/∂b"
+    },
+    {
+      "id": "training_procedure",
+      "title": "反向传播训练五步",
+      "keywords": [
+        "训练流程",
+        "五步",
+        "forward",
+        "backward",
+        "update",
+        "梯度下降"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l06-p04"
+      ],
+      "prerequisites": [
+        "backprop_recursion",
+        "weight_gradient",
+        "bias_gradient"
+      ],
+      "broader": null,
+      "contrast": [
+        "autodiff"
+      ],
+      "misconceptions": [
+        "把前向与反向的顺序弄反（先前向算 z、a，再反向算 δ）",
+        "算完梯度就直接「更新」而忘了学习率/优化器"
+      ],
+      "subgoals": [
+        {
+          "label": "取一个训练样本",
+          "source_line": "(1) select data from the training set $(\\vec{x}^{(n)}, y^{(n)})$"
+        },
+        {
+          "label": "前向算出每层的 z 与 a",
+          "source_line": "(2) Feed forward computation of each activation $\\vec{z}^{(e)}$ and net activation $\\vec{a}^{(e)}$"
+        },
+        {
+          "label": "反向逐层算误差 δ",
+          "source_line": "(3) Compute error $\\vec{\\delta}^{(e)}$ on each layer via backpropagation."
+        },
+        {
+          "label": "算每层的 ∂L/∂W 与 ∂L/∂b",
+          "source_line": "\\begin{cases} \\frac{\\partial L(y^{(n)}, \\hat{y}^{(n)})}{\\partial W^{(e)}} = \\delta^{(e)} \\cdot (\\vec{a}^{(e-1)})^T \\\\ \\frac{\\partial L(y^{(n)}, \\hat{y}^{(n)})}{\\partial \\vec{b}} = \\vec{\\delta}^{(e)} \\end{cases}"
+        },
+        {
+          "label": "按梯度更新 W 与 b",
+          "source_line": "(5) Update $W$ and $\\vec{b}$ based on the gradient. (to be discussed)"
+        }
+      ],
+      "section": "1 · Procedure for training"
+    },
+    {
+      "id": "vanishing_gradient",
+      "title": "梯度消失 / 爆炸（连乘 f′ 的后果）",
+      "keywords": [
+        "梯度消失",
+        "vanishing gradient",
+        "梯度爆炸",
+        "exploding",
+        "连乘",
+        "深层网络",
+        "clipping",
+        "batch norm"
+      ],
+      "type": "concept",
+      "sources": [
+        "l06-p04",
+        "l06-p05"
+      ],
+      "prerequisites": [
+        "backprop_recursion"
+      ],
+      "broader": null,
+      "contrast": [
+        "activation_functions"
+      ],
+      "misconceptions": [
+        "以为只有 sigmoid 会梯度消失（任何 $|f'|<1$ 的激活函数连乘都会）",
+        "把梯度消失与梯度爆炸当成同一个方向的问题（一个趋 0、一个趋 ∞）",
+        "以为层数越多梯度一定越小（取决于 $f'$ 与 $W$ 的谱）"
+      ],
+      "section": "2 · Vanishing Gradient"
+    },
+    {
+      "id": "autodiff",
+      "title": "自动微分：在计算图上反向传播",
+      "keywords": [
+        "自动微分",
+        "automatic differentiation",
+        "计算图",
+        "computational graph",
+        "反向模式",
+        "链式法则"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l06-p05",
+        "l06-p06"
+      ],
+      "prerequisites": [
+        "backprop_chain",
+        "hadamard"
+      ],
+      "broader": null,
+      "contrast": [
+        "backprop_recursion",
+        "training_procedure"
+      ],
+      "misconceptions": [
+        "把自动微分当成数值差分（它是精确的链式法则，不是近似）",
+        "把自动微分当成符号求导（它不展开解析式，而是逐节点算数值）",
+        "忘了多条路径要相加（同一节点被多次使用时）"
+      ],
+      "subgoals": [
+        {
+          "label": "把函数拆成基本运算并连成计算图",
+          "source_line": "$\\implies$ Automatic differentiation over computational graph."
+        },
+        {
+          "label": "对每个基本运算求局部导数",
+          "source_line": "$\\frac{\\partial a}{\\partial x} = 2x ; \\frac{\\partial b}{\\partial a} = \\exp(a) ; \\frac{\\partial c}{\\partial a} = 1, \\frac{\\partial c}{\\partial b} = 1 ; \\frac{\\partial d}{\\partial c} = \\frac{1}{2\\sqrt{c}} ; \\frac{\\partial e}{\\partial c} = -\\sin(c) ;$"
+        },
+        {
+          "label": "反向按路径把局部导数相乘再相加",
+          "source_line": "$$ \\frac{\\partial f}{\\partial a} = \\frac{\\partial f}{\\partial b} \\cdot \\frac{\\partial b}{\\partial a} + \\frac{\\partial f}{\\partial c} \\cdot \\frac{\\partial c}{\\partial a} = \\frac{\\partial f}{\\partial b} \\cdot \\exp(a) + \\frac{\\partial f}{\\partial c} \\cdot 1 $$"
+        },
+        {
+          "label": "代入具体 x 值得到数值导数",
+          "source_line": "$$ \\frac{\\partial f}{\\partial x} = \\frac{\\partial f}{\\partial a} \\cdot \\frac{\\partial a}{\\partial x} = \\frac{\\partial f}{\\partial a} \\cdot 2x = \\frac{\\partial f}{\\partial c}(\\exp(a)+1) \\cdot 2x $$"
+        }
+      ],
+      "section": "3 · Automatic Differentiation"
+    }
+  ]
+}

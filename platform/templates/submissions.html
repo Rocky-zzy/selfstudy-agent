@@ -33,25 +33,25 @@ a.rowlink{color:var(--accent)}
 {% block body %}
 <div class="sub-wrap">
   <div class="sub-head">
-    <p class="eyebrow">教师视图 · 提交与批改</p>
+    <p class="eyebrow">教师视图 · 作业复核批改</p>
     <h1>{{ p.title }}</h1>
     <div class="meta">共 {{ n_total }} 次作答 · {{ n_submitted }} 次已提交 ·
-      待 AI 判 {{ counts.todo_ai }} · 待批交互 {{ counts.todo_interaction }}
-      &nbsp;·&nbsp; <a class="rowlink" href="{{ url_for('paper_teacher', pid=p.id) }}">题面与评分依据</a>
+      待 AI 判 {{ counts.todo_ai }} · 待复核 {{ counts.todo_review }} · 待批交互 {{ counts.todo_interaction }}
     </div>
     <div class="tabs">
       <a class="{{ 'on' if f=='all' }}" href="?f=all">全部<span class="n">{{ counts.all }}</span></a>
       <a class="{{ 'on' if f=='submitted' }}" href="?f=submitted">已提交<span class="n">{{ counts.submitted }}</span></a>
       <a class="{{ 'on' if f=='todo_ai' }}" href="?f=todo_ai">待 AI 判<span class="n">{{ counts.todo_ai }}</span></a>
+      <a class="{{ 'on' if f=='todo_review' }}" href="?f=todo_review">待复核<span class="n">{{ counts.todo_review }}</span></a>
       <a class="{{ 'on' if f=='todo_interaction' }}" href="?f=todo_interaction">待批交互<span class="n">{{ counts.todo_interaction }}</span></a>
-      <button class="btn-ai" id="btnReviewAll">给未判的跑 AI（最多 20 份）</button>
-      <a class="btn-ai" href="{{ url_for('export_scores', pid=p.id) }}">导出成绩 CSV</a>
+      <button class="btn-ai" id="btnReviewAll">批量补判未完成/失败（入队）</button>
+      <a class="btn-ai" href="{{ url_for('export_scores', aid=p.id) }}">导出成绩 CSV</a>
       <a class="btn-ai" href="{{ url_for('export_dataset') }}">导出分析数据集（zip）</a>
     </div>
     <div class="tabs" style="margin-top:-6px">
       <span class="weak" style="font-size:12.5px;align-self:center">按题：</span>
       <a class="{{ 'on' if not qcode }}" href="?f={{ f }}">全部题</a>
-      {% for c in ['P1','P2','P3','P4','P5','P6'] %}
+      {% for c in codes %}
       <a class="{{ 'on' if qcode==c }}" href="?f={{ f }}&q={{ c }}">{{ c }}</a>
       {% endfor %}
       {% if qcode and queue_next %}
@@ -64,40 +64,44 @@ a.rowlink{color:var(--accent)}
   <table class="sub-table">
     <thead>
       <tr>
-        <th>学号</th><th>题</th><th>状态</th><th>锚点+作答(AI)</th><th>交互(教师)</th>
-        <th>锚点</th><th>缺项</th><th>合计</th><th>开始</th><th>提交</th><th></th>
+        <th>学号</th><th>题</th><th>状态</th><th>锚点</th><th>正文</th><th>交互(教师)</th>
+        <th>复核</th><th>缺项</th><th>合计</th><th>开始</th><th>提交</th><th></th>
       </tr>
     </thead>
     <tbody>
     {% for r in rows %}
+      {% set fin = r.final or {} %}
+      {% set st = fin.status or 'pending' %}
       <tr>
         <td>{{ r.external_id }}</td>
         <td>{{ r.code }} · {{ r.title }}</td>
-        <td>{% if r.sub_ts %}<span class="st done">已提交</span>{% else %}<span class="st open">进行中</span>{% endif %}</td>
+        <td>{% if r.sub_ts %}<span class="st {{ 'done' if st=='completed' else ('todo' if st in ('failed','needs_review') else 'open') }}">{{ r.status_label or st }}</span>{% else %}<span class="st open">进行中</span>{% endif %}</td>
         <td class="num">
-          {% if r.ai_ts %}
-            <b>{{ "%.1f"|format(r.ai_score or 0) }}</b><span class="weak"> / {{ "%.0f"|format(r.ai_max) }}</span>
-          {% elif r.ai_error %}
-            <span class="st todo">判定失败</span>
-          {% elif r.sub_ts %}
-            <span class="weak">待判</span>
-          {% else %}—{% endif %}
+          {% if (fin.anchor or {}).known is not none %}<b>{{ "%.1f"|format(fin.anchor.known) }}</b><span class="weak"> / {{ "%.0f"|format(fin.anchor.max or 4) }}</span>
+          {% else %}<span class="weak">—</span>{% endif %}
         </td>
         <td class="num">
-          {% if r.interaction_points is not none %}
-            <b>{{ "%.1f"|format(r.interaction_points) }}</b><span class="weak"> / {{ "%.0f"|format(r.imax) }}</span>
+          {% if (fin.body or {}).known is not none %}<b>{{ "%.1f"|format(fin.body.known) }}</b><span class="weak"> / {{ "%.0f"|format(fin.body.max or 3) }}</span>
+          {% else %}<span class="weak">—</span>{% endif %}
+        </td>
+        <td class="num">
+          {% if (fin.interaction or {}).points is not none %}
+            <b>{{ "%.1f"|format(fin.interaction.points) }}</b><span class="weak"> / {{ "%.0f"|format(fin.interaction.max or 3) }}</span>
           {% elif r.sub_ts %}<span class="weak">待批</span>{% else %}—{% endif %}
         </td>
-        <td class="num">
-          {% if r.n_ok %}<span class="ok">{{ r.n_ok }}✓</span>{% endif %}
-          {% if r.n_bad %}<span class="bad">{{ r.n_bad }}✗</span>{% endif %}
-          {% if r.n_manual %}<span class="manual">{{ r.n_manual }}?</span>{% endif %}
-          {% if not (r.n_ok or r.n_bad or r.n_manual) %}—{% endif %}
+        <td>
+          {% if fin.review_status == 'ok' %}<span class="st done">准</span>
+          {% elif fin.review_status == 'partial' %}<span class="st todo">有偏差</span>
+          {% elif fin.review_status == 'wrong' %}<span class="st done" style="color:var(--danger)">判错</span>
+          {% elif r.sub_ts %}<span class="weak">待复核</span>{% else %}—{% endif %}
         </td>
         <td class="num">{{ r.missing_n }}</td>
         <td class="num">
-          {% if r.sub_ts and r.ai_ts and r.interaction_points is not none %}
-            <b>{{ "%.1f"|format((r.ai_score or 0) + (r.interaction_points or 0)) }}</b><span class="weak"> / {{ "%.0f"|format(r.points or 10) }}</span>
+          {% if fin.complete %}
+            <b>{{ "%.1f"|format(fin.total or 0) }}</b><span class="weak"> / {{ "%.0f"|format(fin.possible or r.points or 10) }}</span>
+          {% elif r.sub_ts %}
+            <span class="weak">已知 {{ "%.1f"|format(fin.known or 0) }} / {{ "%.0f"|format(fin.possible or 10) }}</span>
+            <div class="weak small">待处理</div>
           {% else %}—{% endif %}
         </td>
         <td class="weak">{{ r.started_fmt }}</td>
@@ -118,12 +122,12 @@ a.rowlink{color:var(--accent)}
   if (!btn) return;
   btn.addEventListener('click', function () {
     btn.disabled = true;
-    btn.textContent = '跑 AI 中…（可能几十秒）';
-    fetch('{{ url_for("api_teacher_review_missing", pid=p.id) }}', { method: 'POST' })
+    btn.textContent = '入队中…';
+    fetch('{{ url_for("api_teacher_review_missing", aid=p.id) }}', { method: 'POST' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        btn.textContent = '完成：判了 ' + (j.reviewed || 0) + ' 份，还剩 ' + (j.remaining || 0);
-        setTimeout(function () { location.reload(); }, 800);
+        btn.textContent = '已入队 ' + (j.queued || 0) + ' 份，跳过 ' + (j.skipped || 0);
+        setTimeout(function () { location.reload(); }, 900);
       })
       .catch(function () { btn.disabled = false; btn.textContent = '失败，重试'; });
   });

@@ -1,0 +1,1180 @@
+{
+  "scope": "mathforai-cross",
+  "kb": "data/kb_mathforai/chunks.jsonl",
+  "edge_types": {
+    "prerequisite": "跨讲前置：讲 to 之前要先会 from",
+    "application": "from 是 to 用到的工具/方法/结论",
+    "generalization": "from 是 to 的推广（to 是 from 的特例）",
+    "special_case": "from 是 to 的特例",
+    "contrast": "两者容易混，适合成对复习（方向只表示先想起哪一个）",
+    "analogy": "结构同形，可类比迁移（不表示先后）"
+  },
+  "themes": [
+    {
+      "id": "geometric_chain",
+      "title": "几何主线：从「长度」到「最近点」再到「最优低秩近似」",
+      "goal": "把 L01 的向量空间、L02 的内积、L03 的投影、L04 的低秩近似串成同一套「正交/投影」语言。",
+      "path": [
+        [
+          "L01",
+          "vector_space"
+        ],
+        [
+          "L02",
+          "inner_product"
+        ],
+        [
+          "L02",
+          "orthogonality"
+        ],
+        [
+          "L03",
+          "least_squares"
+        ],
+        [
+          "L03",
+          "projection_matrix"
+        ],
+        [
+          "L04",
+          "low_rank_approximation"
+        ]
+      ],
+      "hooks": [
+        "给出三种等价写法（min‖x−Bλ‖、Bᵀ(x−Bλ)=0、P=B(BᵀB)⁻¹Bᵀ），让学生证明它们说的是同一个最近点。",
+        "低秩近似也是投影：说明 Â(k) 是把 A 投影到「秩 ≤ k 的矩阵子空间」，并写出这个子空间上的内积。",
+        "反例题：把 B 换成列相关的矩阵，(BᵀB)⁻¹ 不存在——此时最近点还唯一吗？投影矩阵该怎么修？"
+      ]
+    },
+    {
+      "id": "decomposition_chain",
+      "title": "分解主线：谱定理 → 特征分解 → SVD → 低秩 → Cholesky",
+      "goal": "同一张矩阵的四种「拆法」，比较各自的存在条件与几何意义（换基-拉伸-换基 / 旋转-拉伸-旋转 / 三角）。",
+      "path": [
+        [
+          "L02",
+          "orthogonal_matrix"
+        ],
+        [
+          "L04",
+          "spectral_theorem"
+        ],
+        [
+          "L04",
+          "eigendecomposition"
+        ],
+        [
+          "L04",
+          "svd"
+        ],
+        [
+          "L04",
+          "low_rank_approximation"
+        ],
+        [
+          "L04",
+          "cholesky"
+        ]
+      ],
+      "hooks": [
+        "给定一个 2×2 对称正定矩阵，分别写谱分解、SVD、Cholesky，并验证 A=PDPᵀ=UΣVᵀ=LLᵀ。",
+        "反例题：举一个非对称矩阵，说明特征分解可以不存在、但 SVD 一定存在；再问「可对角化」与「满秩」的关系。",
+        "综合题：用 SVD 证明 ‖A‖₂=σ₁，再用它说明低秩近似的误差为什么是 σ_{k+1}。"
+      ]
+    },
+    {
+      "id": "gradient_chain",
+      "title": "梯度主线：梯度 → 误差项 → 反向传播 → 梯度下降",
+      "goal": "把 L05 的链式法则落到 L06 的网络结构上，再到 L07 的迭代更新——一条「求导→传回去→走一步」的流水线。",
+      "path": [
+        [
+          "L05",
+          "gradient"
+        ],
+        [
+          "L06",
+          "error_term"
+        ],
+        [
+          "L06",
+          "backprop_chain"
+        ],
+        [
+          "L06",
+          "weight_gradient"
+        ],
+        [
+          "L07",
+          "gradient_descent"
+        ],
+        [
+          "L07",
+          "momentum"
+        ]
+      ],
+      "hooks": [
+        "对一个两层网络手算 ∂L/∂W⁽¹⁾：先写 δ⁽¹⁾，再写外积，最后写一步更新。",
+        "比较反向传播与自动微分：同一函数分别用计算图反传和手写链式法则，结果应一致（维度也要对）。",
+        "设计一个梯度消失的例子（sigmoid 深层），说明动量/SGD 各能缓解哪一部分问题。"
+      ]
+    },
+    {
+      "id": "probability_information_chain",
+      "title": "概率—信息主线：期望 → 熵 → KL → 训练目标",
+      "goal": "说明「熵/交叉熵/KL」不是新公理，都是对 −log p 取期望；再解释为什么训练只需最小化交叉熵。",
+      "path": [
+        [
+          "L08",
+          "expectation"
+        ],
+        [
+          "L09",
+          "entropy"
+        ],
+        [
+          "L09",
+          "kl_divergence"
+        ],
+        [
+          "L07",
+          "optimization_setup"
+        ]
+      ],
+      "hooks": [
+        "给定真实分布 p 与模型 q：算 H(p)、H(p,q)、KL(p,q)，并证明最小化 H(p,q) 等价于最小化 KL(p,q)。",
+        "举一个 KL(p,q)≠KL(q,p) 的例子，说明「KL 不是距离」，再解释它为什么仍能当损失。",
+        "用高斯参数化 p、q 推导 KL 的闭式——需要 L08 的多元高斯与协方差。"
+      ]
+    },
+    {
+      "id": "sampling_chain",
+      "title": "采样主线：高斯 → 线性变换 → 从 N(0,I) 采样 → Cholesky",
+      "goal": "把「协方差传播」和「矩阵分解」接起来：怎么把标准正态变成任意 N(μ,Σ)。",
+      "path": [
+        [
+          "L08",
+          "gaussian"
+        ],
+        [
+          "L08",
+          "gaussian_linear_transform"
+        ],
+        [
+          "L08",
+          "gaussian_sampling"
+        ],
+        [
+          "L04",
+          "cholesky"
+        ]
+      ],
+      "hooks": [
+        "从 N(0,I) 生成 N(μ,Σ)：写出 A、验证 AAᵀ=Σ，并用 Cholesky 求 A。",
+        "证明 y=Ax+μ 的均值与协方差（L08 仿射变换公式），再与 L04 的特征分解解释「旋转-拉伸-旋转」。",
+        "反例题：A 不满秩时，生成分布的支撑集是什么？此时 Σ 还正定吗？"
+      ]
+    },
+    {
+      "id": "convexity_chain",
+      "title": "凸性主线：凸集/凸函数 → 二次规划 → 谱判据",
+      "goal": "从凸集/凸函数走到 QP，再回到 L04 的谱判据：Hessian 半正定 ⇔ 特征值非负；QP 的对偶要用 Q 可逆。",
+      "path": [
+        [
+          "L07",
+          "convex_set"
+        ],
+        [
+          "L07",
+          "convex_function"
+        ],
+        [
+          "L07",
+          "quadratic_programming"
+        ],
+        [
+          "L04",
+          "spd_positive_eigenvalues"
+        ],
+        [
+          "L04",
+          "spectral_theorem"
+        ]
+      ],
+      "hooks": [
+        "用二阶判据判断二次型凸性：Hessian=Q，Q 正定 ⇔ 凸——证明里要用 L04 的特征值全正。",
+        "反例题：给一个局部最优不唯一的非凸函数，说明「凸 ⇒ 局部即全局」不能反推。",
+        "QP 对偶推导中「Q 可逆」等价于 Q 的哪个谱性质？如果 Q 只是半正定，对偶还成立吗？"
+      ]
+    },
+    {
+      "id": "distance_chain",
+      "title": "距离主线：范数 → 距离 → 度量 → Wasserstein",
+      "goal": "对照三条度量公理，检查 KL、JS、Wasserstein 谁才算「距离」，并回到 L03 的最近点。",
+      "path": [
+        [
+          "L02",
+          "norm"
+        ],
+        [
+          "L02",
+          "distance"
+        ],
+        [
+          "L02",
+          "metric"
+        ],
+        [
+          "L09",
+          "wasserstein_distance"
+        ]
+      ],
+      "hooks": [
+        "判断四个量（ℓ1 距离、KL、JS、Wasserstein）哪些是度量，逐条对照正定/对称/三角不等式。",
+        "两个无交集的分布：算 KL、JS、W₁，解释为什么只有 W₁ 还能给出有意义的梯度。",
+        "把离散 W₁ 写成线性规划（连到 L07 的 LP），说明「搬土」的约束是什么。"
+      ]
+    },
+    {
+      "id": "affine_chain",
+      "title": "仿射主线：子空间 → 仿射子空间 → 仿射投影 → 最近点",
+      "goal": "解释「平移」为什么破坏子空间结构、又如何通过「先减 x₀ 再投回」被救回来。",
+      "path": [
+        [
+          "L01",
+          "subspace"
+        ],
+        [
+          "L01",
+          "affine_space"
+        ],
+        [
+          "L03",
+          "affine_projection"
+        ],
+        [
+          "L03",
+          "least_squares"
+        ]
+      ],
+      "hooks": [
+        "仿射子空间上的最近点：证明 π_L(y)=x₀+π_U(y−x₀)，并说明 x₀ 的几何作用。",
+        "反例题：x₀∉U 时 L 不是子空间，但 L 上的最近点仍唯一——为什么？",
+        "把 y=Wx+b 看成仿射映射：b 平移会改变方向空间吗？连到 L01 的仿射映射定义。"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": [
+        "L01",
+        "vector_space"
+      ],
+      "to": [
+        "L02",
+        "norm"
+      ],
+      "type": "prerequisite",
+      "why": "范数定义在向量空间 V 上；没有 V、加法与数乘，就谈不上「长度」。",
+      "anchors": [
+        "l01-p02",
+        "l02-p01"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "vector_space"
+      ],
+      "to": [
+        "L02",
+        "inner_product"
+      ],
+      "type": "prerequisite",
+      "why": "内积是 V×V→ℝ 的映射，双线性/对称/正定三条都以向量空间运算为前提。",
+      "anchors": [
+        "l01-p02",
+        "l02-p02"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "inner_product"
+      ],
+      "to": [
+        "L03",
+        "least_squares"
+      ],
+      "type": "application",
+      "why": "「最近点」的判据 ⟨x−π_U(x),b⟩=0 就是直接拿内积写的正交条件。",
+      "anchors": [
+        "l02-p02",
+        "l03-p01"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "orthogonality"
+      ],
+      "to": [
+        "L03",
+        "least_squares"
+      ],
+      "type": "application",
+      "why": "残差与整个 U 正交，是「正交」概念从两个向量推广到向量与子空间。",
+      "anchors": [
+        "l02-p07",
+        "l03-p01"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "orthogonality"
+      ],
+      "to": [
+        "L03",
+        "orthogonal_projection"
+      ],
+      "type": "prerequisite",
+      "why": "正交投影要求投影矩阵对称（Pᵀ=P），对称性的来源正是内积的正交关系。",
+      "anchors": [
+        "l02-p07",
+        "l03-p02"
+      ]
+    },
+    {
+      "from": [
+        "L03",
+        "rotation"
+      ],
+      "to": [
+        "L02",
+        "orthogonal_matrix"
+      ],
+      "type": "special_case",
+      "why": "旋转矩阵满足 RᵀR=I、保持长度与夹角，是正交矩阵的典型特例。",
+      "anchors": [
+        "l03-p04",
+        "l02-p07"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "basis"
+      ],
+      "to": [
+        "L03",
+        "projection_matrix"
+      ],
+      "type": "prerequisite",
+      "why": "B 的列取 U 的一组基（列满秩），(BᵀB)⁻¹ 才存在，投影矩阵才写得出来。",
+      "anchors": [
+        "l01-p03",
+        "l03-p02"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "subspace"
+      ],
+      "to": [
+        "L03",
+        "projection"
+      ],
+      "type": "prerequisite",
+      "why": "投影定义为 V→U 的线性映射，U 必须是 V 的子空间（否则 π²=π 都说不清）。",
+      "anchors": [
+        "l01-p02",
+        "l03-p01"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "affine_space"
+      ],
+      "to": [
+        "L03",
+        "affine_projection"
+      ],
+      "type": "application",
+      "why": "π_L(x)=x₀+π_U(x−x₀) 正是把 L=x₀+U 拆成「支撑点 + 方向空间」后分别处理。",
+      "anchors": [
+        "l01-p07",
+        "l03-p04"
+      ]
+    },
+    {
+      "from": [
+        "L03",
+        "projection_matrix"
+      ],
+      "to": [
+        "L04",
+        "low_rank_approximation"
+      ],
+      "type": "analogy",
+      "why": "补充材料明说矩阵近似是「a particular form of projection」：都用正交条件刻画「最近」。",
+      "anchors": [
+        "l03-p02",
+        "l04s2-p01"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "norm"
+      ],
+      "to": [
+        "L04",
+        "spectral_norm"
+      ],
+      "type": "generalization",
+      "why": "向量范数推广到矩阵：谱范数是「最大拉伸倍数」，即算子范数。",
+      "anchors": [
+        "l02-p01",
+        "l04s2-p01"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "distance"
+      ],
+      "to": [
+        "L03",
+        "least_squares"
+      ],
+      "type": "application",
+      "why": "「最靠近」就是让 d(x,U)=‖x−π_U(x)‖ 最小——距离概念直接给出目标函数。",
+      "anchors": [
+        "l02-p05",
+        "l03-p01"
+      ]
+    },
+    {
+      "from": [
+        "L03",
+        "gram_schmidt"
+      ],
+      "to": [
+        "L02",
+        "orthogonality"
+      ],
+      "type": "application",
+      "why": "Gram–Schmidt 的输出就是标准正交基，是「正交」从判定变成构造。",
+      "anchors": [
+        "l03-p03",
+        "l02-p07"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "inner_product_matrix"
+      ],
+      "to": [
+        "L03",
+        "projection_matrix"
+      ],
+      "type": "application",
+      "why": "投影矩阵里的 BᵀB 就是基 B 下的内积矩阵（Gram 矩阵）；判「可逆」用的正是它的正定性。",
+      "anchors": [
+        "l02-p03",
+        "l03-p02"
+      ]
+    },
+    {
+      "from": [
+        "L08",
+        "bayes_theorem"
+      ],
+      "to": [
+        "L09",
+        "conditional_entropy"
+      ],
+      "type": "application",
+      "why": "条件熵的推导把 p(x|y) 写成 p(x,y)/p(y)，正是贝叶斯公式里的后验/证据之比。",
+      "anchors": [
+        "l08-p01",
+        "l09-p02"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "orthogonal_matrix"
+      ],
+      "to": [
+        "L04",
+        "spectral_theorem"
+      ],
+      "type": "prerequisite",
+      "why": "谱定理说对称矩阵有标准正交特征基；「标准正交」的性质在 L02 的正交矩阵里先讲透。",
+      "anchors": [
+        "l02-p07",
+        "l04-p04"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "positive_definite_matrix"
+      ],
+      "to": [
+        "L04",
+        "spd_positive_eigenvalues"
+      ],
+      "type": "prerequisite",
+      "why": "L04 的 Theorem 4 把「正定」翻译成「特征值全正」，前提是 L02 的正定矩阵定义。",
+      "anchors": [
+        "l02-p03",
+        "l04-p04"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "positive_definite_matrix"
+      ],
+      "to": [
+        "L04",
+        "cholesky"
+      ],
+      "type": "application",
+      "why": "Cholesky 只对对称正定矩阵存在；L04 补充材料直接把 A=LLᵀ 建在这个条件上。",
+      "anchors": [
+        "l02-p03",
+        "l04s2-p03"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "basis_change"
+      ],
+      "to": [
+        "L04",
+        "diagonalizable"
+      ],
+      "type": "application",
+      "why": "A=PDP⁻¹ 就是换到特征基下的矩阵表示，正是 L01 的基变换 S⁻¹AS 取 S=P。",
+      "anchors": [
+        "l01-p06",
+        "l04-p05"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "rank"
+      ],
+      "to": [
+        "L04",
+        "svd"
+      ],
+      "type": "prerequisite",
+      "why": "rank(A)=r 决定非零奇异值个数、Σ 的有效块大小；SVD 是「任意矩阵」版本。",
+      "anchors": [
+        "l01-p04",
+        "l04-p05"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "rank"
+      ],
+      "to": [
+        "L04",
+        "defective_matrix"
+      ],
+      "type": "contrast",
+      "why": "满秩与无缺陷互不蕴含——L04 补充页专门澄清，复习时必须成对出现。",
+      "anchors": [
+        "l01-p04",
+        "l04s1-p01"
+      ]
+    },
+    {
+      "from": [
+        "L03",
+        "rank_ata"
+      ],
+      "to": [
+        "L04",
+        "svd_construction"
+      ],
+      "type": "application",
+      "why": "构造 SVD 要先算 AᵀA；rank(AᵀA)=rank(A) 保证 AᵀA 的特征分解与 A 的秩一致。",
+      "anchors": [
+        "l03-p02",
+        "l04-p06"
+      ]
+    },
+    {
+      "from": [
+        "L06",
+        "outer_product"
+      ],
+      "to": [
+        "L04",
+        "svd"
+      ],
+      "type": "application",
+      "why": "SVD 可写成外积和 A=Σσᵢuᵢvᵢᵀ；L06 的外积 a⊗b=abᵀ 是这个写法的零件。",
+      "anchors": [
+        "l06-p04",
+        "l04s2-p01"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "kernel_image"
+      ],
+      "to": [
+        "L04",
+        "svd"
+      ],
+      "type": "prerequisite",
+      "why": "SVD 的零空间由 v_{r+1..n} 张成（rank-nullity 的另一半）；不懂 kernel 与秩就看不出 Σ 后面的零块。",
+      "anchors": [
+        "l01-p07",
+        "l04-p05"
+      ]
+    },
+    {
+      "from": [
+        "L04",
+        "det_trace"
+      ],
+      "to": [
+        "L08",
+        "gaussian"
+      ],
+      "type": "application",
+      "why": "多元高斯的归一化常数含 det(Σ)^(-1/2)：行列式在这里度量「协方差张成的体积」。",
+      "anchors": [
+        "l04-p02",
+        "l08-p08"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "angle"
+      ],
+      "to": [
+        "L03",
+        "rotation"
+      ],
+      "type": "application",
+      "why": "「旋转保角」这句话要先有 L02 用内积定义的夹角，才能说清它保的是什么。",
+      "anchors": [
+        "l02-p07",
+        "l03-p05"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "linear_mapping"
+      ],
+      "to": [
+        "L05",
+        "jacobian"
+      ],
+      "type": "generalization",
+      "why": "Jacobian 是 f:ℝⁿ→ℝᵐ 在每点的最佳线性逼近，就是 L01 线性映射的矩阵表示。",
+      "anchors": [
+        "l01-p04",
+        "l05-p04"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "partial_derivative"
+      ],
+      "to": [
+        "L06",
+        "dz_dw"
+      ],
+      "type": "application",
+      "why": "∂z/∂W_ij 就是一个偏导数：固定其余元素、只对一个权重求导。",
+      "anchors": [
+        "l05-p02",
+        "l06-p02"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "chain_rule_partial"
+      ],
+      "to": [
+        "L06",
+        "backprop_chain"
+      ],
+      "type": "application",
+      "why": "反向传播是把多元链式法则逐元素地用到网络上，得到 ∂L/∂W_ij=∂z/∂W_ij·∂L/∂z。",
+      "anchors": [
+        "l05-p03",
+        "l06-p02"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "chain_rule_partial"
+      ],
+      "to": [
+        "L06",
+        "autodiff"
+      ],
+      "type": "application",
+      "why": "自动微分就是链式法则在计算图上的系统实现（多路径相乘再相加）。",
+      "anchors": [
+        "l05-p03",
+        "l06-p05"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "gradient_shapes"
+      ],
+      "to": [
+        "L06",
+        "backprop_recursion"
+      ],
+      "type": "prerequisite",
+      "why": "δ 的递归是 1×M 与 M×M 相乘；形状规则（行/列/维度）先讲清才不会写反。",
+      "anchors": [
+        "l05-p03",
+        "l06-p03"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "matrix_gradient"
+      ],
+      "to": [
+        "L06",
+        "dz_dw"
+      ],
+      "type": "application",
+      "why": "∂z/∂W 是矩阵对矩阵的导数（4 维张量），L05 的矩阵求导给出它的严格形式。",
+      "anchors": [
+        "l05-p05",
+        "l06-p02"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "gradient"
+      ],
+      "to": [
+        "L06",
+        "error_term"
+      ],
+      "type": "application",
+      "why": "误差项 δ=∂L/∂z 就是把梯度概念用到「中间变量 z」上。",
+      "anchors": [
+        "l05-p02",
+        "l06-p03"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "gradient"
+      ],
+      "to": [
+        "L07",
+        "gradient_descent"
+      ],
+      "type": "application",
+      "why": "梯度给出最速上升方向，取负就是下降方向——L07 的迭代式就建在它上面。",
+      "anchors": [
+        "l05-p02",
+        "l07-p01"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "linear_approximation"
+      ],
+      "to": [
+        "L07",
+        "gradient_direction"
+      ],
+      "type": "application",
+      "why": "一阶泰勒 f(x₀)+∇f(x₀)(x−x₀) 说明梯度方向就是局部最陡方向。",
+      "anchors": [
+        "l05-p06",
+        "l07-p01"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "gradient_computation"
+      ],
+      "to": [
+        "L07",
+        "gd_example_quadratic"
+      ],
+      "type": "application",
+      "why": "L07 的二次型算例直接复用 L05 的「逐个偏导再排成行向量」。",
+      "anchors": [
+        "l05-p03",
+        "l07-p03"
+      ]
+    },
+    {
+      "from": [
+        "L06",
+        "weight_gradient"
+      ],
+      "to": [
+        "L07",
+        "gradient_descent"
+      ],
+      "type": "application",
+      "why": "更新 W←W−γ∂L/∂W 需要 ∂L/∂W=δaᵀ；L07 只讲「怎么走」，梯度由 L06 给出。",
+      "anchors": [
+        "l06-p04",
+        "l07-p01"
+      ]
+    },
+    {
+      "from": [
+        "L06",
+        "vanishing_gradient"
+      ],
+      "to": [
+        "L07",
+        "step_size"
+      ],
+      "type": "application",
+      "why": "梯度趋 0/∞ 时固定步长失效，才需要自适应步长、clipping 等策略。",
+      "anchors": [
+        "l06-p05",
+        "l07-p02"
+      ]
+    },
+    {
+      "from": [
+        "L06",
+        "training_procedure"
+      ],
+      "to": [
+        "L07",
+        "sgd"
+      ],
+      "type": "application",
+      "why": "训练五步里的「取样本」在 L07 变成 mini-batch：用经验损失近似全量梯度。",
+      "anchors": [
+        "l06-p04",
+        "l07-p03"
+      ]
+    },
+    {
+      "from": [
+        "L05",
+        "optimization_goal"
+      ],
+      "to": [
+        "L07",
+        "optimization_setup"
+      ],
+      "type": "application",
+      "why": "L05 结尾把训练化归为「搜索方向」，L07 把它正式写成 min f(x) 的优化问题。",
+      "anchors": [
+        "l05-p01",
+        "l07-p01"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "function_inner_product"
+      ],
+      "to": [
+        "L08",
+        "expectation"
+      ],
+      "type": "analogy",
+      "why": "E[g(X)]=∫g(x)p(x)dx 与函数内积 ∫u(x)v(x)dx 同形：期望是「以 p 为权」的积分。",
+      "anchors": [
+        "l02-p08",
+        "l08-p03"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "linear_mapping"
+      ],
+      "to": [
+        "L08",
+        "affine_transform"
+      ],
+      "type": "prerequisite",
+      "why": "y=Ax+b 的均值/协方差传播公式，前提是线性映射与矩阵乘法的性质。",
+      "anchors": [
+        "l01-p04",
+        "l08-p06"
+      ]
+    },
+    {
+      "from": [
+        "L08",
+        "expectation"
+      ],
+      "to": [
+        "L09",
+        "entropy"
+      ],
+      "type": "application",
+      "why": "熵就是自信息的期望 H(X)=E[−log p(x)]；没有期望的定义就写不出这个平均。",
+      "anchors": [
+        "l08-p03",
+        "l09-p01"
+      ]
+    },
+    {
+      "from": [
+        "L08",
+        "product_rule"
+      ],
+      "to": [
+        "L09",
+        "joint_entropy"
+      ],
+      "type": "application",
+      "why": "联合熵/条件熵都作用在联合分布 p(x,y) 上，而联合分布由乘积法则构造。",
+      "anchors": [
+        "l08-p01",
+        "l09-p02"
+      ]
+    },
+    {
+      "from": [
+        "L08",
+        "independence"
+      ],
+      "to": [
+        "L09",
+        "mutual_information"
+      ],
+      "type": "prerequisite",
+      "why": "互信息为 0 当且仅当（在联合高斯等条件下）独立；判断「有没有信息」要先有独立概念。",
+      "anchors": [
+        "l08-p07",
+        "l09-p02"
+      ]
+    },
+    {
+      "from": [
+        "L09",
+        "kl_divergence"
+      ],
+      "to": [
+        "L07",
+        "optimization_setup"
+      ],
+      "type": "application",
+      "why": "训练概率模型的目标就是最小化 KL（或等价的交叉熵），是 L07 优化目标的具体化。",
+      "anchors": [
+        "l09-p02",
+        "l07-p01"
+      ]
+    },
+    {
+      "from": [
+        "L09",
+        "cross_entropy"
+      ],
+      "to": [
+        "L07",
+        "gradient_descent"
+      ],
+      "type": "application",
+      "why": "交叉熵损失要对参数求梯度再下降；L09 给目标，L07 给更新方式。",
+      "anchors": [
+        "l09-p02",
+        "l07-p01"
+      ]
+    },
+    {
+      "from": [
+        "L04",
+        "eigendecomposition"
+      ],
+      "to": [
+        "L08",
+        "gaussian_linear_transform"
+      ],
+      "type": "application",
+      "why": "高斯的线性变换协方差是 AΣAᵀ；与特征分解的「旋转-拉伸-旋转」是同一套矩阵几何。",
+      "anchors": [
+        "l04-p05",
+        "l08-p09"
+      ]
+    },
+    {
+      "from": [
+        "L04",
+        "svd"
+      ],
+      "to": [
+        "L08",
+        "affine_transform"
+      ],
+      "type": "analogy",
+      "why": "SVD 把矩阵写成「旋转-拉伸-旋转」，仿射变换 y=Ax+b 的均值/协方差传播正是沿这条链算。",
+      "anchors": [
+        "l04-p05",
+        "l08-p06"
+      ]
+    },
+    {
+      "from": [
+        "L04",
+        "cholesky"
+      ],
+      "to": [
+        "L08",
+        "gaussian_sampling"
+      ],
+      "type": "application",
+      "why": "从 N(0,I) 到 N(μ,Σ) 需要 A 满足 AAᵀ=Σ，Cholesky 的 L（LLᵀ=Σ）直接给出这个 A。",
+      "anchors": [
+        "l04s2-p03",
+        "l08-p09"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "mv_product_columns"
+      ],
+      "to": [
+        "L08",
+        "affine_transform"
+      ],
+      "type": "prerequisite",
+      "why": "y=Ax 按列看是「A 的列向量的线性组合」，这是理解协方差传播 AΣAᵀ 的矩阵视角。",
+      "anchors": [
+        "l01-p04",
+        "l08-p06"
+      ]
+    },
+    {
+      "from": [
+        "L04",
+        "spectral_theorem"
+      ],
+      "to": [
+        "L07",
+        "convex_function"
+      ],
+      "type": "application",
+      "why": "凸性的二阶判据是「Hessian 半正定」，对称矩阵的半正定/特征值判据来自谱定理。",
+      "anchors": [
+        "l04-p04",
+        "l07-p06"
+      ]
+    },
+    {
+      "from": [
+        "L04",
+        "spd_positive_eigenvalues"
+      ],
+      "to": [
+        "L07",
+        "quadratic_programming"
+      ],
+      "type": "prerequisite",
+      "why": "QP 要求 Q 正定；「正定」最可操作的判据就是特征值全正（L04 Theorem 4）。",
+      "anchors": [
+        "l04-p04",
+        "l07-p09"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "metric"
+      ],
+      "to": [
+        "L09",
+        "wasserstein_distance"
+      ],
+      "type": "application",
+      "why": "Wasserstein 是真正满足度量三公理的距离；L02 的度量定义是检验它的标尺。",
+      "anchors": [
+        "l02-p07",
+        "l09-p04"
+      ]
+    },
+    {
+      "from": [
+        "L09",
+        "js_divergence"
+      ],
+      "to": [
+        "L02",
+        "metric"
+      ],
+      "type": "contrast",
+      "why": "JS 对称了但仍不满足三角不等式，所以不是度量；与 L02 的三公理对照最清楚。",
+      "anchors": [
+        "l09-p03",
+        "l02-p07"
+      ]
+    },
+    {
+      "from": [
+        "L01",
+        "affine_mapping"
+      ],
+      "to": [
+        "L04",
+        "matrix_effect"
+      ],
+      "type": "application",
+      "why": "L04 开场问「W 怎样影响 y=Wx+b 的输入输出关系」，正是 L01 仿射映射的继续。",
+      "anchors": [
+        "l01-p08",
+        "l04-p01"
+      ]
+    },
+    {
+      "from": [
+        "L02",
+        "inner_product"
+      ],
+      "to": [
+        "L08",
+        "covariance"
+      ],
+      "type": "analogy",
+      "why": "协方差 Cov[x,y]=E[xyᵀ]−E[x]E[y]ᵀ 可看成随机变量空间上的内积（去掉均值后）。",
+      "anchors": [
+        "l02-p02",
+        "l08-p05"
+      ]
+    }
+  ]
+}

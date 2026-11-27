@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="{{ 'en' if EN else 'zh-CN' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · Math for AI</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-body">
+<main class="login-wrap">
+  <section class="login-intro">
+    <a class="brand login-brand" href="{{ url_for('login') }}">
+      <span class="brand-mark">∑</span>
+      <span class="brand-text">Math for AI<small>题目库</small></span>
+    </a>
+    <p class="eyebrow">Mathematics for AI</p>
+    <h1>进入题目库，先选你的身份。</h1>
+    <p class="lede">学生与教师端完全分开。学生用学号进入；教师（开发者）用账号和密码。</p>
+    <div class="login-points">
+      <div class="login-point">
+        <span class="login-point-mark">01</span>
+        <div><b>学生</b><p>只做题、问助教、提交作业，看不到批改和出题。</p></div>
+      </div>
+      <div class="login-point">
+        <span class="login-point-mark">02</span>
+        <div><b>老师（开发者）</b><p>批改、出题、审核与数据导出；不从学生入口进入。</p></div>
+      </div>
+    </div>
+    <p class="login-foot">Mathematics for AI · 题目库</p>
+  </section>
+
+  <section class="login-card" aria-labelledby="loginTitle">
+    <div class="login-tabs" role="tablist" aria-label="登录身份">
+      <a class="login-tab {% if login_role == 'student' %}is-active{% endif %}"
+         href="{{ url_for('login', role='student', next=next) }}" role="tab"
+         aria-selected="{{ 'true' if login_role == 'student' else 'false' }}">
+        <span>学生</span><small>学号进入</small>
+      </a>
+      <a class="login-tab {% if login_role == 'teacher' %}is-active{% endif %}"
+         href="{{ url_for('login', role='teacher', next=next) }}" role="tab"
+         aria-selected="{{ 'true' if login_role == 'teacher' else 'false' }}">
+        <span>老师（开发者）</span><small>账号密码</small>
+      </a>
+    </div>
+
+    {% if error %}<div class="login-error" role="alert">{{ error }}</div>{% endif %}
+
+    {% if login_role == 'student' %}
+    <div class="login-head">
+      <p class="eyebrow">Student</p>
+      <h2 id="loginTitle">学生登录</h2>
+      <p>输入 8 位学号即可进入。密码功能会在之后加入。</p>
+    </div>
+    <form class="login-form" method="post" action="{{ url_for('login_student') }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="login-field">
+        <span>学号</span>
+        <input name="student_id" value="{{ student_id }}" inputmode="numeric"
+               pattern="[0-9]{8}" maxlength="8" autocomplete="username"
+               placeholder="8 位数字学号" required autofocus>
+        <small>例：20231234。学号只用于保存你的作答进度。</small>
+      </label>
+      <button class="btn primary login-submit" type="submit">进入学生端 →</button>
+    </form>
+    <p class="login-help">老师不能从这里进入；学生也不会看到教师端的任何页面。</p>
+    {% else %}
+    <div class="login-head">
+      <p class="eyebrow">Teacher · Developer</p>
+      <h2 id="loginTitle">老师登录</h2>
+      <p>老师和开发者是同一个账号。这里没有学生端入口。</p>
+    </div>
+    <form class="login-form" method="post" action="{{ url_for('login_teacher') }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="login-field">
+        <span>用户名</span>
+        <input name="username" value="{{ username }}" autocomplete="username"
+               autocapitalize="none" spellcheck="false" placeholder="teacher1" required autofocus>
+      </label>
+      <label class="login-field">
+        <span>密码</span>
+        <input name="password" type="password" autocomplete="current-password"
+               placeholder="密码" required>
+      </label>
+      <button class="btn primary login-submit" type="submit">进入教师端 →</button>
+    </form>
+    <p class="login-help">教师账号同时拥有开发者权限；学生端不会出现批改、出题和审核入口。</p>
+    {% endif %}
+  </section>
+</main>
+</body>
+</html>

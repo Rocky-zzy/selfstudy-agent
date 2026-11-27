@@ -3,55 +3,169 @@
 {% block body %}
 <section class="gen-head">
   <p class="eyebrow">AI 出题</p>
-  <h1>先说清要考什么，<br>再让模型出草稿。</h1>
-  <p class="lede">生成的题会按「题面 / 必须提交 / 标准解答 / 设计依据」四段给出，先存成草稿，你审过再启用。</p>
+  <h1>先说清要考什么，<br>再一步一步出。</h1>
+  <p class="lede">题面、锚点、校验分三步：每一步看着行，才往下走一步；保存入库后，可以接着为它生成一道纸面小测 Follow-up，父子题直接绑定。</p>
+</section>
+
+<div class="gen-model-bar">
+  <span class="muted small">出题模型</span>
+  {% if teacher_ai and teacher_ai.base_url %}
+    <b>{{ teacher_preset.name if teacher_preset else '自定义接口' }}</b>
+    <span class="muted small">{{ teacher_ai.model }}</span>
+  {% else %}
+    <b>平台默认</b><span class="muted small">{{ platform_model }}</span>
+  {% endif %}
+  <a href="{{ url_for('teacher_ai_page') }}">更换 / 接自己的 API →</a>
+</div>
+
+<section class="gen-drafts" id="gen-drafts" hidden>
+  <div class="gen-drafts-head">
+    <div>
+      <p class="eyebrow">{{ 'Continue' if EN else '继续上次' }}</p>
+      <h2>{{ 'Unfinished authoring drafts' if EN else '未完成的出题草稿' }}</h2>
+    </div>
+    <span class="muted small">{{ 'Latest 10 unfinished drafts. Every step is saved on the server.' if EN else '最近 10 份未完成草稿；每一步都已自动存到服务器，离开本页后从这里接着做。' }}</span>
+  </div>
+  <div class="gen-draft-list" id="gen-draft-list"></div>
 </section>
 
 <div class="gen-layout">
   <form id="gen-form" class="card gen-form">
-    <label>章节
-      <select name="chapter" id="gen-chapter">
-        {% for ch in chapters %}
-        <option value="{{ ch.code }}" {{ 'selected' if c and ch.code == c.code else '' }}>{{ ch.code }} · {{ ch.cn }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>主题 / 知识点
-      <input name="topic" placeholder="例如：正定矩阵与由内积诱导的范数">
-    </label>
-    <div class="two">
-      <label>难度
-        <select name="difficulty">
-          <option>中等</option><option>偏易</option><option>偏难</option>
-        </select>
-      </label>
-      <label>判断类型
-        <select name="judgment">
-          <option>不作限制</option><option>解释</option><option>方法</option><option>过程</option><option>结果</option>
-        </select>
-      </label>
+    <div class="pick">
+      <span class="pick-title">出题模式<span class="pick-hint">综合题 = 沿一条复习主线跨两讲以上</span></span>
+      <div class="pick-row">
+        <label class="pick-item"><input type="radio" name="mode" value="single" checked> 单讲题</label>
+        <label class="pick-item"><input type="radio" name="mode" value="composite"> 综合题（跨讲）</label>
+      </div>
     </div>
-    <label>目标认知活动
-      <select name="cognitive">
-        <option>不作限制</option><option>理解</option><option>应用</option><option>分析</option><option>评价</option><option>创造</option>
+
+    <div id="mode-single">
+      <label>章节
+        <select name="chapter" id="gen-chapter">
+          {% for ch in chapters %}
+          <option value="{{ ch.code }}">{{ ch.code }} · {{ ch.cn }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <div class="pick">
+        <span class="pick-title">知识点<span class="pick-hint">勾 1–3 个</span></span>
+        <div class="pick-row" id="gen-nodes"></div>
+      </div>
+    </div>
+
+    <div id="mode-composite" hidden>
+      <label>复习主线
+        <select name="theme" id="gen-theme">
+          {% for t in themes %}
+          <option value="{{ t.id }}">{{ t.title }}</option>
+          {% endfor %}
+          <option value="custom">自定义组合（任选 2–4 个节点）</option>
+        </select>
+        <span class="field-note" id="gen-theme-goal"></span>
+      </label>
+      <div class="pick">
+        <span class="pick-title">主线上的节点<span class="pick-hint">勾 2–4 个，至少跨两讲</span></span>
+        <div class="pick-row col" id="gen-theme-nodes"></div>
+      </div>
+      <details class="field-note" id="gen-theme-hooks" style="margin-bottom:14px"></details>
+    </div>
+
+    <label>出题语言
+      <select name="lang" id="gen-lang">
+        <option value="en" {% if gen_lang == 'en' %}selected{% endif %}>English</option>
+        <option value="zh" {% if gen_lang == 'zh' %}selected{% endif %}>中文</option>
       </select>
+      <span class="field-note">题面、解答、锚点/校验文字都会按这个语言生成；服务器默认英文。</span>
     </label>
-    <label>额外要求（可选）
-      <textarea name="notes" rows="3" placeholder="例如：必须包含一个反例；必须有一个 AI 容易算错的点"></textarea>
+
+    <label>具体要求或者想法
+      <textarea name="intent" rows="3" placeholder="想到什么写什么，一句话也行。例如：给一个 2×2 矩阵，让学生自己判断它是不是定义了内积；或者：想考投影矩阵的判定，从课本那道例题出发"></textarea>
+      <span class="field-note">第一版不用写准：出来之后可以一条条提意见改，改到满意再往下走。</span>
     </label>
-    <button class="btn primary wide" type="submit" id="gen-btn">生成草稿</button>
-    <p class="muted small" id="gen-hint">{% if has_key %}会调用 DeepSeek 模型生成；生成后请审阅再保存。{% else %}没有配置 API key 时会生成模板草稿，不会调用模型。{% endif %}</p>
+
+    <label>参考题目 / 素材（可选）
+      <textarea name="ref" rows="2" placeholder="贴一段现成的题面、笔记或数据：只借它的考点和难度，不抄情境和数值"></textarea>
+    </label>
+
+    <div class="pick">
+      <span class="pick-title">可验证约束<span class="pick-hint">可选；勾了就一定检查，不过就重来</span></span>
+      <div class="pick-row col">
+        {% for key, pair in rules.items() %}
+        <label class="pick-item wide"><input type="checkbox" name="rules" value="{{ key }}">{{ rules_en.get(key) if EN else pair[0] }}</label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <details class="impl-help">
+      <summary>这些选项具体怎么影响出题？</summary>
+      <ul>
+        <li><b>可验证约束</b>：勾了会写进提示词，并在生成后由机器逐条检查；不满足会自动重来，不会带着问题入库。</li>
+        <li><b>判断类型 / 目标认知活动</b>：会写进提示词和设计依据，告诉模型学生要做的判断和认知层次；它们不是“评分项”，是出题方向的约束。</li>
+        <li><b>出题模型</b>：右上角的“出题模型”决定这次用哪个模型；可以在“出题 AI”里换成自己的 API。</li>
+      </ul>
+    </details>
+
+    <div class="pick">
+      <span class="pick-title">判断类型<span class="pick-hint">可多选，只作标签</span></span>
+      <div class="pick-row">{% for opt in ['解释', '方法', '过程', '结果'] %}
+        <label class="pick-item"><input type="checkbox" name="judgment" value="{{ opt }}">{{ opt }}</label>{% endfor %}
+      </div>
+    </div>
+
+    <div class="pick">
+      <span class="pick-title">目标认知活动<span class="pick-hint">可多选，只作标签</span></span>
+      <div class="pick-row">{% for opt in ['理解', '应用', '分析', '评价', '创造'] %}
+        <label class="pick-item"><input type="checkbox" name="cognitive" value="{{ opt }}">{{ opt }}</label>{% endfor %}
+      </div>
+    </div>
+
+    <button class="btn primary wide" type="submit" id="gen-btn">生成题目</button>
+    <p class="muted small" id="gen-hint">{% if has_key %}会调用 DeepSeek：出题面 + 自查 + 复核，开着思考，通常 1–3 分钟。{% else %}没有配置 API key，出不了题。{% endif %}</p>
+    <p class="muted small" id="gen-save-note">{{ 'Each step is saved automatically; use Resume at the top to come back later.' if EN else '每一步都会自动暂存；中途离开，回本页从上方「继续上次」恢复。' }}</p>
   </form>
 
-  <section class="card gen-preview" id="gen-preview">
-    <div class="empty">
-      <p class="empty-title">草稿会出现在这里</p>
-      <p class="muted">选好章节、写清主题，点「生成草稿」。</p>
+  <section class="gen-steps">
+    <p class="gate-bad" id="gen-error" hidden></p>
+    <div class="card step" id="step-draft" hidden></div>
+    <div class="card step" id="step-anchors" hidden></div>
+    <div class="card step" id="step-checks" hidden></div>
+    <div class="card step" id="step-followup" hidden></div>
+    <div class="step-empty" id="step-empty">
+      <p class="empty-title">三步都在这儿</p>
+      <p class="muted">① 题面 → ② 锚点 → ③ 校验。每一步看过再往下走。</p>
     </div>
   </section>
 </div>
+
+<div class="gen-ai-bar" id="gen-ai-bar" hidden>
+  <div class="gen-ai-line">
+    <label>Ask the model to revise
+      <select id="gen-ai-target">
+        <option value="draft">Statement / solution</option>
+        <option value="anchors">Anchors</option>
+        <option value="checks">Checks</option>
+      </select>
+    </label>
+    <input id="gen-ai-instruction" placeholder="One instruction for the whole draft — e.g. shorten the scenario, add a concrete matrix, make the task harder">
+    <button class="btn" id="gen-ai-revise">Ask AI</button>
+  </div>
+  <div class="gen-ai-line">
+    <button class="btn primary" id="gen-save-edits">Save edits</button>
+    <button class="btn" id="gen-ai-review">AI review</button>
+    <button class="btn" id="gen-stash">{{ 'Stash & back' if EN else '暂存并返回' }}</button>
+    <button class="btn ghost" id="gen-close">{{ 'End this draft' if EN else '结束这一轮' }}</button>
+    <button class="btn ghost" id="gen-new">{{ 'New draft' if EN else '新开一轮' }}</button>
+    <span class="muted small" id="gen-bar-msg"></span>
+  </div>
+  <div class="review-box" id="gen-bar-note" hidden></div>
+</div>
+
+<script id="gen-tree" type="application/json">{{ tree | tojson }}</script>
+<script id="gen-themes" type="application/json">{{ themes | tojson }}</script>
+<script id="gen-preselect" type="application/json">{{ preselect | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ asset_url('app.js') }}"></script>
 {% endblock %}

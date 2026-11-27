@@ -10,6 +10,7 @@ import http.cookiejar
 import json
 import sqlite3
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -40,6 +41,23 @@ def main() -> int:
 
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    tjar = http.cookiejar.CookieJar()
+    topener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(tjar))
+
+    def login_student():
+        sid = "6%07d" % (int(time.time()) % 10_000_000)
+        body = urllib.parse.urlencode({"student_id": sid}).encode("utf-8")
+        req = urllib.request.Request(BASE + "/login/student", data=body,
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with opener.open(req, timeout=30):
+            pass
+
+    def login_teacher():
+        body = urllib.parse.urlencode({"username": "teacher1", "password": "12345678"}).encode("utf-8")
+        req = urllib.request.Request(BASE + "/login/teacher", data=body,
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with topener.open(req, timeout=30):
+            pass
 
     def post(path, data):
         req = urllib.request.Request(BASE + path, data=json.dumps(data).encode("utf-8"),
@@ -53,8 +71,8 @@ def main() -> int:
                   (json.dumps(DEMO, ensure_ascii=False),))
         c.commit(); c.close()
 
-        post("/api/enter", {"external_id": "smoke_check_%d" % int(time.time())})
-        boot = post("/api/attempt", {"paper_id": "paper_l01_l03_01", "question_id": qid})
+        login_student()
+        boot = post("/api/attempt", {"assignment_id": "asg_l01_l02_01", "question_id": qid})
         check("开题", boot.get("ok") is True)
         aid = boot["attempt"]["id"]
         check("开题时没有历史校验", boot.get("checks") == {}, str(boot.get("checks")))
@@ -70,7 +88,8 @@ def main() -> int:
         c.close()
         check("库里两行都留着", [r[0] for r in rows] == [0, 1], str([r[0] for r in rows]))
 
-        page = opener.open(f"{BASE}/submissions/{aid}", timeout=30).read().decode("utf-8")
+        login_teacher()
+        page = topener.open(f"{BASE}/submissions/{aid}", timeout=30).read().decode("utf-8")
         check("教师页有三步校验块", "三步校验" in page)
         check("教师页有运行次数", "2 次运行" in page)
     finally:

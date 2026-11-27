@@ -1,0 +1,118 @@
+{
+  "schema_version": "followup-bank-v1",
+  "rule_version": "followup-rules-v1",
+  "parent_link": "parent_code",
+  "language_policy": "Follow the parent question language; the follow-ups for L02-P1 and L01-P4 are English.",
+  "storage_note": "Independent paper follow-up bank. Not inserted into questions or any interactive question table. parent_question_id is null until a later import resolves parent_code to the target database qid.",
+  "items": [
+    {
+      "id": "L02-P1-FU",
+      "parent_code": "L02-P1",
+      "parent_title": "Can an error score define a genuine geometry?",
+      "parent_question_id": null,
+      "relation_type": "follow_up",
+      "chapter": "L02",
+      "title": "合法度量与反向排序",
+      "language": "en",
+      "format": "paper_exam",
+      "ai_interaction": false,
+      "original_visible": false,
+      "status": "draft",
+      "source": "followup_rules_v1",
+      "created_at": "2026-11-25",
+      "points": 10,
+      "estimated_minutes": 12,
+      "short_proof_allowed": true,
+      "difficulty_delta": 0.5,
+      "new_nodes": [],
+      "new_theorems": [],
+      "preserved_core": "A quadratic error score is a norm only when its symmetric matrix is positive definite; the ranking of two error vectors is controlled by the cross term and by the sign/size of rho.",
+      "changed_dimension": "objective/constraint: reverse the required ranking and separate mathematical validity from the business range",
+      "why_parent_needed": "A student who only memorized the parent's value rho=0.6 and 'B is better' cannot answer. The student must derive the positive-definiteness condition and solve a new inequality in rho using the same quadratic forms.",
+      "anti_copy": "The parent final answer is not reusable. The student must produce a valid rho range, a strictly-better inequality, and a cross-term explanation; copying the parent scores or the single value rho=0.6 fails.",
+      "statement": "**Follow-up to L02-P1.** A prediction team measures a two-dimensional error $e=(e_1,e_2)$ with\n$$s_\\rho(e)=\\sqrt{e^T M_\\rho e},\\qquad\nM_\\rho=\\begin{bmatrix}1&\\rho\\\\ \\rho&1\\end{bmatrix},\\quad \\rho\\in\\mathbb R.$$\nTwo candidate models have error vectors\n$$e_A=(1,1),\\qquad e_B=(1.5,0).$$\n\n(a) Determine all real $\\rho$ for which $s_\\rho$ is a norm. Justify briefly.\n\n(b) Among the values of $\\rho$ from part (a), determine all $\\rho$ for which model A has a strictly smaller score than model B. Show the inequality you solve.\n\n(c) The team's business rule requires $\\rho\\in[0.5,0.8]$. Can model A be strictly better than model B under this rule? Explain.\n\n(d) Now ignore the business rule. Give one valid $\\rho$ for which model A is better, and use the cross term to explain why the sign of $\\rho$ changes the ranking.",
+      "delivery": "Answer all four parts. Show enough working to justify the ranges and the ranking; a bare final answer receives limited credit.",
+      "solution": "(a) Completing the square,\n$$e^T M_\\rho e=e_1^2+2\\rho e_1e_2+e_2^2=(e_1+\\rho e_2)^2+(1-\\rho^2)e_2^2.$$\nThe matrix is positive definite exactly when $1-\\rho^2>0$, i.e. $|\\rho|<1$. Since $M_\\rho$ is symmetric, this is exactly the condition for $s_\\rho$ to be a norm.\n\n(b) Compare squared scores:\n$$s_\\rho(e_A)^2=2+2\\rho,\\qquad s_\\rho(e_B)^2=2.25.$$\nBecause both sides are non-negative, A scores strictly better iff\n$$2+2\\rho<2.25\\iff \\rho<\\frac18.$$\nTogether with (a), this gives\n$$-1<\\rho<\\frac18.$$\n\n(c) The interval $[0.5,0.8]$ has no overlap with $(-1,0.125)$. Therefore, whenever the business rule holds, model B is strictly better; A cannot be strictly better.\n\n(d) One valid choice is $\\rho=0$: then $s_0(e_A)=\\sqrt2\\approx1.414<1.5=s_0(e_B)$, so A is better. The score of $e_A$ contains the cross term $2\\rho e_1e_2=2\\rho$, while the score of $e_B$ has no cross term because its second component is zero. Thus increasing $\\rho$ raises A's score relative to B; negative $\\rho$ lowers A's score relative to B. The sign of $\\rho$ controls the direction of the ranking change.",
+      "rubric": [
+        {
+          "criterion": "Positive-definiteness and norm condition: derives abs(rho) < 1 and explains why",
+          "points": 3
+        },
+        {
+          "criterion": "A-better inequality: writes both squared scores and obtains rho < 1/8, with the validity restriction",
+          "points": 3
+        },
+        {
+          "criterion": "Business-range comparison: says correctly that there is no overlap and A cannot be better",
+          "points": 2
+        },
+        {
+          "criterion": "Valid example and cross-term explanation: gives one rho in (-1, 1/8) and explains why the sign of rho matters",
+          "points": 2
+        }
+      ],
+      "common_errors": [
+        "Only writes abs(rho) < 1 and does not compare the two models.",
+        "Solves rho < 1/8 but forgets the validity restriction abs(rho) < 1.",
+        "Says A is better somewhere in [0.5, 0.8].",
+        "Omits the factor 2 in the cross term 2 rho e1 e2 or compares scores without squaring correctly."
+      ],
+      "teacher_notes": "Paper exam only. Do not display the original L02-P1 statement or solution. The student may be told only that this is a follow-up to L02-P1. The data restated here are the minimum needed to make the item self-contained. The intended answer uses the same positive-definiteness and ranking logic as P4, but the required direction is reversed."
+    },
+    {
+      "id": "L01-P4-FU",
+      "parent_code": "L01-P4",
+      "parent_title": "Does the affine map used for image registration change distances?",
+      "parent_question_id": null,
+      "relation_type": "follow_up",
+      "chapter": "L01",
+      "title": "复合仿射映射中的距离责任",
+      "language": "en",
+      "format": "paper_exam",
+      "ai_interaction": false,
+      "original_visible": false,
+      "status": "draft",
+      "source": "followup_rules_v1",
+      "created_at": "2026-11-25",
+      "points": 10,
+      "estimated_minutes": 15,
+      "short_proof_allowed": true,
+      "difficulty_delta": 1,
+      "new_nodes": [],
+      "new_theorems": [],
+      "preserved_core": "For an affine map, the translation cancels in a difference of two points; distance distortion is controlled by the linear part; preservation of all distances is equivalent to C^T C = I.",
+      "changed_dimension": "object/method: move to a two-stage pipeline with a different shear, an inverse, and a composite map",
+      "why_parent_needed": "A student who only remembers the parent's condition A^T A = I must still apply it to a different shear, its inverse, and a composite map; the composite identity is a trap that does not prove either stage is an isometry.",
+      "anti_copy": "The parent has one map with a different shear; this item uses a different shear and requires two counterexample pairs, the composite, the inverse linear part, and a responsibility judgment. The parent final answer cannot be copied.",
+      "statement": "**Follow-up to L01-P4.** A registration pipeline has two affine stages:\n$$f_1(x)=Ax+b,\\qquad\nA=\\begin{bmatrix}1&2\\\\0&1\\end{bmatrix},\\quad b=(0,1),$$\n$$f_2(y)=A^{-1}(y-b).$$\n\n(a) Show that $f_2\\circ f_1$ is the identity map. Does the composite map preserve all distances? Justify.\n\n(b) Give a pair of points whose distance is changed by $f_1$, and a pair of points whose distance is changed by $f_2$. Show the computations.\n\n(c) A colleague says: \"Because $f_2$ undoes $f_1$, both stages must preserve distances.\" Identify the error in this reasoning. State the exact condition for an affine map $g(y)=Cy+d$ to preserve all distances, and check $f_1$ and $f_2$ against it.\n\n(d) Suppose both stages are required to preserve distances. What condition must $A$ satisfy? Is the given $A$ acceptable?",
+      "delivery": "Answer all four parts. A short proof or clear computation is acceptable; state exactly which part of an affine map controls distance.",
+      "solution": "(a)\n$$f_2(f_1(x))=A^{-1}\\big((Ax+b)-b\\big)=x.$$\nThus $f_2\\circ f_1$ is the identity, so the composite preserves every distance.\n\n(b) For $f_1$, take $x=(0,0)$ and $y=(0,1)$:\n$$f_1(x)=(0,1),\\qquad f_1(y)=(2,2).$$\nThe original distance is $1$, while\n$$\\|(2,2)-(0,1)\\|=\\sqrt5\\ne1.$$\nSo $f_1$ changes this distance.\n\nFor $f_2$, note\n$$A^{-1}=\\begin{bmatrix}1&-2\\\\0&1\\end{bmatrix}.$$\nTake the same two input points:\n$$f_2(0,0)=A^{-1}(0,-1)=(2,-1),\\qquad\nf_2(0,1)=A^{-1}(0,0)=(0,0).$$\nThe original distance is $1$, while\n$$\\|(2,-1)-(0,0)\\|=\\sqrt5\\ne1.$$\nSo $f_2$ also changes a distance.\n\n(c) The colleague's conclusion is invalid: the composite being the identity only says that the two distortions cancel. It does not imply that each stage is an isometry.\n\nFor an affine map $g(y)=Cy+d$,\n$$g(y_1)-g(y_2)=C(y_1-y_2),$$\nso $d$ cancels and $g$ preserves all distances iff\n$$C^TC=I,$$\ni.e. the linear part is orthogonal.\n\nHere\n$$A^TA=\\begin{bmatrix}1&2\\\\2&5\\end{bmatrix}\\ne I,$$\nand\n$$(A^{-1})^T A^{-1}=\n\\begin{bmatrix}1&-2\\\\-2&5\\end{bmatrix}\\ne I.$$\nBoth stages fail the condition.\n\n(d) If both stages preserve distances, then $A$ and $A^{-1}$ must both be orthogonal. Equivalently, $A$ itself must be orthogonal. The given shear matrix is not orthogonal, so it is not acceptable.",
+      "rubric": [
+        {
+          "criterion": "Composite computation and identity conclusion",
+          "points": 2
+        },
+        {
+          "criterion": "Two valid counterexample pairs, one for f1 and one for f2, with distance calculations",
+          "points": 4
+        },
+        {
+          "criterion": "Correct condition C^T C = I; checks both linear parts; explains the logical error",
+          "points": 3
+        },
+        {
+          "criterion": "Correct condition on A for both stages to preserve distance and rejects the given A",
+          "points": 1
+        }
+      ],
+      "common_errors": [
+        "Concludes that both stages preserve distances because the composite is the identity.",
+        "Includes the translation b in a distance and gets a false difference.",
+        "Writes the condition as 'A is invertible' or 'det A = 1' instead of A^T A = I.",
+        "Checks only A and forgets the inverse linear part A^{-1}.",
+        "Gives only the pair from the parent question and does not check f2."
+      ],
+      "teacher_notes": "Paper exam only. Do not display the original L01-P4 statement or solution. The student may be told only that this is a follow-up to L01-P4. The shear was changed from the parent so the parent's numerical witness cannot be copied; the condition C^T C = I and the translation cancellation are the parent's core. The composite identity is a deliberate trap."
+    }
+  ]
+}

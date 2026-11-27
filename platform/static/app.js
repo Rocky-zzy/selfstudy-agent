@@ -3,85 +3,959 @@
   function q(sel, root) { return (root || document).querySelector(sel); }
   function qa(sel, root) { return Array.from((root || document).querySelectorAll(sel)); }
 
-  // ---------- AI 出题 ----------
+  function askConfirm(message, opts) {
+    if (typeof window.uiConfirm === "function") return window.uiConfirm(message, opts);
+    return Promise.resolve(window.confirm ? window.confirm(message) : false);
+  }
+
+  function mathIn(el) {
+    if (!el || !window.renderMathInElement) return;
+    renderMathInElement(el, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "$", right: "$", display: false },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "\\[", right: "\\]", display: true }
+      ],
+      throwOnError: false,
+      ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code"]
+    });
+  }
+
+  // ---------- AI 出题（分步：题面 → 锚点 → 校验 → 入库） ----------
   var form = q("#gen-form");
-  var preview = q("#gen-preview");
-  var current = null;
-
-  function renderPreview(data) {
-    var qq = data.question;
-    var reqs = (qq.requirements || []).map(function (r) {
-      return "<li>" + escapeHtml(r) + "</li>";
-    }).join("");
-    var design = qq.design || {};
-    var rows = Object.keys(design).map(function (k) {
-      return "<div class='design-row'><span class='design-key'>" + escapeHtml(k) +
-             "</span><span class='design-val'>" + escapeHtml(String(design[k])) + "</span></div>";
-    }).join("");
-    var badge = data.stub
-      ? "<span class='status draft'>模板草稿（未调用模型）</span>"
-      : "<span class='status active'>模型 " + escapeHtml(data.model) + "</span>";
-    preview.innerHTML =
-      "<div class='preview-head'>" + badge + "</div>" +
-      "<h2>" + escapeHtml(qq.title || "") + "</h2>" +
-      "<div class='md'>" + (data.statement_html || "") + "</div>" +
-      (reqs ? "<h3>必须提交</h3><ol class='req-list'>" + reqs + "</ol>" : "") +
-      (qq.solution ? "<details class='solution'><summary>参考答案</summary><div class='md'>" +
-        "<pre class='block'>" + escapeHtml(qq.solution) + "</pre></div></details>" : "") +
-      (rows ? "<details class='design'><summary>设计依据</summary><div class='design-grid'>" + rows + "</div></details>" : "") +
-      "<div class='preview-actions'>" +
-      "<button class='btn primary' id='save-draft'>保存为草稿</button>" +
-      "<button class='btn ghost' id='regen'>重新生成</button>" +
-      "</div>";
-    q("#save-draft").addEventListener("click", saveDraft);
-    q("#regen").addEventListener("click", function () { form.requestSubmit(); });
-  }
-
-  function saveDraft() {
-    if (!current) return;
-    var body = { chapter: q("#gen-chapter").value, question: current.question,
-                 source: "ai", model: current.model || "" };
-    fetch("/api/questions", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    }).then(function (r) { return r.json().then(function (j) { return [r, j]; }); })
-      .then(function (pair) {
-        var r = pair[0], j = pair[1];
-        if (!r.ok) throw new Error(j.error || "保存失败");
-        window.location.href = j.url;
-      }).catch(function (e) { alert(e.message); });
-  }
-
   if (form) {
+    var treeEl = q("#gen-tree");
+    var tree = treeEl ? JSON.parse(treeEl.textContent) : [];
+    var themesEl = q("#gen-themes");
+    var themes = themesEl ? JSON.parse(themesEl.textContent) : [];
+    var chapterSel = q("#gen-chapter");
+    var nodeBox = q("#gen-nodes");
+    var modeRadios = qa("input[name=mode]", form);
+    var singleBox = q("#mode-single");
+    var compBox = q("#mode-composite");
+    var themeSel = q("#gen-theme");
+    var themeNodeBox = q("#gen-theme-nodes");
+    var themeGoal = q("#gen-theme-goal");
+    var themeHooks = q("#gen-theme-hooks");
+    var hint = q("#gen-hint");
+    var errBox = q("#gen-error");
+    var stepDraft = q("#step-draft");
+    var stepAnchors = q("#step-anchors");
+    var stepChecks = q("#step-checks");
+    var stepFollowup = q("#step-followup");
+    var state = { id: null, edits: 0 };
+    var IS_EN = document.documentElement.lang === "en";
+    var STAGE_TEXT = IS_EN ? { A: "statement", B: "anchors", C: "checks" }
+                           : { A: "题面", B: "锚点", C: "校验" };
+    var MODE_TEXT = IS_EN ? { single: "single-lecture", composite: "synthesis" }
+                          : { single: "单讲", composite: "综合" };
+
+    function mode() {
+      var hit = modeRadios.filter(function (r) { return r.checked; })[0];
+      return hit ? hit.value : "single";
+    }
+
+    function renderNodes() {
+      var ch = tree.filter(function (c) { return c.code === chapterSel.value; })[0];
+      var nodes = ch ? ch.nodes : [];
+      nodeBox.innerHTML = nodes.map(function (n) {
+        var short = String(n.title || n.id).replace(/\s*[（(][^）)]*[）)]/g, "").trim();
+        return "<label class='pick-item' title='" + escapeHtml(n.title) + "'>" +
+          "<input type='checkbox' name='nodes' value='" + escapeHtml(n.id) + "'>" +
+          escapeHtml(short) + "</label>";
+      }).join("");
+    }
+    chapterSel.addEventListener("change", renderNodes);
+    renderNodes();
+
+    function renderTheme() {
+      if (themeSel.value === "custom") {
+        if (themeGoal) themeGoal.textContent = "任选 2–4 个节点，至少跨两讲；节点之间必须有真实跨讲边。";
+        if (themeHooks) { themeHooks.hidden = true; themeHooks.innerHTML = ""; }
+        themeNodeBox.innerHTML = tree.map(function (c) {
+          if (!c.nodes || !c.nodes.length) return "";
+          return "<div class='theme-node-group'><div class='theme-node-lecture'>" +
+            escapeHtml(c.code + " · " + (c.cn || "")) + "</div>" +
+            c.nodes.map(function (n) {
+              return "<label class='pick-item wide' title='" + escapeHtml(n.title) + "'>" +
+                "<input type='checkbox' name='theme-nodes' value='" +
+                escapeHtml(c.code + ":" + n.id) + "'>" +
+                escapeHtml(n.title) + "</label>";
+            }).join("") + "</div>";
+        }).join("");
+        return;
+      }
+      var t = themes.filter(function (x) { return x.id === themeSel.value; })[0];
+      if (!t) { themeNodeBox.innerHTML = ""; return; }
+      if (themeGoal) themeGoal.textContent = t.goal || "";
+      if (themeHooks) {
+        themeHooks.innerHTML = "<summary>这条主线可以怎么出题</summary><ul>" +
+          (t.hooks || []).map(function (h) { return "<li>" + escapeHtml(h) + "</li>"; }).join("") +
+          "</ul>";
+        themeHooks.hidden = !(t.hooks || []).length;
+      }
+      themeNodeBox.innerHTML = (t.nodes || []).map(function (n) {
+        return "<label class='pick-item wide' title='" + escapeHtml(n.title) + "'>" +
+          "<input type='checkbox' name='theme-nodes' value='" + escapeHtml(n.lecture + ":" + n.id) + "'>" +
+          "<span class='muted small'>[" + escapeHtml(n.lec_cn) + "]</span> " +
+          escapeHtml(n.title) + "</label>";
+      }).join("");
+    }
+    themeSel.addEventListener("change", renderTheme);
+    renderTheme();
+
+    function syncMode() {
+      var comp = mode() === "composite";
+      if (singleBox) singleBox.hidden = comp;
+      if (compBox) compBox.hidden = !comp;
+    }
+    modeRadios.forEach(function (r) { r.addEventListener("change", syncMode); });
+    syncMode();
+
+    var preselectEl = q("#gen-preselect");
+    var preselect = preselectEl ? JSON.parse(preselectEl.textContent || '""') : "";
+    if (preselect === "MIX") {
+      modeRadios.forEach(function (r) { r.checked = r.value === "composite"; });
+      syncMode();
+    } else if (preselect) {
+      var hit = Array.prototype.some.call(chapterSel.options, function (o) { return o.value === preselect; });
+      if (hit) { chapterSel.value = preselect; renderNodes(); }
+    }
+
+    function api(url, body) {
+      return fetch(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {})
+      }).then(function (r) {
+        return r.json().then(function (j) { return [r, j]; });
+      }).then(function (pair) {
+        if (!pair[0].ok) throw new Error(pair[1].error || "请求失败");
+        return pair[1];
+      });
+    }
+
+    function getJSON(url) {
+      return fetch(url).then(function (r) {
+        return r.json().then(function (j) { j.__status = r.status; return j; });
+      }).then(function (j) {
+        if (j.__status >= 400) throw new Error(j.error || "请求失败");
+        return j;
+      });
+    }
+
+    function run(btn, wait, req, ok) {
+      var old = btn ? btn.textContent : "";
+      if (btn) { btn.disabled = true; btn.textContent = wait; }
+      if (errBox) errBox.hidden = true;
+      if (hint) hint.textContent = wait;
+      req.then(function (j) {
+        if (btn) { btn.disabled = false; btn.textContent = old; }
+        ok(j);
+      }).catch(function (e) {
+        if (btn) { btn.disabled = false; btn.textContent = old; }
+        if (errBox) { errBox.textContent = e.message; errBox.hidden = false; }
+        else alert(e.message);
+        if (hint) hint.textContent = "出错了，看右边的红字。";
+      });
+    }
+
+    function gates(issues, okText) {
+      if (!issues || !issues.length) {
+        return "<p class='gate-ok'>" + escapeHtml(okText || "这一步的检查都过了") + "</p>";
+      }
+      return "<div class='gate-bad'><b>" + issues.length + " 条要处理</b><ul>" +
+        issues.map(function (x) { return "<li>" + escapeHtml(x) + "</li>"; }).join("") + "</ul></div>";
+    }
+
+    function head(n, text) {
+      return "<div class='step-head'><span class='step-no'>" + n + "</span><h2>" +
+        escapeHtml(text) + "</h2></div>";
+    }
+
+    function textRows(s, min, max) {
+      var n = String(s || "").split("\n").length + 1;
+      return Math.max(min || 3, Math.min(max || 12, n));
+    }
+
+    function parseTwoText(raw) {
+      var s = String(raw || "").replace(/^\s+|\s+$/g, "");
+      var i = s.indexOf("\n");
+      if (i < 0) return [s, ""];
+      return [s.slice(0, i).replace(/^\s+|\s+$/g, ""), s.slice(i + 1).replace(/^\s+|\s+$/g, "")];
+    }
+
+    function sectionsFor(text) {
+      var blocks = String(text || "").split(/\n\s*\n+/).map(function (s) {
+        return s.replace(/^\s+|\s+$/g, "");
+      }).filter(Boolean);
+      if (!blocks.length) return [{ label: "Statement", text: "" }];
+      return blocks.map(function (b, i) {
+        var label = "Additional context";
+        if (/\|.*\|/m.test(b) || /\$\$/.test(b) || /\\begin\{/.test(b) || /\[\[/.test(b)) {
+          label = "Data / conditions";
+        } else if (/(determine|decide|verify|compute|find|give|write|submit|audit|judge|explain|your task)/i.test(b)) {
+          label = "Task";
+        } else if (i === 0) {
+          label = "Background";
+        }
+        return { label: label, text: b };
+      });
+    }
+
+    function previewField(label, value, attrs, rows) {
+      return "<label class='section-field preview-field'>" +
+        "<span>" + escapeHtml(label) + "</span>" +
+        "<div class='field-preview md' data-preview>" + escapeHtml(value) + "</div>" +
+        "<textarea " + attrs + " rows='" + rows + "' hidden>" + escapeHtml(value) + "</textarea>" +
+        "<span class='edit-tip'>Double-click to edit</span></label>";
+    }
+
+    function sectionField(sec, i) {
+      return previewField(sec.label, sec.text, "data-section='" + i + "'",
+        textRows(sec.text, 3, 10));
+    }
+
+    function startFieldEdit(field) {
+      var pre = q("[data-preview]", field);
+      var ta = q("textarea", field);
+      if (!pre || !ta) return;
+      ta.setAttribute("data-orig", ta.value);
+      pre.hidden = true;
+      ta.hidden = false;
+      ta.focus();
+    }
+
+    function endFieldEdit(field) {
+      var pre = q("[data-preview]", field);
+      var ta = q("textarea", field);
+      if (!pre || !ta || ta.hidden) return;
+      ta.hidden = true;
+      pre.hidden = false;
+      api("/api/gen/render", { texts: [ta.value] }).then(function (res) {
+        if (res.htmls && typeof res.htmls[0] === "string") {
+          pre.innerHTML = res.htmls[0];
+          mathIn(pre);
+        }
+      }).catch(function () {
+        pre.textContent = ta.value;
+      });
+    }
+
+    function previewFields(root) {
+      var fields = qa(".preview-field", root);
+      if (!fields.length) return;
+      var texts = [];
+      fields.forEach(function (f) {
+        var pre = q("[data-preview]", f);
+        var ta = q("textarea", f);
+        if (!pre || !ta) return;
+        texts.push(ta.value || "");
+        pre.addEventListener("dblclick", function () { startFieldEdit(f); });
+        ta.addEventListener("blur", function () { endFieldEdit(f); });
+        ta.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape") {
+            ta.value = ta.getAttribute("data-orig") || "";
+            endFieldEdit(f);
+          }
+        });
+      });
+      api("/api/gen/render", { texts: texts }).then(function (res) {
+        var htmls = res.htmls || [];
+        var i = 0;
+        fields.forEach(function (f) {
+          var pre = q("[data-preview]", f);
+          if (!pre) return;
+          if (typeof htmls[i] === "string") {
+            pre.innerHTML = htmls[i];
+            mathIn(pre);
+          }
+          i += 1;
+        });
+      }).catch(function () { /* leave the escaped raw text; editing still works */ });
+    }
+
+    function alignmentHtml(q, j) {
+      var al = q.alignment || [];
+      if (!Array.isArray(al)) al = [];
+      var items = al.map(function (x) {
+        if (typeof x === "string") x = { choice: x, where: "", how: "" };
+        return "<li><b>" + escapeHtml(x.choice || "") + "</b>" +
+          (x.where ? " <span class='ali-where'>“" + escapeHtml(x.where) + "”</span>" : "") +
+          (x.how ? " <span class='ali-how'>" + escapeHtml(x.how) + "</span>" : "") + "</li>";
+      }).join("");
+      if (items) {
+        return "<div class='alignment'><b>How this question reflects your choices</b>" +
+          "<ul>" + items + "</ul></div>";
+      }
+      var chosen = [];
+      qa("input[name=rules]:checked", form).forEach(function (el) {
+        var lab = el.closest("label");
+        if (lab) chosen.push(lab.textContent.trim());
+      });
+      qa("input[name=judgment]:checked", form).forEach(function (el) {
+        var lab = el.closest("label");
+        if (lab) chosen.push(lab.textContent.trim());
+      });
+      qa("input[name=cognitive]:checked", form).forEach(function (el) {
+        var lab = el.closest("label");
+        if (lab) chosen.push(lab.textContent.trim());
+      });
+      return "<div class='alignment'><b>How this question reflects your choices</b>" +
+        "<p class='muted small'>This draft has no model-written explanation yet. " +
+        (chosen.length ? "Selected: " + chosen.map(escapeHtml).join("；") : "No extra choices selected.") +
+        " Regenerate the statement to get a line-by-line explanation.</p></div>";
+    }
+
+    function briefHtml(q) {
+      var b = q.brief || {};
+      var rows = [];
+      if (b.scenario) rows.push("<div><b>Scenario</b><span>" + escapeHtml(b.scenario) + "</span></div>");
+      if (b.deliverable) rows.push("<div><b>Deliverable</b><span>" + escapeHtml(b.deliverable) + "</span></div>");
+      if ((b.points || []).length) rows.push("<div><b>Key points</b><span>" + b.points.map(escapeHtml).join("; ") + "</span></div>");
+      if ((b.forbidden || []).length) rows.push("<div><b>Avoid</b><span>" + b.forbidden.map(escapeHtml).join("; ") + "</span></div>");
+      if ((b.risks || []).length) rows.push("<div><b>Risks</b><span>" + b.risks.map(escapeHtml).join("; ") + "</span></div>");
+      if (!rows.length) return "";
+      return "<details class='brief-box'><summary>Design brief (model's reading)</summary><div class='brief-grid'>" +
+        rows.join("") + "</div></details>";
+    }
+
+    function showDraft(j) {
+      var oldId = state.id;
+      state.id = j.id;
+      state.last = j;
+      var qq = j.question || {};
+      if (oldId && oldId !== j.id) {
+        stepAnchors.hidden = true;
+        stepChecks.hidden = true;
+        state.edits = 0;
+      }
+      var nClaims = (qq.solution_claims || []).length;
+      var extra = "";
+      if (j.mode === "composite") {
+        var th = j.theme || {};
+        var it = qq.integration || {};
+        var uses = (it.uses || []).map(function (u) {
+          return "<li><code>" + escapeHtml(u.node || "") + "</code> — " + escapeHtml(u.how || "") + "</li>";
+        }).join("");
+        extra = "<div class='bridge-block'><p class='muted small'>Synthesis · thread: " +
+          escapeHtml(th.title || "") + "</p><p><b>Bridge:</b> " + escapeHtml(it.bridge || "—") + "</p>" +
+          (uses ? "<ul class='muted small'>" + uses + "</ul>" : "") +
+          "<p class='muted small'>If one node is removed: " + escapeHtml(it.remove_test || "—") + "</p></div>";
+      }
+      var secs = sectionsFor(qq.statement || "");
+      var secHtml = secs.map(sectionField).join("");
+      stepDraft.hidden = false;
+      var empty = q("#step-empty");
+      if (empty) empty.hidden = true;
+      stepDraft.innerHTML = head(1, "Question statement") + extra +
+        "<p class='edit-note'>Double-click a rendered block to edit it; click elsewhere to render it again.</p>" +
+        "<div class='edit-block'>" +
+        "<label class='single-field'><span>Title</span><input id='edit-title' value='" +
+        escapeHtml(qq.title || "") + "'></label>" +
+        "<div class='section-editor'>" + secHtml + "</div>" +
+        previewField("Standard solution", qq.solution || "", "id='edit-solution'",
+          textRows(qq.solution || "", 6, 18)) +
+        previewField("Deliverable", qq.delivery || "", "id='edit-delivery'", 3) +
+        "</div>" +
+        alignmentHtml(qq, j) + briefHtml(qq) +
+        gates(j.issues, "All checks on this step passed" +
+          (nClaims ? " (" + nClaims + " numeric claims in the solution)" : "")) +
+        "<div class='preview-actions'>" +
+        "<button class='btn primary' id='go-anchors'></button>" +
+        "<button class='btn ghost' id='redo-draft'>Regenerate statement</button></div>";
+      var hasAnchors = ((state.last && state.last.anchors) || []).length > 0;
+      q("#go-anchors").textContent = hasAnchors
+        ? "Review regenerated anchors"
+        : "Statement looks good, design anchors";
+      q("#go-anchors").addEventListener("click", function () {
+        if (hasAnchors) {
+          showAnchors(state.last);
+          return;
+        }
+        run(this, "Designing anchors…", api("/api/gen/draft/" + state.id + "/anchors", {}), showAnchors);
+      });
+      q("#redo-draft").addEventListener("click", function () {
+        stepAnchors.hidden = true;
+        stepChecks.hidden = true;
+        run(this, "Regenerating…", api("/api/gen/draft/" + state.id + "/restate", {}), showDraft);
+      });
+      syncBar("draft");
+      var gbtn = q("#gen-btn");
+      if (gbtn) gbtn.textContent = "Regenerate with current choices";
+      if (hint) hint.textContent = "Edit any box directly; one Save button is at the bottom. Then move to anchors.";
+      previewFields(stepDraft);
+      mathIn(stepDraft);
+      stepDraft.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function showAnchors(j) {
+      state.last = j;
+      var listA = j.anchors || [];
+      var rows = listA.map(function (a, idx) {
+        var key = a.key || ("k" + (idx + 1));
+        var how = ((a.validator || {}).name === "manual") ? "Teacher review" : "Machine check";
+        var text = (a.label || "") + (a.hint ? "\n\n" + a.hint : "");
+        return "<div class='edit-item'><div class='edit-item-head'><b>Anchor " + (idx + 1) +
+          "</b><span class='chip'>" + how + "</span><code>" + escapeHtml(key) + "</code></div>" +
+          "<textarea data-anchor-key='" + escapeHtml(key) + "' rows='" + textRows(text, 3, 8) + "'>" +
+          escapeHtml(text) + "</textarea></div>";
+      }).join("");
+      stepAnchors.hidden = false;
+      stepChecks.hidden = true;
+      stepAnchors.innerHTML = head(2, "Anchors: what the student must hand in") +
+        "<p class='edit-note'>One box per anchor. First line = anchor name; following lines = what to fill. " +
+        "Clear a box to remove it; keep at least one.</p>" +
+        (rows ? "<div class='edit-list'>" + rows + "</div>" : "<p class='muted'>No anchors yet.</p>") +
+        gates(j.issues) +
+        "<div class='preview-actions'><button class='btn primary' id='go-checks'></button></div>";
+      var hasChecks = !!(state.last && Object.prototype.hasOwnProperty.call(state.last, "checks"));
+      q("#go-checks").textContent = hasChecks
+        ? "Review regenerated checks"
+        : "Anchors look good, design checks";
+      q("#go-checks").addEventListener("click", function () {
+        if (hasChecks) {
+          showChecks(state.last);
+          return;
+        }
+        run(this, "Designing checks…", api("/api/gen/draft/" + state.id + "/checks", {}), showChecks);
+      });
+      syncBar("anchors");
+      mathIn(stepAnchors);
+      stepAnchors.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function showChecks(j) {
+      state.last = j;
+      var list = j.checks || [];
+      var rows = list.map(function (c, idx) {
+        var cid = c.id || ("c" + (idx + 1));
+        var text = (c.title || "") + (c.prompt ? "\n\n" + c.prompt : "");
+        return "<div class='edit-item'><div class='edit-item-head'><b>Check " + (idx + 1) +
+          "</b><span class='chip'>" + escapeHtml(c.kind || "property") + "</span><code>" +
+          escapeHtml(cid) + "</code></div>" +
+          "<textarea data-check-id='" + escapeHtml(cid) + "' rows='" + textRows(text, 3, 8) + "'>" +
+          escapeHtml(text) + "</textarea></div>";
+      }).join("");
+      stepChecks.hidden = false;
+      stepChecks.innerHTML = head(3, "Checks (0–2)") +
+        "<p class='edit-note'>One box per check. First line = check title; following lines = what to verify. " +
+        "Clear a box to remove that check.</p>" +
+        (rows ? "<div class='edit-list'>" + rows + "</div>" :
+          "<p class='muted'>No checks for this question — that is allowed; the anchors still count.</p>") +
+        gates(j.issues) +
+        "<div class='preview-actions'><button class='btn primary' id='go-save'>Save to question bank</button></div>";
+      q("#go-save").addEventListener("click", function () {
+        run(this, "Generating rubric and saving…", api("/api/gen/draft/" + state.id + "/save", {}), showSaved);
+      });
+      syncBar("checks");
+      mathIn(stepChecks);
+      stepChecks.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function showSaved(j3) {
+      if (!stepFollowup) return;
+      stepFollowup.hidden = false;
+      stepFollowup.innerHTML = head(4, "Follow-up (paper exam)") +
+        "<p class='edit-note'>题目已保存进题库。现在可以接着为它生成一道纸面小测 Follow-up；" +
+        "新题会独立入库、绑定父题，状态是 draft，仍需要教师审核。</p>" +
+        "<div class='preview-actions'>" +
+        "<select id='followup-relation'><option value='follow_up'>Follow-up（推荐）</option>" +
+        "<option value='similar'>Similar</option></select>" +
+        "<button class='btn primary' id='gen-followup'>Generate paper Follow-up</button>" +
+        "<a class='btn ghost' href='" + escapeHtml(j3.url || "#") + "'>Open saved question</a></div>" +
+        "<div id='followup-result'></div>";
+      var btn = q("#gen-followup");
+      if (btn) btn.addEventListener("click", function () {
+        var rel = (q("#followup-relation") || {}).value || "follow_up";
+        run(btn, "Generating paper Follow-up…",
+          api("/api/gen/draft/" + state.id + "/followup", { relation: rel }),
+          showFollowup);
+      });
+      stepFollowup.scrollIntoView({ behavior: "smooth", block: "start" });
+      mathIn(stepFollowup);
+    }
+
+    function fuRubricRow(r) {
+      return "<div class='edit-item fu-rub-row'><textarea data-fu-criterion rows='2'>" +
+        escapeHtml((r && r.criterion) || "") + "</textarea>" +
+        "<input type='number' min='0' step='0.5' data-fu-points value='" +
+        escapeHtml(String(r && r.points != null ? r.points : "")) + "'>" +
+        "<button type='button' class='btn ghost' data-fu-remove='1'>×</button></div>";
+    }
+
+    function collectFollowupBody() {
+      return {
+        title: (q("#fu-title") || {}).value || "",
+        statement: ((q("[data-fu-field='statement'] textarea", stepFollowup) || {}).value || "").trim(),
+        delivery: ((q("[data-fu-field='delivery'] textarea", stepFollowup) || {}).value || "").trim(),
+        solution: ((q("[data-fu-field='solution'] textarea", stepFollowup) || {}).value || "").trim(),
+        rubric: qa(".fu-rub-row", stepFollowup).map(function (row) {
+          return {
+            criterion: ((q("[data-fu-criterion]", row) || {}).value || "").trim(),
+            points: Number((q("[data-fu-points]", row) || {}).value || 0)
+          };
+        }).filter(function (r) { return r.criterion; })
+      };
+    }
+
+    function showFollowup(j, saved) {
+      if (!stepFollowup) return;
+      var f = j.followup || {};
+      var rows = (f.rubric || []).map(fuRubricRow).join("");
+      stepFollowup.hidden = false;
+      stepFollowup.innerHTML = head(4, "Follow-up (paper exam)") +
+        "<p class='edit-note'>" + (saved ? "已保存。" : "Follow-up 已生成并保存为 draft。") +
+        " 父题 " + escapeHtml(f.parent_code || "") +
+        "，独立 follow-up 库，无 AI 交互，学生看不到原题。双击渲染块可修改；改完保存。</p>" +
+        "<div class='edit-block'>" +
+        "<label class='single-field'><span>Title</span><input id='fu-title' value='" +
+        escapeHtml(f.title || "") + "'></label>" +
+        previewField("Question statement", f.statement || "", "data-fu-field='statement'",
+          textRows(f.statement || "", 4, 14)) +
+        previewField("Answer key", f.solution || "", "data-fu-field='solution'",
+          textRows(f.solution || "", 5, 16)) +
+        previewField("Delivery", f.delivery || "", "data-fu-field='delivery'", 3) +
+        "</div>" +
+        "<div class='edit-block'><span class='pick-title'>Rubric（3–5 条，合计 10 分）</span>" +
+        "<div id='fu-rubric'>" + rows + "</div>" +
+        "<button type='button' class='btn ghost' id='fu-add-rubric'>+ Add rubric row</button></div>" +
+        "<div class='preview-actions'>" +
+        "<button class='btn primary' id='fu-save'>Save edits</button>" +
+        "<a class='btn ghost' href='" + escapeHtml(j.parent_url || "#") + "'>Open parent question</a>" +
+        "<a class='btn ghost' href='/followups/" + escapeHtml(f.id || "") + "'>Open detail page</a>" +
+        "</div><p class='muted small' id='fu-msg'></p>";
+      previewFields(stepFollowup);
+      var add = q("#fu-add-rubric");
+      if (add) add.addEventListener("click", function () {
+        var box = q("#fu-rubric");
+        if (!box || qa(".fu-rub-row", box).length >= 5) return;
+        box.insertAdjacentHTML("beforeend", fuRubricRow({ criterion: "", points: 2 }));
+      });
+      var rubricBox = q("#fu-rubric");
+      if (rubricBox) rubricBox.addEventListener("click", function (ev) {
+        var btn = ev.target.closest("[data-fu-remove]");
+        if (!btn) return;
+        var row = btn.closest(".fu-rub-row");
+        if (row && qa(".fu-rub-row", rubricBox).length > 1) row.remove();
+      });
+      var save = q("#fu-save");
+      if (save) save.addEventListener("click", function () {
+        var body = collectFollowupBody();
+        run(save, "Saving Follow-up…",
+          api("/api/followups/" + encodeURIComponent(f.id) + "/edit", body),
+          function (j2) { showFollowup(j2, true); });
+      });
+      stepFollowup.scrollIntoView({ behavior: "smooth", block: "start" });
+      mathIn(stepFollowup);
+    }
+
+    function syncBar(step) {
+      state.current = step;
+      if (state.id) setDraftUrl(state.id);
+      loadDraftList();
+      var bar = q("#gen-ai-bar");
+      if (!bar) return;
+      bar.hidden = false;
+      var sel = q("#gen-ai-target");
+      if (sel) {
+        Array.prototype.forEach.call(sel.options, function (o) {
+          if (o.value === "anchors") o.disabled = stepAnchors.hidden;
+          if (o.value === "checks") o.disabled = stepChecks.hidden;
+        });
+        sel.value = step;
+      }
+    }
+
+    function collectBody() {
+      var body = {};
+      var title = q("#edit-title");
+      if (title) {
+        body.title = title.value;
+        body.solution = (q("#edit-solution") || {}).value || "";
+        body.delivery = (q("#edit-delivery") || {}).value || "";
+        var secs = qa("[data-section]", stepDraft);
+        if (secs.length) {
+          body.statement = secs.map(function (x) { return x.value.replace(/^\s+|\s+$/g, ""); })
+            .filter(Boolean).join("\n\n");
+        }
+      }
+      var aanchors = qa("[data-anchor-key]", stepAnchors);
+      if (!stepAnchors.hidden) {
+        body.replace_anchors = true;
+        body.anchors = aanchors.map(function (x) {
+          var two = parseTwoText(x.value);
+          return { key: x.getAttribute("data-anchor-key"), label: two[0], hint: two[1] };
+        }).filter(function (a) { return a.label || a.hint; });
+      }
+      var cchecks = qa("[data-check-id]", stepChecks);
+      if (!stepChecks.hidden) {
+        body.replace_checks = true;
+        body.checks = cchecks.map(function (x) {
+          var two = parseTwoText(x.value);
+          return { id: x.getAttribute("data-check-id"), title: two[0], prompt: two[1] };
+        }).filter(function (c) { return c.title || c.prompt; });
+      }
+      return body;
+    }
+
+    function bindGenBar() {
+      var bar = q("#gen-ai-bar");
+      if (!bar) return;
+      var target = q("#gen-ai-target");
+      var instr = q("#gen-ai-instruction");
+      var msg = q("#gen-bar-msg");
+      var note = q("#gen-bar-note");
+      var btnSave = q("#gen-save-edits");
+      var btnRevise = q("#gen-ai-revise");
+      var btnReview = q("#gen-ai-review");
+
+      function refresh(j) {
+        if (state.current === "anchors") showAnchors(j);
+        else if (state.current === "checks") showChecks(j);
+        else showDraft(j);
+      }
+
+      btnSave.addEventListener("click", function () {
+        if (!state.id) return;
+        var body = collectBody();
+        if (!Object.keys(body).length) {
+          if (msg) msg.textContent = "Nothing to save.";
+          return;
+        }
+        run(btnSave, "Saving edits…", api("/api/gen/draft/" + state.id + "/edit", body), function (j2) {
+          var issues = j2.issues || [];
+          if (msg) msg.textContent = issues.length ? "Saved with " + issues.length + " issue(s)." : "Saved.";
+          if (note) {
+            note.hidden = !issues.length;
+            if (issues.length) {
+              note.innerHTML = "<b>Machine checks still need attention:</b><ul>" +
+                issues.map(function (x) { return "<li>" + escapeHtml(x) + "</li>"; }).join("") + "</ul>";
+            }
+          }
+          state.last = j2;
+          refresh(j2);
+        });
+      });
+
+      btnRevise.addEventListener("click", function () {
+        if (!state.id) return;
+        var instruction = (instr.value || "").replace(/^\s+|\s+$/g, "");
+        if (!instruction) {
+          if (msg) msg.textContent = IS_EN ? "Write one instruction first." : "先写一句要改什么。";
+          instr.focus();
+          return;
+        }
+        var which = target.value;
+        var url = which === "anchors" ? "/revise-anchors"
+          : which === "checks" ? "/revise-checks" : "/revise";
+        run(btnRevise, "Asking the model…", api("/api/gen/draft/" + state.id + url, { instruction: instruction }), function (j2) {
+          if (msg) msg.textContent = "Model revision applied.";
+          if (which === "anchors") {
+            showAnchors({ anchors: j2.anchors || [], issues: j2.issues || [] });
+          } else if (which === "checks") {
+            showChecks({ checks: j2.checks || [], issues: j2.issues || [] });
+          } else {
+            state.edits = (state.edits || 0) + 1;
+            showDraft(j2);
+          }
+        });
+      });
+
+      btnReview.addEventListener("click", function () {
+        if (!state.id) return;
+        run(btnReview, "Reviewing…", api("/api/gen/draft/" + state.id + "/review", {}), function (j2) {
+          var probs = j2.problems || [];
+          if (msg) msg.textContent = probs.length ? probs.length + " review note(s)." : "No hard mathematical problems found.";
+          if (note) {
+            note.hidden = false;
+            var html = probs.length ? "<b>AI review (hard problems only):</b><ul>" +
+              probs.map(function (x) { return "<li>" + escapeHtml(x) + "</li>"; }).join("") + "</ul>" :
+              "<p>AI review found no hard mathematical problems.</p>";
+            if (j2.scenario_note) html += "<p class='muted small'>" + escapeHtml(j2.scenario_note) + "</p>";
+            if ((j2.issues || []).length) html += "<p class='muted small'>Machine checks still open: " +
+              j2.issues.length + " — see the box above.</p>";
+            note.innerHTML = html;
+          }
+        });
+      });
+    }
+
+    bindGenBar();
+
+    var TAG_EN = {
+      "解释": "Explain", "方法": "Method", "过程": "Process", "结果": "Result",
+      "理解": "Understand", "应用": "Apply", "分析": "Analyse",
+      "评价": "Evaluate", "创造": "Create"
+    };
+    function tagValue(v) {
+      return document.documentElement.lang === "en" ? (TAG_EN[v] || v) : v;
+    }
+
+    function readBrief() {
+      var body = {
+        mode: mode(),
+        intent: (q("textarea[name=intent]", form) || {}).value || "",
+        ref: (q("textarea[name=ref]", form) || {}).value || "",
+        rules: qa("input[name=rules]:checked", form).map(function (el) { return el.value; }),
+        judgment: qa("input[name=judgment]:checked", form).map(function (el) { return tagValue(el.value); }).join(" + "),
+        cognitive: qa("input[name=cognitive]:checked", form).map(function (el) { return tagValue(el.value); }).join(" + "),
+        lang: (q("select[name=lang]", form) || {}).value || "zh"
+      };
+      if (body.mode === "composite") {
+        body.theme = themeSel.value;
+        body.nodes = qa("input[name=theme-nodes]:checked", form).map(function (el) { return el.value; });
+      } else {
+        body.chapter = chapterSel.value;
+        body.nodes = qa("input[name=nodes]:checked", form).map(function (el) { return el.value; });
+      }
+      return body;
+    }
+
+    function briefProblem(body) {
+      if (!(body.intent || "").trim()) return "先写一句：想让学生判断什么";
+      if (body.mode === "composite") {
+        if (body.nodes.length < 2 || body.nodes.length > 4)
+          return "综合题请勾 2–4 个节点（现在 " + body.nodes.length + " 个）";
+        var lecs = body.nodes.map(function (x) { return x.split(":")[0]; })
+          .filter(function (x, i, a) { return a.indexOf(x) === i; });
+        if (lecs.length < 2) return "综合题至少要跨两讲：再勾一个别的讲的节点";
+        return "";
+      }
+      if (!body.nodes.length) return "至少勾一个知识点";
+      return "";
+    }
+
+    // ---------- 草稿暂存 / 续出 ----------
+    function setDraftUrl(id) {
+      try {
+        var u = new URL(window.location.href);
+        if (id) u.searchParams.set("draft", id);
+        else u.searchParams.delete("draft");
+        history.replaceState(null, "", u.pathname + (u.search || "") + (u.hash || ""));
+      } catch (e) { /* 老浏览器不支持就算了 */ }
+    }
+
+    function fmtTs(ts) {
+      if (!ts) return "";
+      var d = new Date(ts * 1000);
+      function p(n) { return (n < 10 ? "0" : "") + n; }
+      return (d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+    }
+
+    function setTagChecks(name, stored) {
+      var parts = String(stored || "").split(/\s*\+\s*/).filter(Boolean);
+      qa("input[name=" + name + "]", form).forEach(function (el) {
+        var zh = el.value;
+        var en = TAG_EN[zh] || zh;
+        el.checked = parts.indexOf(zh) >= 0 || parts.indexOf(en) >= 0;
+      });
+    }
+
+    function hydrateBrief(b) {
+      b = b || {};
+      var m = b.mode === "composite" ? "composite" : "single";
+      modeRadios.forEach(function (r) { r.checked = r.value === m; });
+      syncMode();
+      var langSel = q("select[name=lang]", form);
+      if (langSel && b.lang) langSel.value = (b.lang === "en") ? "en" : "zh";
+      var intentEl = q("textarea[name=intent]", form);
+      if (intentEl) intentEl.value = b.intent || "";
+      var refEl = q("textarea[name=ref]", form);
+      if (refEl) refEl.value = b.ref || "";
+      qa("input[name=rules]", form).forEach(function (el) {
+        el.checked = (b.rules || []).indexOf(el.value) >= 0;
+      });
+      setTagChecks("judgment", b.judgment);
+      setTagChecks("cognitive", b.cognitive);
+      if (m === "composite") {
+        if (themeSel) { themeSel.value = b.theme || "custom"; renderTheme(); }
+        var wanted = b.nodes || [];
+        qa("input[name=theme-nodes]", form).forEach(function (el) {
+          el.checked = wanted.indexOf(el.value) >= 0;
+        });
+      } else {
+        if (chapterSel && b.chapter) { chapterSel.value = b.chapter; renderNodes(); }
+        var ids = b.nodes || [];
+        qa("input[name=nodes]", form).forEach(function (el) {
+          el.checked = ids.indexOf(el.value) >= 0;
+        });
+      }
+    }
+
+    function applyResume(j) {
+      if (!j || !j.id) return;
+      state.id = j.id;
+      state.edits = 0;
+      hydrateBrief(j.brief || {});
+      showDraft(j);
+      if (j.stage === "B" || j.stage === "C") showAnchors(j);
+      if (j.stage === "C") showChecks(j);
+      setDraftUrl(j.id);
+      loadDraftList();
+      if (hint) hint.textContent = IS_EN
+        ? "Draft resumed. Every step is saved on the server."
+        : "已恢复草稿；每一步都会自动暂存到服务器。";
+    }
+
+    function doResumeDraft(id) {
+      getJSON("/api/gen/draft/" + encodeURIComponent(id) + "/resume").then(applyResume).catch(function (e) {
+        if (errBox) { errBox.textContent = e.message; errBox.hidden = false; }
+        setDraftUrl(null);
+        loadDraftList();
+      });
+    }
+
+    function resumeDraft(id) {
+      if (state.id && state.id !== id) {
+        var msg = IS_EN ? "Switch drafts? Unsaved text edits in the current draft will be lost."
+                        : "切换草稿？当前草稿里还没保存的文字修改会丢失。";
+        askConfirm(msg).then(function (ok) {
+          if (ok) doResumeDraft(id);
+        });
+        return;
+      }
+      doResumeDraft(id);
+    }
+
+    function loadDraftList() {
+      var panel = q("#gen-drafts");
+      var listBox = q("#gen-draft-list");
+      if (!panel || !listBox) return;
+      getJSON("/api/gen/drafts").then(function (j) {
+        var drafts = j.drafts || [];
+        if (!drafts.length) { panel.hidden = true; listBox.innerHTML = ""; return; }
+        panel.hidden = false;
+        listBox.innerHTML = drafts.map(function (d) {
+          var title = d.title || (d.intent ? d.intent.slice(0, 56) : (IS_EN ? "Untitled draft" : "未命名草稿"));
+          var meta = (MODE_TEXT[d.mode] || d.mode) + " · " + (d.chapter || "-") + " · " +
+            (STAGE_TEXT[d.stage] || d.stage) + " · " + fmtTs(d.ts);
+          return "<div class='gen-draft" + (state.id === d.id ? " current" : "") +
+            "' data-draft-id='" + escapeHtml(d.id) + "'>" +
+            "<h3>" + escapeHtml(title) + "</h3>" +
+            "<p class='meta'>" + escapeHtml(meta) + "</p>" +
+            "<div class='acts'>" +
+            "<button class='btn' data-draft-act='resume'>" + (IS_EN ? "Continue" : "继续") + "</button>" +
+            "<button class='btn ghost' data-draft-act='close'>" + (IS_EN ? "End" : "结束") + "</button>" +
+            "</div></div>";
+        }).join("");
+      }).catch(function () { panel.hidden = true; });
+    }
+
+    function closeDraft(id) {
+      var msg = IS_EN ? "End this draft? It will leave the resume list."
+                      : "结束这份草稿？它会从「继续上次」列表里消失。";
+      askConfirm(msg, {okText: IS_EN ? "End" : "结束", danger: true}).then(function (ok) {
+        if (!ok) return;
+        api("/api/gen/draft/" + encodeURIComponent(id) + "/close", {}).then(function () {
+          if (state.id === id) { state.id = null; startNewDraft(); return; }
+          loadDraftList();
+        }).catch(function (e) {
+          if (errBox) { errBox.textContent = e.message; errBox.hidden = false; }
+        });
+      });
+    }
+
+    function stashAndBack() {
+      if (!state.id) return;
+      var body = collectBody();
+      function go() { window.location.href = "/generate"; }
+      if (!Object.keys(body).length) { go(); return; }
+      run(q("#gen-stash"), IS_EN ? "Saving…" : "暂存中…",
+        api("/api/gen/draft/" + state.id + "/edit", body), function () { go(); });
+    }
+
+    function closeCurrentDraft() {
+      if (!state.id) return;
+      var msg = IS_EN ? "End this draft? It stays on disk but leaves the resume list."
+                      : "结束这一轮？草稿会留档，但不再出现在「继续上次」里。";
+      askConfirm(msg, {okText: IS_EN ? "End" : "结束", danger: true}).then(function (ok) {
+        if (!ok) return;
+        run(q("#gen-close"), IS_EN ? "Closing…" : "结束中…",
+          api("/api/gen/draft/" + state.id + "/close", {}), function () {
+            state.id = null;
+            setDraftUrl(null);
+            window.location.href = "/generate";
+          });
+      });
+    }
+
+    function resetNewDraft() {
+      state.id = null;
+      state.last = null;
+      state.edits = 0;
+      stepDraft.hidden = true;
+      stepAnchors.hidden = true;
+      stepChecks.hidden = true;
+      if (stepFollowup) { stepFollowup.hidden = true; stepFollowup.innerHTML = ""; }
+      var empty = q("#step-empty");
+      if (empty) empty.hidden = false;
+      var bar = q("#gen-ai-bar");
+      if (bar) bar.hidden = true;
+      setDraftUrl(null);
+      var gbtn = q("#gen-btn");
+      if (gbtn) gbtn.textContent = IS_EN ? "Generate question" : "生成题目";
+      if (hint) hint.textContent = IS_EN
+        ? "Fill in the left form, then generate a new question."
+        : "填好左边，生成一道新题。";
+      loadDraftList();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function startNewDraft() {
+      if (state.id) {
+        var ask = IS_EN ? "Start a new draft? The current draft stays saved in the resume list, but unsaved text edits will be lost."
+                        : "新开一轮？当前草稿仍会留在「继续上次」里，但还没保存的文字修改会丢失。";
+        askConfirm(ask, {okText: IS_EN ? "Start" : "开始", danger: false}).then(function (ok) {
+          if (ok) resetNewDraft();
+        });
+        return;
+      }
+      resetNewDraft();
+    }
+
+    var draftPanel = q("#gen-drafts");
+    if (draftPanel) {
+      draftPanel.addEventListener("click", function (ev) {
+        if (!ev.target || !ev.target.closest) return;
+        var btn = ev.target.closest("[data-draft-act]");
+        if (!btn) return;
+        var card = btn.closest("[data-draft-id]");
+        if (!card) return;
+        var id = card.getAttribute("data-draft-id");
+        if (btn.getAttribute("data-draft-act") === "resume") resumeDraft(id);
+        else closeDraft(id);
+      });
+    }
+    var btnStash = q("#gen-stash");
+    if (btnStash) btnStash.addEventListener("click", stashAndBack);
+    var btnClose = q("#gen-close");
+    if (btnClose) btnClose.addEventListener("click", closeCurrentDraft);
+    var btnNew = q("#gen-new");
+    if (btnNew) btnNew.addEventListener("click", startNewDraft);
+
+    // 一次生成 = 一个草稿会话：没草稿时「开始生成」，有草稿时按表单里的新要求重出
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
-      var fd = new FormData(form);
-      var body = {};
-      fd.forEach(function (v, k) { body[k] = v; });
-      var btn = q("#gen-btn");
-      btn.disabled = true;
-      btn.textContent = "生成中…";
-      q("#gen-hint").textContent = "正在生成，可能需要几秒。";
-      fetch("/api/generate", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      }).then(function (r) { return r.json().then(function (j) { return [r, j]; }); })
-        .then(function (pair) {
-          var r = pair[0], j = pair[1];
-          if (!r.ok) throw new Error(j.error || "生成失败");
-          current = j;
-          renderPreview(j);
-          q("#gen-hint").textContent = j.stub
-            ? "当前是模板草稿：没有配置 API key，未调用模型。"
-            : "已生成，请审阅后保存。";
-        }).catch(function (e) {
-          q("#gen-preview").innerHTML = "<div class='empty'><p class='empty-title'>生成失败</p><p class='muted'>" +
-            escapeHtml(e.message) + "</p></div>";
-          q("#gen-hint").textContent = "生成失败，可稍后重试。";
-        }).then(function () {
-          btn.disabled = false; btn.textContent = "生成草稿";
-        });
+      var body = readBrief();
+      var bad = briefProblem(body);
+      if (bad) { if (errBox) { errBox.textContent = bad; errBox.hidden = false; } return; }
+      stepAnchors.hidden = true;
+      stepChecks.hidden = true;
+      var wait = body.mode === "composite" ? "出综合题中…（2–4 分钟）" : "出题中…（1–3 分钟）";
+      if (state.id) {
+        wait = "按新要求重出…（1–3 分钟）";
+        run(q("#gen-btn"), wait,
+          api("/api/gen/draft/" + state.id + "/regenerate", body), showDraft);
+      } else {
+        run(q("#gen-btn"), wait, api("/api/gen/draft", body), showDraft);
+      }
     });
+
+    var initialDraft = "";
+    try { initialDraft = new URLSearchParams(window.location.search).get("draft") || ""; } catch (e) {}
+    loadDraftList();
+    if (initialDraft) resumeDraft(initialDraft);
   }
 
   // ---------- 题目页操作 ----------
@@ -98,12 +972,14 @@
           window.location.reload();
         }).catch(function (e) { alert(e.message); });
       } else if (action === "delete") {
-        if (!confirm("确定删除这道题？")) return;
-        fetch("/api/questions/" + id + "/delete", { method: "POST" })
-          .then(function (r) { return r.json(); }).then(function (j) {
-            if (j.error) throw new Error(j.error);
-            window.location.href = "/";
-          }).catch(function (e) { alert(e.message); });
+        askConfirm("确定删除这道题？", {okText: IS_EN ? "Delete" : "删除", danger: true}).then(function (ok) {
+          if (!ok) return;
+          fetch("/api/questions/" + id + "/delete", { method: "POST" })
+            .then(function (r) { return r.json(); }).then(function (j) {
+              if (j.error) throw new Error(j.error);
+              window.location.href = "/";
+            }).catch(function (e) { alert(e.message); });
+        });
       }
     });
   });

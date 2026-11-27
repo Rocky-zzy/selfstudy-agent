@@ -156,9 +156,11 @@ def _fmt(x) -> str:
 
 
 def _det(M) -> float:
-    """小矩阵行列式（<6 阶够用）。"""
+    """小矩阵行列式（高斯消元，<6 阶够用）。"""
     n = len(M)
     A = [list(map(float, row)) for row in M]
+    if n == 0 or any(len(row) != n for row in A):
+        raise BadParams("行列式要算方阵")
     det = 1.0
     for i in range(n):
         piv = max(range(i, n), key=lambda r: abs(A[r][i]))
@@ -170,7 +172,9 @@ def _det(M) -> float:
         det *= A[i][i]
         for r in range(i + 1, n):
             f = A[r][i] / A[i][i]
-            A[r] = [A[r][c] - f * A[i][c] for c in range(i, n)]
+            if f:
+                for c in range(i, n):
+                    A[r][c] -= f * A[i][c]
     return det
 
 
@@ -347,7 +351,7 @@ def manual(answer, params: dict, ctx: dict | None = None) -> dict:
 
 
 def matrix_equal(answer, params: dict, ctx: dict | None = None) -> dict:
-    """矩阵逐项等于期望值。params: {expected}"""
+    """矩阵逐项等于期望值。params: {expected, tol?}"""
     _need(params, "expected")
     exp = _mat(params["expected"])
     if exp is None:
@@ -357,11 +361,54 @@ def matrix_equal(answer, params: dict, ctx: dict | None = None) -> dict:
         return _bad("矩阵没填完整")
     if len(got) != len(exp) or any(len(got[i]) != len(exp[i]) for i in range(len(exp))):
         return _bad(f"应当是 {len(exp)}×{len(exp[0])} 矩阵")
+    tol = float(params.get("tol", TOL))
     for i in range(len(exp)):
         for j in range(len(exp[i])):
-            if not _close(got[i][j], exp[i][j]):
+            if abs(got[i][j] - exp[i][j]) > tol * max(1.0, abs(exp[i][j])):
                 return _bad(f"第 {i + 1} 行第 {j + 1} 列应当是 {exp[i][j]}")
     return _ok("矩阵对上了")
+
+
+def affine_map(answer, params: dict, ctx: dict | None = None) -> dict:
+    """仿射映射 T(x)=Ax+b 的值。params: {A, b, y}；answer 是输入向量 x。"""
+    _need(params, "A", "b", "y")
+    A = _mat(params["A"])
+    b = _vec(params["b"])
+    y = _vec(params["y"])
+    if A is None or b is None or y is None:
+        raise BadParams("A / b / y 形状不对")
+    x = _vec(answer)
+    if x is None:
+        return _bad("没有填输入向量")
+    if len(x) != len(A[0]) or len(b) != len(A):
+        return _bad(f"应当是 {len(A)} 维输入")
+    got = [sum(A[i][j] * x[j] for j in range(len(x))) + b[i] for i in range(len(A))]
+    if len(got) != len(y):
+        raise BadParams("y 的长度和 A 对不上")
+    for i, (g, e) in enumerate(zip(got, y)):
+        if not _close(g, e):
+            return _bad(f"第 {i + 1} 个分量是 {_fmt(g)}，不是 {_fmt(e)}")
+    return _ok(f"T(x) = {_fmt(got)}，对上了")
+
+
+def determinant(answer, params: dict, ctx: dict | None = None) -> dict:
+    """方阵的行列式是否等于期望值。params: {expect?, tol?}"""
+    got = _mat(answer)
+    if got is None:
+        return _bad("矩阵没填完整")
+    n = len(got)
+    if n == 0 or any(len(r) != n for r in got):
+        return _bad("要填 n×n 方阵")
+    d = _det(got)
+    if d is None:
+        raise BadParams("矩阵形状不对")
+    if "expect" not in params:
+        return _ok(f"det = {_fmt(d)}")
+    exp = float(params["expect"])
+    tol = float(params.get("tol", 1e-6))
+    if abs(d - exp) > tol:
+        return _bad(f"det = {_fmt(d)}，不是 {_fmt(exp)}")
+    return _ok(f"det = {_fmt(d)}，正确")
 
 
 def orthogonal_to(answer, params: dict, ctx: dict | None = None) -> dict:
@@ -386,6 +433,12 @@ def text_contains(answer, params: dict, ctx: dict | None = None) -> dict:
     t = "" if answer is None else str(answer)
     if params.get("normalize_space"):
         t = t.replace(" ", "")
+    if params.get("ignore_case"):
+        t = t.lower()
+        groups = [[str(p).lower() for p in g] for g in groups]
+    for g in (params.get("not_any") or []):
+        if g and all(str(p).lower() in t for p in g):
+            return _bad(params.get("missing") or "没看到关键内容")
     for g in groups:
         if g and all(part in t for part in g):
             return _ok("答到了要点")
@@ -577,6 +630,177 @@ def positive_definite(answer, params: dict, ctx: dict | None = None) -> dict:
     return _ok("各阶顺序主子式都大于 0，是正定矩阵")
 
 
+def _vec_any(answer):
+    """向量答案：接受 [..]，也接受 1×n / n×1 矩阵（模型常把行向量写成矩阵）。"""
+    v = _vec(answer)
+    if v is not None:
+        return v
+    m = _mat(answer)
+    if m is None:
+        return None
+    if len(m) == 1:
+        return m[0]
+    if all(len(r) == 1 for r in m):
+        return [r[0] for r in m]
+    return None
+
+
+def vector_equal(answer, params: dict, ctx: dict | None = None) -> dict:
+    """向量与期望值逐项相等。params: {expected, tol?}"""
+    _need(params, "expected")
+    exp = _vec_any(params["expected"])
+    if exp is None:
+        raise BadParams("expected 不是向量")
+    got = _vec_any(answer)
+    if got is None:
+        return _bad("要填一个向量")
+    if len(got) != len(exp):
+        return _bad(f"应当是 {len(exp)} 维，你填了 {len(got)} 维")
+    tol = float(params.get("tol", 1e-3))
+    for i in range(len(exp)):
+        if abs(got[i] - exp[i]) > tol * max(1.0, abs(exp[i])):
+            return _bad(f"第 {i + 1} 个分量应当是 {_fmt(exp[i])}，你填的是 {_fmt(got[i])}")
+    return _ok(f"和期望值 {_fmt(exp)} 一致")
+
+
+def _square(params: dict) -> list[list[float]]:
+    A = _mat(params.get("A"))
+    if A is None or len(A) != len(A[0]):
+        raise BadParams("A 不是方阵")
+    return A
+
+
+def _eig_val(A: list[list[float]], lam: float, tol: float) -> bool:
+    n = len(A)
+    M = [[A[i][j] - (lam if i == j else 0.0) for j in range(n)] for i in range(n)]
+    d = _det(M)
+    scale = max(1.0, (sum(abs(x) for row in A for x in row) + abs(lam)) ** n)
+    return abs(d) <= tol * scale
+
+
+def eigenvalue(answer, params: dict, ctx: dict | None = None) -> dict:
+    """数（或一组数）是不是 A 的特征值：det(A−λI)=0。params: {A, expect?}"""
+    A = _square(params)
+    tol = float(params.get("tol", 1e-6))
+    vals = _vec(answer)
+    if vals is None:
+        lam = _num(answer)
+        if lam is None:
+            return _bad("要填一个数")
+        vals = [lam]
+    for lam in vals:
+        if not _eig_val(A, lam, tol):
+            return _bad(f"det(A−λI) ≠ 0：{_fmt(lam)} 不是特征值")
+    if params.get("expect") is not None:
+        exp = float(params["expect"])
+        if len(vals) != 1 or abs(vals[0] - exp) > tol * max(1.0, abs(exp)):
+            return _bad(f"这些是特征值，但题目要的是 {_fmt(exp)}")
+    if len(vals) == 1:
+        return _ok(f"det(A−λI)=0，{_fmt(vals[0])} 是特征值")
+    return _ok(f"{len(vals)} 个数都满足 det(A−λI)=0，是特征值")
+
+
+def eigenvector(answer, params: dict, ctx: dict | None = None) -> dict:
+    """非零 v 满足 Av=λv（可指定 λ）。params: {A, expect_lambda?}"""
+    A = _square(params)
+    v = _vec_any(answer)
+    if v is None:
+        return _bad("要填一个向量")
+    if len(v) != len(A):
+        return _bad(f"应当是 {len(A)} 维向量")
+    nv = _norm(v)
+    if nv < 1e-9:
+        return _bad("零向量不能当特征向量")
+    Av = _matvec(A, v)
+    lam = _dot(v, Av) / (nv * nv)
+    resid = [Av[i] - lam * v[i] for i in range(len(v))]
+    tol = float(params.get("tol", 1e-6))
+    if _norm(resid) > tol * max(1.0, _norm(Av), abs(lam) * nv):
+        return _bad(f"Av 与 v 不成比例：Av={_fmt(Av)}，v={_fmt(v)}")
+    if params.get("expect_lambda") is not None:
+        exp = float(params["expect_lambda"])
+        if abs(lam - exp) > tol * max(1.0, abs(exp)):
+            return _bad(f"这个方向对应的值是 {_fmt(lam)}，不是 {_fmt(exp)}")
+    return _ok(f"Av = {_fmt(lam)}·v，是特征向量")
+
+
+def singular_value(answer, params: dict, ctx: dict | None = None) -> dict:
+    """数（或一组数）是不是 A 的奇异值：σ² 是 AᵀA 的特征值。params: {A, expect?}"""
+    A = _mat(params.get("A"))
+    if A is None:
+        raise BadParams("A 不是矩阵")
+    M = _matmul(_transpose(A), A)
+    n = len(M)
+    tol = float(params.get("tol", 1e-6))
+    vals = _vec(answer)
+    if vals is None:
+        s = _num(answer)
+        if s is None:
+            return _bad("要填一个数")
+        vals = [s]
+    for s in vals:
+        if s < -1e-9:
+            return _bad("奇异值不能是负数")
+        s2 = s * s
+        B = [[M[i][j] - (s2 if i == j else 0.0) for j in range(n)] for i in range(n)]
+        d = _det(B)
+        scale = max(1.0, (sum(abs(x) for row in M for x in row) + abs(s2)) ** n)
+        if abs(d) > tol * scale:
+            return _bad(f"det(AᵀA−σ²I) ≠ 0：{_fmt(s)} 不是奇异值")
+    if params.get("expect") is not None:
+        exp = float(params["expect"])
+        if len(vals) != 1 or abs(vals[0] - exp) > tol * max(1.0, abs(exp)):
+            return _bad(f"这些是奇异值，但题目要的是 {_fmt(exp)}")
+    if len(vals) == 1:
+        return _ok(f"{_fmt(vals[0])} 是 A 的奇异值")
+    return _ok(f"{len(vals)} 个数都是 A 的奇异值")
+
+
+def cholesky_factor(answer, params: dict, ctx: dict | None = None) -> dict:
+    """正对角下三角 L 满足 LLᵀ=A。params: {A, tol?}"""
+    A = _mat(params.get("A"))
+    if A is None or len(A) != len(A[0]):
+        raise BadParams("A 不是方阵")
+    L = _mat(answer)
+    if L is None:
+        return _bad("矩阵没填完整")
+    n = len(A)
+    if len(L) != n or any(len(r) != n for r in L):
+        return _bad(f"应当是 {n}×{n} 矩阵")
+    tol = float(params.get("tol", 1e-3))
+    for i in range(n):
+        if L[i][i] <= 0:
+            return _bad(f"第 {i + 1} 个对角元应当是正数")
+        for j in range(i + 1, n):
+            if abs(L[i][j]) > tol * max(1.0, abs(L[i][i])):
+                return _bad("L 必须是下三角（对角线右上方为 0）")
+    P = _matmul(L, _transpose(L))
+    for i in range(n):
+        for j in range(n):
+            if abs(P[i][j] - A[i][j]) > tol * max(1.0, abs(A[i][j])):
+                return _bad(f"L Lᵀ 的第 ({i + 1},{j + 1}) 项对不上 A")
+    return _ok("L Lᵀ = A，且 L 是正对角下三角")
+
+
+
+def negative_quadratic_witness(answer, params: dict, ctx: dict | None = None) -> dict:
+    """非零向量 q 使 qᵀMq < 0（否定半正定/正定用）。params: {M, tol?}"""
+    _need(params, "M")
+    M = _mat(params["M"])
+    if M is None or len(M) != len(M[0]):
+        raise BadParams("M 不是方阵")
+    q = _vec(answer)
+    if q is None:
+        return _bad("要填一个向量")
+    if len(q) != len(M):
+        return _bad(f"应当是 {len(M)} 维向量")
+    if _norm(q) < 1e-9:
+        return _bad("零向量不能当反例")
+    val = sum(q[i] * M[i][j] * q[j] for i in range(len(q)) for j in range(len(q)))
+    if val >= -float(params.get("tol", 1e-9)):
+        return _bad(f"qᵀMq = {_fmt(val)}，不是负数")
+    return _ok(f"qᵀMq = {_fmt(val)} < 0")
+
 def in_span(answer, params: dict, ctx: dict | None = None) -> dict:
     """向量是否落在给定向量组的张成里。params: {basis}"""
     _need(params, "basis")
@@ -593,6 +817,144 @@ def in_span(answer, params: dict, ctx: dict | None = None) -> dict:
     return _ok("在张成里")
 
 
+def _affine_nearest(B, x0, y):
+    """y 在 x0 + span(B) 上的最近点；BᵀB 不可逆时返回 None。"""
+    Bt = _transpose(B)
+    inv = _inv(_matmul(Bt, B))
+    if inv is None:
+        return None
+    d = [y[i] - x0[i] for i in range(len(y))]
+    lam = _matvec(inv, _matvec(Bt, d))
+    shift = _matvec(B, lam)
+    return [x0[i] + shift[i] for i in range(len(x0))]
+
+
+def affine_projection(answer, params: dict, ctx: dict | None = None) -> dict:
+    """答案是不是 y 在仿射集合 x0+span(B) 上的最近点。params: {B, x0, y}"""
+    _need(params, "B", "x0", "y")
+    B, x0, y = _mat(params["B"]), _vec(params["x0"]), _vec(params["y"])
+    if B is None or x0 is None or y is None:
+        raise BadParams("B / x0 / y 形状不对")
+    p = _vec(answer)
+    if p is None:
+        return _bad("没有填点")
+    p_star = _affine_nearest(B, x0, y)
+    if p_star is None:
+        raise BadParams("BᵀB 不可逆，这组方向没法唯一定位")
+    if len(p) != len(p_star):
+        return _bad(f"应当是 {len(p_star)} 维的点，你填了 {len(p)} 维")
+    if not all(_close(p[i], p_star[i]) for i in range(len(p_star))):
+        return _bad(f"最近点应当是 {_fmt(p_star)}，你填的是 {_fmt(p)}")
+    return _ok(f"{_fmt(p_star)} 确实是最近点")
+
+
+def affine_closest_witness(answer, params: dict, ctx: dict | None = None) -> dict:
+    """在仿射集合里另取一点 q，验证它不比 p 更近。params: {B, x0, y, projection_key}"""
+    _need(params, "B", "x0", "y")
+    B, x0, y = _mat(params["B"]), _vec(params["x0"]), _vec(params["y"])
+    if B is None or x0 is None or y is None:
+        raise BadParams("B / x0 / y 形状不对")
+    p = _vec((ctx or {}).get(params.get("projection_key") or "k1"))
+    if p is None:
+        return _bad("先把你算的最近点填好，才能比")
+    q = _vec(answer)
+    if q is None:
+        return _bad("需要填一个点")
+    if len(q) != len(x0):
+        return _bad(f"应当是 {len(x0)} 维的点")
+    basis = [list(row) for row in zip(*B)]           # B 的列 = 张成的方向
+    shift = [q[i] - x0[i] for i in range(len(x0))]
+    if _rank(basis + [shift]) > _rank(basis):
+        return _bad(f"{_fmt(q)} 不在这个集合里，跟 p 比没有意义")
+    dq = _norm([q[i] - y[i] for i in range(len(y))])
+    dp = _norm([p[i] - y[i] for i in range(len(y))])
+    if dq < dp - 1e-9:
+        return _bad(f"{_fmt(q)} 离 y 更近（{dq:.4f} < {dp:.4f}）：你填的 p 还不是最近点")
+    return _ok(f"比过了：{_fmt(q)} 离 y {dq:.4f}，不比 p 的 {dp:.4f} 近")
+
+
+def distortion_witness(answer, params: dict, ctx: dict | None = None) -> dict:
+    """这两个点在 A 下距离变了——用来否定「A 保持距离」。params: {A}"""
+    _need(params, "A")
+    A = _mat(params["A"])
+    if A is None:
+        raise BadParams("A 不是矩阵")
+    vecs = _as_vector_list(answer)
+    if len(vecs) < 2:
+        return _bad("要填两个点 x、y")
+    x, y = vecs[0], vecs[1]
+    if len(x) != len(A[0]) or len(y) != len(A[0]):
+        return _bad(f"点应当是 {len(A[0])} 维")
+    d = [x[i] - y[i] for i in range(len(x))]
+    if _norm(d) < 1e-9:
+        return _bad("两个点是同一个点，距离本来就是 0")
+    ax, ay = _matvec(A, x), _matvec(A, y)
+    nd = _norm([ax[i] - ay[i] for i in range(len(ax))])
+    od = _norm(d)
+    if abs(nd - od) <= 1e-6 * max(1.0, od):
+        return _bad(f"这两个点在 f 下距离没变（都是 {od:.4f}），当不了反例")
+    return _ok(f"f 之后距离从 {od:.4f} 变成了 {nd:.4f}")
+
+
+def outside_span(answer, params: dict, ctx: dict | None = None) -> dict:
+    """向量是否落在张成之外——找反例用。params: {basis}"""
+    _need(params, "basis")
+    basis = [_vec(x) for x in params["basis"]]
+    if not basis or any(x is None for x in basis):
+        raise BadParams("basis 里有不合法的向量")
+    v = _vec(answer)
+    if v is None:
+        return _bad("要填一个向量")
+    if _rank(basis + [v]) > _rank(basis):
+        return _ok("不在张成里，平移之后确实离开了原来的集合")
+    return _bad("这个向量还在张成里，当不了反例")
+
+
+def joint_cov_check(answer, params: dict | None = None, ctx: dict | None = None) -> dict:
+    """联合分布表是否给出「协方差为 0 但不独立」的反例。
+
+    answer 是 n×n 矩阵，P[i][j] = P(X=values[i], Y=values[j])。
+    params: {values?（取值列表，长度须等于阶数）, prob_tol?, cov_tol?, dep_tol?}
+    """
+    params = params or {}
+    P = _mat(answer)
+    if P is None:
+        return _bad("联合分布表没填完整")
+    n = len(P)
+    values = params.get("values")
+    if values is None:
+        values = list(range(-(n // 2), n - n // 2))
+    vals = [_num(v) for v in values]
+    if len(vals) != n or any(v is None for v in vals):
+        raise BadParams("values 的长度必须等于联合分布表的行数")
+    prob_tol = float(params.get("prob_tol", 1e-2))
+    cov_tol = float(params.get("cov_tol", 5e-3))
+    dep_tol = float(params.get("dep_tol", 1e-2))
+    for i in range(n):
+        for j in range(n):
+            if P[i][j] < -prob_tol:
+                return _bad(f"第 {i + 1} 行第 {j + 1} 列的概率是负数")
+            if P[i][j] > 1 + prob_tol:
+                return _bad(f"第 {i + 1} 行第 {j + 1} 列的概率超过 1")
+    total = sum(sum(row) for row in P)
+    if abs(total - 1.0) > prob_tol:
+        return _bad(f"所有概率加起来是 {_fmt(total)}，应当为 1")
+    px = [sum(P[i][j] for j in range(n)) for i in range(n)]
+    py = [sum(P[i][j] for i in range(n)) for j in range(n)]
+    mean_x = sum(px[i] * vals[i] for i in range(n))
+    mean_y = sum(py[j] * vals[j] for j in range(n))
+    exy = sum(vals[i] * vals[j] * P[i][j] for i in range(n) for j in range(n))
+    cov = exy - mean_x * mean_y
+    if abs(cov) > cov_tol * max(1.0, abs(exy), abs(mean_x * mean_y)):
+        return _bad(f"协方差约等于 {_fmt(cov)}，不是 0")
+    gaps = [(abs(P[i][j] - px[i] * py[j]), i, j) for i in range(n) for j in range(n)]
+    gap, i0, j0 = max(gaps)
+    if gap <= dep_tol:
+        return _bad("这张表满足 p(x,y)=p(x)p(y)，两个变量其实独立，构不成反例")
+    return _ok(f"Cov≈0；但 P(X={_fmt(vals[i0])},Y={_fmt(vals[j0])})={_fmt(P[i0][j0])}"
+               f" != p_X*p_Y={_fmt(px[i0] * py[j0])}，所以不独立")
+
+
 REGISTRY: dict[str, dict] = {
     "matvec": {"fn": matvec, "params": ["W", "y"], "doc": "代入 Wx，和题目给的 y 比对"},
     "in_kernel": {"fn": in_kernel, "params": ["W"], "doc": "每个向量都在 W 的核里，且线性无关"},
@@ -601,6 +963,8 @@ REGISTRY: dict[str, dict] = {
     "path_compare": {"fn": path_compare, "params": ["A", "A_hat"], "doc": "两条路径算出来的结果是否一致"},
     "number_in_range": {"fn": number_in_range, "params": [], "doc": "一个数是否落在给定区间"},
     "matrix_equal": {"fn": matrix_equal, "params": ["expected"], "doc": "矩阵与期望值逐项相等"},
+    "determinant": {"fn": determinant, "params": [], "doc": "方阵行列式是否等于期望值（可只报值）"},
+    "affine_map": {"fn": affine_map, "params": ["A", "b", "y"], "doc": "仿射映射 T(x)=Ax+b 的值"},
     "orthogonal_to": {"fn": orthogonal_to, "params": ["v"], "doc": "向量与给定方向正交（可要求非零）"},
     "quadratic_form_norm": {"fn": quadratic_form_norm, "params": ["pairs", "rho_key"], "doc": "按同题所选 ρ 算 s(e) 并核对", "context": True},
     "residual_check": {"fn": residual_check, "params": ["B", "x", "projection_key"], "doc": "r = x − p 且 Bᵀr = 0", "context": True},
@@ -612,9 +976,24 @@ REGISTRY: dict[str, dict] = {
     "closest_point_witness": {"fn": closest_point_witness, "params": ["B", "x", "projection_key"], "doc": "另取一点，验证它不比 p 更近", "context": True},
     "solution_dim": {"fn": solution_dim, "params": ["A", "b"], "doc": "线性方程组（可加附加行）的解集维数"},
     "in_span": {"fn": in_span, "params": ["basis"], "doc": "向量是否在给定向量组的张成里"},
+    "outside_span": {"fn": outside_span, "params": ["basis"], "doc": "向量是否不在给定向量组的张成里（找反例用）"},
+    "affine_projection": {"fn": affine_projection, "params": ["B", "x0", "y"], "doc": "y 在 x0+span(B) 上的最近点"},
+    "affine_closest_witness": {"fn": affine_closest_witness, "params": ["B", "x0", "y", "projection_key"],
+                               "doc": "在仿射集合里另取一点，验证不比 p 更近", "context": True},
+    "distortion_witness": {"fn": distortion_witness, "params": ["A"],
+                           "doc": "这对点被 A 拉伸/压缩了（否定保距）"},
     "quadratic_form": {"fn": quadratic_form, "params": ["M"], "doc": "xᵀMx 是否等于期望值"},
     "positive_definite": {"fn": positive_definite, "params": [], "doc": "对称矩阵是否正定（顺序主子式）"},
+    "vector_equal": {"fn": vector_equal, "params": ["expected"], "doc": "向量与期望值逐项相等"},
+    "negative_quadratic_witness": {"fn": negative_quadratic_witness, "params": ["M"],
+                                    "doc": "非零向量 q 使 qᵀMq < 0（否定半正定用）"},
+    "eigenvalue": {"fn": eigenvalue, "params": ["A"], "doc": "数是不是 A 的特征值（det(A−λI)=0）"},
+    "eigenvector": {"fn": eigenvector, "params": ["A"], "doc": "非零向量 v 是否满足 Av=λv"},
+    "singular_value": {"fn": singular_value, "params": ["A"], "doc": "数是不是 A 的奇异值（σ² 是 AᵀA 的特征值）"},
+    "cholesky_factor": {"fn": cholesky_factor, "params": ["A"], "doc": "正对角下三角 L 是否满足 LLᵀ=A"},
     "manual": {"fn": manual, "params": [], "doc": "只存档，教师复核"},
+    "joint_cov_check": {"fn": joint_cov_check, "params": [],
+                        "doc": "联合分布表是否给出 Cov=0 但不独立的反例"},
 }
 
 
@@ -680,8 +1059,21 @@ if __name__ == "__main__":
          [[1, 1], [3, -1], [1, 0]], False),
         ("rho 合法", {"name": "number_in_range", "params": {"min": -1, "max": 1}}, 0.9, True),
         ("文本锚点", {"name": "manual", "params": {}}, "加一个条件让解唯一", None),
+        ("仿射映射对上了", {"name": "affine_map",
+                          "params": {"A": [[2, 1], [1, -3]], "b": [0, 1], "y": [0, 1]}}, [0, 0], True),
+        ("仿射映射没对上", {"name": "affine_map",
+                          "params": {"A": [[2, 1], [1, -3]], "b": [0, 1], "y": [0, 0]}}, [0, 0], False),
+        ("行列式为零", {"name": "determinant", "params": {"expect": 0}}, [[1, 0], [0, 0]], True),
+        ("行列式不为零", {"name": "determinant", "params": {"expect": 0}}, [[1, 0], [0, 1]], False),
+        ("三阶行列式", {"name": "determinant", "params": {"expect": 1}},
+         [[1, 2, 3], [0, 1, 4], [5, 6, 0]], True),
         ("矩阵对上了", {"name": "matrix_equal", "params": {"expected": [[2, 3], [-1, -1]]}}, [[2, 3], [-1, -1]], True),
         ("矩阵差一项", {"name": "matrix_equal", "params": {"expected": [[2, 3], [-1, -1]]}}, [[2, 3], [-1, -2]], False),
+        ("矩阵近似值默认不过", {"name": "matrix_equal", "params": {"expected": [[0.001088]]}},
+         [[0.00109]], False),
+        ("矩阵近似值放宽容差后过", {"name": "matrix_equal",
+                                     "params": {"expected": [[0.001088]], "tol": 0.0005}},
+         [[0.00109]], True),
         ("与 (1,1) 正交", {"name": "orthogonal_to", "params": {"v": [1, 1], "nonzero": True}}, [1, -1], True),
         ("不正交", {"name": "orthogonal_to", "params": {"v": [1, 1]}}, [1, 1], False),
         ("零向量不算", {"name": "orthogonal_to", "params": {"v": [1, 1], "nonzero": True}}, [0, 0], False),
@@ -703,6 +1095,24 @@ if __name__ == "__main__":
         ("正定", {"name": "positive_definite", "params": {}}, [[2, 1], [1, 2]], True),
         ("不正定", {"name": "positive_definite", "params": {}}, [[1, 2], [2, 1]], False),
         ("非对称", {"name": "positive_definite", "params": {}}, [[1, 2], [0, 1]], False),
+        ("负二次型见证", {"name": "negative_quadratic_witness", "params": {"M": [[1, 2], [2, 1]]}}, [1, -1], True),
+        ("负二次型见证：不为负", {"name": "negative_quadratic_witness", "params": {"M": [[1, 2], [2, 1]]}}, [1, 0], False),
+        ("负二次型见证：零向量", {"name": "negative_quadratic_witness", "params": {"M": [[1, 2], [2, 1]]}}, [0, 0], False),
+        ("向量对上了", {"name": "vector_equal", "params": {"expected": [-8, -5]}}, [-8, -5], True),
+        ("向量写成一行", {"name": "vector_equal", "params": {"expected": [-8, -5]}}, [[-8, -5]], True),
+        ("向量错一项", {"name": "vector_equal", "params": {"expected": [-8, -5]}}, [-8, -4], False),
+        ("特征值对", {"name": "eigenvalue", "params": {"A": [[2, 1], [1, 2]]}}, 3, True),
+        ("特征值错", {"name": "eigenvalue", "params": {"A": [[2, 1], [1, 2]]}}, 4, False),
+        ("指定特征值", {"name": "eigenvalue", "params": {"A": [[2, 1], [1, 2]], "expect": 1}}, 1, True),
+        ("特征向量对", {"name": "eigenvector", "params": {"A": [[2, 1], [1, 2]]}}, [1, 1], True),
+        ("特征向量不是", {"name": "eigenvector", "params": {"A": [[2, 1], [1, 2]]}}, [1, 0], False),
+        ("零向量不是特征向量", {"name": "eigenvector", "params": {"A": [[2, 1], [1, 2]]}}, [0, 0], False),
+        ("奇异值对", {"name": "singular_value", "params": {"A": [[3, 0], [0, 2]]}}, 3, True),
+        ("奇异值错", {"name": "singular_value", "params": {"A": [[3, 0], [0, 2]]}}, 1, False),
+        ("Cholesky 对", {"name": "cholesky_factor", "params": {"A": [[4, 2], [2, 5]]}},
+         [[2, 0], [1, 2]], True),
+        ("Cholesky 错", {"name": "cholesky_factor", "params": {"A": [[4, 2], [2, 5]]}},
+         [[2, 0], [1, 3]], False),
         ("解集维数：唯一", {"name": "solution_dim",
                               "params": {"A": [[1, 2, 0], [0, 1, 1]], "b": [1, 1],
                                          "extra": [[[1, 0, 0], 0]]}}, 0, True),
@@ -714,6 +1124,28 @@ if __name__ == "__main__":
                             "params": {"A": [[1, 1], [1, 1]], "b": [1, 2]}}, -1, True),
         ("在张成里", {"name": "in_span", "params": {"basis": [[1, 2, 0], [0, 1, 1]]}}, [1, 3, 1], True),
         ("不在张成里", {"name": "in_span", "params": {"basis": [[1, 2, 0], [0, 1, 1]]}}, [1, 0, 0], False),
+        ("仿射最近点对上了", {"name": "affine_projection",
+                              "params": {"B": [[1, 1], [1, 0], [0, 1]], "x0": [1, -1, 0], "y": [5, -1, 1]}},
+         [4, 0, 2], True),
+        ("仿射最近点算错", {"name": "affine_projection",
+                            "params": {"B": [[1, 1], [1, 0], [0, 1]], "x0": [1, -1, 0], "y": [5, -1, 1]}},
+         [4, 0, 3], False),
+        ("保距反例：距离确实变了", {"name": "distortion_witness", "params": {"A": [[1, 1], [0, 1]]}},
+         [[0, 0], [0, 1]], True),
+        ("保距反例：点选错了", {"name": "distortion_witness", "params": {"A": [[1, 1], [0, 1]]}},
+         [[0, 0], [1, 0]], False),
+        ("反例：确实不在张成里", {"name": "outside_span", "params": {"basis": [[1, 0]]}}, [0, 1], True),
+        ("反例：还在张成里", {"name": "outside_span", "params": {"basis": [[1, 0]]}}, [2, 0], False),
+        ("联合反例：四分表", {"name": "joint_cov_check", "params": {"values": [-1, 0, 1]}},
+         [[0, 0.25, 0], [0.25, 0, 0.25], [0, 0.25, 0]], True),
+        ("联合反例：三分之一表", {"name": "joint_cov_check", "params": {"values": [-1, 0, 1]}},
+         [[0, 0, 1 / 3], [0, 1 / 3, 0], [0, 0, 1 / 3]], True),
+        ("联合表其实独立", {"name": "joint_cov_check", "params": {"values": [-1, 0, 1]}},
+         [[1 / 9] * 3, [1 / 9] * 3, [1 / 9] * 3], False),
+        ("联合表协方差非零", {"name": "joint_cov_check", "params": {"values": [-1, 0, 1]}},
+         [[1 / 3, 0, 0], [0, 1 / 3, 0], [0, 0, 1 / 3]], False),
+        ("联合表概率和不对", {"name": "joint_cov_check", "params": {"values": [-1, 0, 1]}},
+         [[0, 0.2, 0], [0.2, 0, 0.2], [0, 0.2, 0]], False),
         ("没挂校验器", None, "任意", None),
     ]
     bad = 0
@@ -765,6 +1197,18 @@ if __name__ == "__main__":
          [2, -1, 0], {"k1": [[1, 0, 0]]}, False),
         ("差：输入填好了", {"name": "pair_difference", "params": {"source_key": "k1"}},
          [2, -1, 0], {"k1": [[1, 0, 0], [3, -1, 0]]}, True),
+        ("仿射：另取一点都不更近", {"name": "affine_closest_witness",
+                                     "params": {"B": [[1, 1], [1, 0], [0, 1]], "x0": [1, -1, 0],
+                                                "y": [5, -1, 1], "projection_key": "k1"}},
+         [3, 0, 1], {"k1": [4, 0, 2]}, True),
+        ("仿射：取的点更近", {"name": "affine_closest_witness",
+                              "params": {"B": [[1, 1], [1, 0], [0, 1]], "x0": [1, -1, 0],
+                                         "y": [5, -1, 1], "projection_key": "k1"}},
+         [4, 0, 2], {"k1": [10, 0, 0]}, False),
+        ("仿射：点不在集合里", {"name": "affine_closest_witness",
+                                "params": {"B": [[1, 1], [1, 0], [0, 1]], "x0": [1, -1, 0],
+                                           "y": [5, -1, 1], "projection_key": "k1"}},
+         [9, 9, 9], {"k1": [4, 0, 2]}, False),
         ("取个更远的点", {"name": "closest_point_witness",
                             "params": {"B": [[1, 1], [0, 1], [1, 0]], "x": [1, 2, 0], "projection_key": "k1"}},
          [2, 1, 1], {"k1": [4 / 3, 5 / 3, -1 / 3]}, True),

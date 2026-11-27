@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ f.title }} · Follow-up{% endblock %}
+{% block body %}
+<nav class="crumbs">
+  <a href="{{ url_for('index') }}">课程</a><span>/</span>
+  <a href="{{ url_for('chapter', code=f.chapter) }}">{{ f.chapter }}</a><span>/</span>
+  {% if parent %}<a href="{{ url_for('question', qid=parent.id) }}">{{ parent.code }} · {{ parent.title }}</a><span>/</span>{% endif %}
+  <span>Follow-up</span>
+</nav>
+
+<article class="question-page">
+  <header class="q-head">
+    <div class="q-head-top">
+      <span class="status draft">Follow-up · 纸面小测</span>
+      <span class="muted small">{{ f.id }} · 父题 {{ f.parent_code }}{% if parent %} · {{ parent.code }}{% endif %}</span>
+      {% if parent %}<a class="btn ghost" href="{{ url_for('question', qid=parent.id) }}">打开父题</a>{% endif %}
+    </div>
+    <h1>{{ f.title }}</h1>
+    <p class="muted small">纸面题；无 AI 交互；学生看不到原题。状态：{{ f.status }}。</p>
+  </header>
+
+  <section class="prose">
+    <h2>题面（纸面考试用）</h2>
+    <div class="md">{{ statement_html | safe }}</div>
+    {% if f.delivery %}<p class="delivery md"><b>作答要求：</b>{{ f.delivery }}</p>{% endif %}
+  </section>
+
+  <section class="prose">
+    <h2>标准答案 / 评分标准（教师侧）</h2>
+    <div class="md">{{ solution_html | safe }}</div>
+    {% if f.rubric %}
+    <table>
+      <thead><tr><th>评分点</th><th>分值</th></tr></thead>
+      <tbody>{% for r in f.rubric %}<tr><td>{{ r.criterion }}</td><td>{{ r.points }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+  </section>
+
+  {% if f.design %}
+  <details class="prose design" open>
+    <summary>父子关联 / 设计依据</summary>
+    <div class="design-grid">
+      {% for k, v in f.design.items() %}
+      <div class="design-row"><span class="design-key">{{ k }}</span><span class="design-val">{{ v }}</span></div>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+</article>
+{% endblock %}

@@ -5,18 +5,20 @@
 
 <section class="chapter-head" style="--accent: {{ c.accent }}">
   <div>
-    <p class="eyebrow">{{ c.code }} · {{ c.en }}</p>
+    <p class="eyebrow">{{ c.code }}{% if c.en %} · {{ c.en }}{% endif %}</p>
     <h1>{{ c.cn }}</h1>
     <p class="lede">{{ c.summary }}</p>
   </div>
   <div class="chapter-actions">
-    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">AI 出题</a>
+    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">{{ '出综合题' if c.code == 'MIX' else 'AI 出题' }}</a>
+    {% if c.code != 'MIX' %}
     <a class="btn ghost" href="{{ url_for('new_question', chapter=c.code) }}">手动新建</a>
+    {% endif %}
   </div>
 </section>
 
 <section class="nodes-line">
-  <span class="nodes-label">本章 {{ c.node_count }} 个知识点</span>
+  <span class="nodes-label">{{ '跨讲综合：按主线选 2–4 个节点' if c.code == 'MIX' else '本章 ' ~ c.node_count ~ ' 个知识点' }}</span>
   <span class="nodes-short">
     {% for k in c.key_points %}<span class="key-point">{{ k }}</span>{% endfor %}
   </span>
@@ -37,9 +39,9 @@
   </div>
   {% if not questions %}
   <div class="empty">
-    <p class="empty-title">这一章还没有题目</p>
-    <p class="muted">用「AI 出题」先生成一份草稿，或者手动新建。</p>
-    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">生成第一道题</a>
+    <p class="empty-title">{{ '还没有综合题' if c.code == 'MIX' else '这一章还没有题目' }}</p>
+    <p class="muted">{{ '选一条复习主线，跨两讲以上出一道。' if c.code == 'MIX' else '用「AI 出题」先生成一份草稿，或者手动新建。' }}</p>
+    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">{{ '出第一道综合题' if c.code == 'MIX' else '生成第一道题' }}</a>
   </div>
   {% else %}
   <div class="qgrid">
@@ -47,7 +49,7 @@
     <article class="qcard {{ q.status }}">
       <div class="qcard-top">
         <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
-        <span class="muted small">{{ '套题' if q.source == 'paper' else ('候选题' if q.source == 'seed' else q.source) }}</span>
+        <span class="muted small">{{ '候选题' if q.source == 'seed' else q.source }}</span>
       </div>
       <h3><a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a></h3>
       <p class="qcard-preview">{{ q.preview }}{% if (q.statement | length) > 120 %}…{% endif %}</p>

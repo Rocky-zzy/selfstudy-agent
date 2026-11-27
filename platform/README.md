@@ -1,47 +1,69 @@
-# Math for AI · 题目库
-
-按章节组织的题库 + 套题 + AI 出题。
+# platform/ — Flask 应用
 
 ## 启动
 
-    python platform/app.py          → http://127.0.0.1:5055
-    python platform/smoke_test.py   # 自检
+```powershell
+python platform/app.py
+python platform/smoke_test.py
+```
 
-## 三种视图
+本地默认中文；设置 `MATH_LANG=en` 为英文。服务器用 `scripts/run_server.sh` 启动并读取 `.env`。
 
-- **学生视图**：只有**题面**和一句**通用交付要求**（delivery）。不显示逐项评分点、答案、设计。
-- **教师视图**：评分依据（逐项）、标准解答、设计依据。
-- **对照视图**：左学生 / 右教师，一屏核对。
+## 登录与角色
 
+- `GET /login`：学生 / 老师（开发者）登录页
+- `POST /login/student`：8 位学号
+- `POST /login/teacher`：用户名 + 密码
+- `GET /logout`
+- 学生与教师路由 / API 在 `app.py` 的 `_auth_guard` 中按会话角色隔离。
+- 学生只能访问自己的 attempt。
+
+- 学生直接访问教师页（`/grading`、`/teacher/ai` 等）返回 404。
+- 教师访问 `/q/<qid>` 或作业内做题页进入试做沙盒；页面有「教师试做」横幅，不进入学生数据。
 ## 页面
 
-| 路径 | 内容 |
+| 路径 | 角色 | 内容 |
+|---|---|---|
+| `/` | 学生 | 作业 + 练习 |
+| `/` | 老师 | 课程 / 章节 / 作业复核入口 |
+| `/assignments/<aid>` | 学生 | 作业题目 |
+| `/assignments/<aid>/q/<qid>`、`/q/<qid>` | 学生 / 教师试做 | 做题页；教师进入沙盒 |
+| `/grading`、`/grading/<aid>` | 老师 | 批改队列 |
+| `/submissions/<aid>` | 老师 | 提交详情 + 交互分 |
+| `/chapters/<code>` | 老师 | 章节与题目 |
+| `/questions/<qid>` | 老师 | 题面 / 标准解答 / 设计对照 |
+| `/generate` | 老师 | AI 出题（A/B/C/D） |
+| `/gen/review` | 老师 | 出题审核 |
+| `/teacher/ai` | 老师 | 出题模型配置 |
+| `/student/ai` | 学生 | 自接模型配置 |
+
+旧的 `/papers/*`、`/mode/*`、`/api/enter`、`/dev/as/*` 已删除。
+
+## 主要模块
+
+| 文件 | 作用 |
 |---|---|
-| `/` | 三章概览 + 套题横幅 |
-| `/chapters/<code>` | 本章节点 + 题目列表 |
-| `/papers` | 套题列表 |
-| `/papers/<id>` | 套题学生视图：卷首 + 连续 6 题（题面 + 通用交付） |
-| `/papers/<id>/teacher` | 套题教师视图：评分依据 + 标准解答 + 设计说明 |
-| `/questions/<id>` | 单题对照视图 |
-| `/questions/<id>/student` | 单题学生视图 |
-| `/questions/<id>/teacher` | 单题教师视图 |
-| `/generate` | AI 出题（DeepSeek；无 key 时模板草稿） |
-| `/questions/new` | 手动新建 |
+| `app.py` | 路由、登录、页面、API |
+| `store.py` | 题库 / 作业表 |
+| `work_store.py` | 学生、老师、attempts、事件、提交、评分 |
+| `pipeline.py` | A→B→C→D 出题产线与闸门 |
+| `ai_helper.py` / `ai_presets.py` | 模型调用 / 服务商预设 |
+| `validators.py` / `anchors.py` | 通用校验器 / 锚点判定 |
+| `review.py` | 出题产物人审 |
+| `md.py` | Markdown + LaTeX 渲染 |
+| `i18n.py` / `i18n_en.json` | 英文界面文案 |
+| `work_zh.py` / `work_zh.json` | 中文做题覆盖层 |
 
 ## 数据
 
-`data/question_bank.db`：
+运行库是 `data/question_bank.db`（题目 + 作答），事件另镜像到 `data/events.jsonl`。
+`data/graph/mathforai-*.json` 由 `chapters.py` 读取；`data/kb_mathforai/` 是知识库。
+原始课程 PDF、运行库、导出、密钥都不入 git；见根目录 `DATA_NOT_INCLUDED.md`。
 
-- `questions`：statement / delivery / requirements（教师侧评分依据）/ solution / design
-- `papers` + `paper_items`：套题与题目顺序、分节
+## 自检
 
-学生可见字段只有 `statement` 与 `delivery`；`requirements` / `solution` / `design` 只进教师视图。
-
-## 当前套题
-
-`paper_l01_l03_01` · 线性代数与几何 · 综合套题（L01–L03，6 题，A/B/C/D 分节）。
-来源与改造说明见 `docs/platform/6_套题一_线性代数与几何.md`。
-
-## 与旧版的关系
-
-旧版工作台（作答 / 证据 / 教师端）归档在 `platform/_legacy_v1/`，保留可回退。
+```powershell
+python platform/smoke_test.py
+python platform/smoke_work.py          # 需要本地 5055 已启动
+python scripts/smoke_composite.py
+```

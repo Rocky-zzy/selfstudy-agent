@@ -1,0 +1,773 @@
+{
+  "scope": "mathforai-L07",
+  "lecture_title": "AIAA 2711 · L07 Optimization: Gradient Descent and Constrained Optimization",
+  "kb": "data/kb_mathforai/chunks.jsonl",
+  "source_file": "Note 07 AIAA2711 Optimization.pdf",
+  "pages": [
+    1,
+    10
+  ],
+  "cross_lecture": [
+    "L02: inner_product · positive_definite_matrix",
+    "L05: gradient · gradient_computation · linear_approximation",
+    "L06: backprop_recursion · weight_gradient"
+  ],
+  "field_rationale": {
+    "prerequisites": "对偶建立在拉格朗日之上，拉格朗日建立在约束优化上；凸性又决定强对偶是否成立",
+    "contrast": "原始问题 vs 对偶问题、弱对偶 vs 强对偶、梯度下降 vs 动量/SGD",
+    "misconceptions": "对偶方向（min/max 换序）与强对偶条件最容易写反",
+    "subgoals": "梯度下降、动量、SGD、LP/QP 对偶推导都是程序性的",
+    "sources": "可回原文核对",
+    "evidence": "关键定义/定理的逐字原文"
+  },
+  "evidence": [
+    {
+      "page": "l07-p01",
+      "quote": "Remark: ① assuming that the objective function is differentiable"
+    },
+    {
+      "page": "l07-p01",
+      "quote": "$\\vec{X}_{t+1} = \\vec{X}_t - \\gamma_t (\\nabla f)(\\vec{X}_t)^T$"
+    },
+    {
+      "page": "l07-p01",
+      "quote": "The gradient points in a direction orthogonal to the contour lines of the function (解释转下页)."
+    },
+    {
+      "page": "l07-p02",
+      "quote": "$\\vec{x}_{t+1} = \\vec{x}_t - \\gamma_t (\\nabla f)(\\vec{x}_t)^T + \\alpha \\Delta \\vec{x}_t$"
+    },
+    {
+      "page": "l07-p03",
+      "quote": "Solution: Use empirical loss to approximate expected loss"
+    },
+    {
+      "page": "l07-p04",
+      "quote": "$$L(x, \\lambda) = f(x) + \\sum_{i=1}^m \\lambda_i g_i(x)$$"
+    },
+    {
+      "page": "l07-p04",
+      "quote": "$$= f(x) + \\vec{\\lambda}^T \\vec{g}(x), \\quad \\vec{\\lambda} = [\\lambda_1, \\dots, \\lambda_m]^T, \\vec{g}(x) = [g_1(x), \\dots, g_m(x)]$$"
+    },
+    {
+      "page": "l07-p05",
+      "quote": "$$\\max_y \\min_x \\varphi(x,y) \\le \\min_x \\max_y \\varphi(x,y).$$"
+    },
+    {
+      "page": "l07-p06",
+      "quote": "② $\\exists x$, such that $g_i(x) < 0,\\ \\forall i\\in[1,m]$ (Slater's condition)"
+    },
+    {
+      "page": "l07-p06",
+      "quote": "$$f(x) \\text{ is convex} \\iff \\nabla_x^2 f(x) \\text{ is positive semidefinite.} \\quad \\text{Second-order condition}$$"
+    },
+    {
+      "page": "l07-p07",
+      "quote": "Theorem: Given a nonnegative real $\\alpha \\geqslant 0$ and two convex functions $f_1$ and $f_2$, then $\\alpha f_1 + (1-\\alpha) f_2$ is still convex."
+    },
+    {
+      "page": "l07-p08",
+      "quote": "Therefore, the dual optimization problem is"
+    },
+    {
+      "page": "l07-p10",
+      "quote": "weak duality"
+    },
+    {
+      "page": "l07-p09",
+      "quote": "$$\\Rightarrow \\vec{x} = -Q^{-1}(\\vec{c} + A^T \\vec{\\lambda}) \\quad (Q \\text{ is invertible})$$"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "optimization_setup",
+      "title": "优化问题的设定（可微、最小化、min f(x)）",
+      "keywords": [
+        "优化",
+        "optimization",
+        "最小化",
+        "可微",
+        "objective function",
+        "unconstrained"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p01"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "constrained_optimization"
+      ],
+      "misconceptions": [
+        "以为所有优化都要写成最大化（最大化取负即最小化）",
+        "忽略「目标函数可微」这个前提，对不可微函数直接套梯度法"
+      ],
+      "section": "0 · 开场"
+    },
+    {
+      "id": "stationary_point",
+      "title": "驻点与二阶判据（f′=0 只是必要条件）",
+      "keywords": [
+        "驻点",
+        "stationary point",
+        "一阶条件",
+        "二阶条件",
+        "局部极小",
+        "局部极大"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p01"
+      ],
+      "prerequisites": [
+        "optimization_setup"
+      ],
+      "broader": "optimization_setup",
+      "contrast": [
+        "gradient_descent"
+      ],
+      "misconceptions": [
+        "以为 $f'(x)=0$ 就是最小点（还可能是极大或鞍点）",
+        "只看二阶导的符号而不检查是一元还是多元（多元要看 Hessian 正定）",
+        "以为全局最小一定在驻点（边界上也可能）"
+      ],
+      "section": "0 · Re Example"
+    },
+    {
+      "id": "gradient_descent",
+      "title": "梯度下降：x_{t+1} = x_t − γ ∇f(x_t)",
+      "keywords": [
+        "梯度下降",
+        "gradient descent",
+        "迭代",
+        "学习率",
+        "初值",
+        "局部最小"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l07-p01"
+      ],
+      "prerequisites": [
+        "optimization_setup",
+        "gradient_direction"
+      ],
+      "broader": null,
+      "contrast": [
+        "momentum",
+        "sgd"
+      ],
+      "misconceptions": [
+        "沿梯度正方向更新（最小化要取负号）",
+        "以为一定收敛到全局最小（一般只到局部最小/驻点）",
+        "把学习率 γ 当成越大越好"
+      ],
+      "subgoals": [
+        {
+          "label": "任选初值 x₀",
+          "source_line": "$\\Rightarrow$ start at some $X_0$, negative gradient."
+        },
+        {
+          "label": "按 −γ∇f(x_t) 更新",
+          "source_line": "$\\vec{X}_{t+1} = \\vec{X}_t - \\gamma_t (\\nabla f)(\\vec{X}_t)^T$"
+        },
+        {
+          "label": "重复直到函数值不再下降",
+          "source_line": "Goal: $f(\\vec{x}_0) \\ge f(\\vec{x}_1) \\ge \\dots$ converges to a local minimum."
+        }
+      ],
+      "section": "1 · Unconstrained optimization"
+    },
+    {
+      "id": "gradient_direction",
+      "title": "梯度方向垂直于等值线",
+      "keywords": [
+        "等值线",
+        "contour",
+        "正交",
+        "最速上升方向",
+        "∇f ⟂ 等值线"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p01",
+        "l07-p02"
+      ],
+      "prerequisites": [],
+      "broader": "gradient_descent",
+      "contrast": [
+        "step_size"
+      ],
+      "misconceptions": [
+        "以为梯度沿等值线方向（梯度与等值线正交）",
+        "把「最速上升」当成「垂直向上」（是沿梯度方向，不是竖直方向）"
+      ],
+      "section": "1 · 梯度与等值线"
+    },
+    {
+      "id": "step_size",
+      "title": "步长配置（自适应：变差回退、变好试探增大）",
+      "keywords": [
+        "步长",
+        "step-size",
+        "学习率",
+        "adaptive",
+        "回退",
+        "增大"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p02"
+      ],
+      "prerequisites": [
+        "gradient_descent"
+      ],
+      "broader": "gradient_descent",
+      "contrast": [
+        "momentum"
+      ],
+      "misconceptions": [
+        "固定学习率在所有迭代都不变",
+        "函数值变差还继续沿同一步长走（应先撤销再缩小步长）",
+        "以为步长越大收敛越快（过大会发散）"
+      ],
+      "section": "2 · Configuration of step-size"
+    },
+    {
+      "id": "momentum",
+      "title": "动量梯度下降（累加历史梯度）",
+      "keywords": [
+        "动量",
+        "momentum",
+        "memory",
+        "累计梯度",
+        "valley",
+        "α",
+        "加速"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l07-p02"
+      ],
+      "prerequisites": [
+        "gradient_descent",
+        "step_size"
+      ],
+      "broader": "gradient_descent",
+      "contrast": [
+        "sgd"
+      ],
+      "misconceptions": [
+        "动量项只是「多走一步」，忘了它是历史增量的指数衰减和",
+        "把 α 当成学习率（α 控历史权重，γ 控当前梯度）",
+        "以为动量只加速、不改变稳定性（它同时抑制震荡）"
+      ],
+      "subgoals": [
+        {
+          "label": "在更新里加入 α Δx_t",
+          "source_line": "$\\vec{x}_{t+1} = \\vec{x}_t - \\gamma_t (\\nabla f)(\\vec{x}_t)^T + \\alpha \\Delta \\vec{x}_t$"
+        },
+        {
+          "label": "写出 Δx 的递推",
+          "source_line": "$\\Delta \\vec{x}_t = \\vec{x}_t - \\vec{x}_{t-1} = \\alpha \\Delta \\vec{x}_{t-1} - \\gamma_t (\\nabla f)(\\vec{x}_{t-1})^T$"
+        },
+        {
+          "label": "展开成历史梯度的加权和",
+          "source_line": "$\\Rightarrow \\Delta \\vec{x}_{t+1} = - \\gamma_t (\\nabla f)(\\vec{x}_t)^T + \\alpha \\Delta \\vec{x}_t$"
+        }
+      ],
+      "section": "3 · Gradient Descent with Momentum"
+    },
+    {
+      "id": "gd_example_quadratic",
+      "title": "算例：二次型上的两步梯度下降",
+      "keywords": [
+        "算例",
+        "二次型",
+        "两步",
+        "∇f = xᵀM − B",
+        "代入"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l07-p03"
+      ],
+      "prerequisites": [
+        "gradient_descent"
+      ],
+      "broader": "gradient_descent",
+      "contrast": [
+        "sgd"
+      ],
+      "misconceptions": [
+        "把二次型的梯度算成 $Mx - B$（按行向量约定是 $x^TM-B$）",
+        "更新时忘了对梯度转置成列向量",
+        "只算一步就停（题目要 $x_1$ 与 $x_2$）"
+      ],
+      "subgoals": [
+        {
+          "label": "写出二次型的梯度公式",
+          "source_line": "Answer: Let $\\vec{x} = [x_1 \\ x_2]^T$, $f(\\vec{x}) = \\vec{x}^T M \\vec{x} - B \\vec{x}$. $\\quad \\frac{df}{d\\vec{x}} = \\vec{x}^T M - B$"
+        },
+        {
+          "label": "代入 x₀ 算出梯度",
+          "source_line": "= [-12 \\ -26]"
+        },
+        {
+          "label": "按 x₁ = x₀ − γ∇f(x₀)ᵀ 更新",
+          "source_line": "\\vec{x}_1 = \\vec{x}_0 - \\gamma (\\nabla f(\\vec{x}_0))^T = \\begin{bmatrix} -3 \\\\ -1 \\end{bmatrix} - 0.085 \\cdot \\begin{bmatrix} -12 \\\\ -26 \\end{bmatrix} = \\begin{bmatrix} -1.98 \\\\ 1.21 \\end{bmatrix}"
+        }
+      ],
+      "section": "3 · Exercise"
+    },
+    {
+      "id": "sgd",
+      "title": "随机梯度下降（mini-batch 经验损失近似期望损失）",
+      "keywords": [
+        "SGD",
+        "stochastic gradient descent",
+        "mini-batch",
+        "经验损失",
+        "无偏估计",
+        "batch"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p03",
+        "l07-p04"
+      ],
+      "prerequisites": [
+        "gradient_descent"
+      ],
+      "broader": "gradient_descent",
+      "contrast": [
+        "momentum"
+      ],
+      "misconceptions": [
+        "以为 mini-batch 梯度是全梯度的精确值（它是有噪的无偏估计）",
+        "以为噪声只有坏处（它也能帮助跳出坏的局部最优）",
+        "把 batch size 与学习率当成互不影响的两个旋钮"
+      ],
+      "section": "4 · Stochastic Gradient Descent"
+    },
+    {
+      "id": "constrained_optimization",
+      "title": "约束优化与指示函数形式",
+      "keywords": [
+        "约束优化",
+        "constrained",
+        "g_i(x) ≤ 0",
+        "指示函数",
+        "infinite step",
+        "primal"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p04"
+      ],
+      "prerequisites": [
+        "optimization_setup"
+      ],
+      "broader": "optimization_setup",
+      "contrast": [
+        "lagrangian"
+      ],
+      "misconceptions": [
+        "把约束写成 $g_i(x) \\ge 0$（本课约定 $\\le 0$，方向反了拉格朗日乘子符号全反）",
+        "以为指示函数形式可以直接拿去优化（数学上对，实现上不可行）"
+      ],
+      "section": "5 · Constrained Optimization"
+    },
+    {
+      "id": "lagrangian",
+      "title": "拉格朗日函数 L(x,λ) = f(x) + Σλᵢgᵢ(x)",
+      "keywords": [
+        "拉格朗日",
+        "Lagrangian",
+        "乘子",
+        "multiplier",
+        "λ ≥ 0",
+        "惩罚"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p04"
+      ],
+      "prerequisites": [
+        "constrained_optimization"
+      ],
+      "broader": "constrained_optimization",
+      "contrast": [
+        "dual_problem"
+      ],
+      "misconceptions": [
+        "把 $\\lambda_i$ 的符号约束丢掉（要求 $\\lambda_i \\ge 0$）",
+        "把拉格朗日函数当成「原问题的等价目标」（它只是构造对偶的工具）"
+      ],
+      "section": "5 · Lagrange Multiplier"
+    },
+    {
+      "id": "dual_problem",
+      "title": "对偶问题 D(λ) = min_x L(x,λ)，外层 max",
+      "keywords": [
+        "对偶问题",
+        "dual",
+        "D(λ)",
+        "inner min",
+        "outer max",
+        "对偶变量"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p04"
+      ],
+      "prerequisites": [
+        "lagrangian"
+      ],
+      "broader": "constrained_optimization",
+      "contrast": [
+        "weak_duality",
+        "strong_duality"
+      ],
+      "misconceptions": [
+        "把内外层写反（先对 λ 取 max、再对 x 取 min）",
+        "以为对偶问题与原问题总是同解（一般只是弱对偶）"
+      ],
+      "section": "5 · dual problem"
+    },
+    {
+      "id": "minimax_inequality",
+      "title": "Minimax 不等式 max min ≤ min max",
+      "keywords": [
+        "minimax",
+        "不等号方向",
+        "弱对偶证明",
+        "换序"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p05"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "weak_duality"
+      ],
+      "misconceptions": [
+        "把不等号方向写反（max min 总是不大于 min max）",
+        "以为等号总成立（只有强对偶条件下才取等）"
+      ],
+      "section": "5 · Minimax Inequality"
+    },
+    {
+      "id": "weak_duality",
+      "title": "弱对偶：对偶最优值 ≤ 原问题最优值",
+      "keywords": [
+        "弱对偶",
+        "weak duality",
+        "lower bound",
+        "下界",
+        "duality gap"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p05"
+      ],
+      "prerequisites": [
+        "dual_problem",
+        "minimax_inequality"
+      ],
+      "broader": "dual_problem",
+      "contrast": [
+        "strong_duality"
+      ],
+      "misconceptions": [
+        "把弱对偶说成「对偶最优 ≥ 原问题最优」",
+        "以为弱对偶只在凸问题成立（它对一般问题都成立）"
+      ],
+      "section": "5 · Weak duality"
+    },
+    {
+      "id": "strong_duality",
+      "title": "强对偶（对偶间隙为 0）与 Slater 条件",
+      "keywords": [
+        "强对偶",
+        "strong duality",
+        "duality gap",
+        "Slater",
+        "凸",
+        "KTT"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p06"
+      ],
+      "prerequisites": [
+        "weak_duality"
+      ],
+      "broader": "dual_problem",
+      "contrast": [
+        "weak_duality"
+      ],
+      "misconceptions": [
+        "以为强对偶对任意问题成立（需要凸 + Slater）",
+        "把 Slater 条件写成「存在可行点」（要求严格可行：$g_i(x)<0$）",
+        "把对偶间隙定义成「原问题最优 − 对偶最优」却不注意符号（应为非负）"
+      ],
+      "section": "5 · Optimal duality gap"
+    },
+    {
+      "id": "convex_set",
+      "title": "凸集（任意两点连线仍在集合内）",
+      "keywords": [
+        "凸集",
+        "convex set",
+        "连线",
+        "α∈[0,1]",
+        "非凸"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p06"
+      ],
+      "prerequisites": [],
+      "broader": null,
+      "contrast": [
+        "convex_function"
+      ],
+      "misconceptions": [
+        "以为「形状圆」就是凸集（定义是线段封闭，不是外观）",
+        "把凸集与「有界集」混为一谈"
+      ],
+      "section": "6.(2) · Convex set"
+    },
+    {
+      "id": "convex_function",
+      "title": "凸函数（定义 + 一阶/二阶判据）",
+      "keywords": [
+        "凸函数",
+        "convex function",
+        "Hessian",
+        "半正定",
+        "一阶条件",
+        "二阶条件",
+        "切线在下方"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p06",
+        "l07-p07"
+      ],
+      "prerequisites": [
+        "convex_set"
+      ],
+      "broader": null,
+      "contrast": [
+        "convex_programming"
+      ],
+      "misconceptions": [
+        "以为凸函数一定单调（凸只要求切线在下方，不要求单调）",
+        "把「二阶导 > 0」当成多元的判据（多元要看 Hessian 半正定）",
+        "把凹函数与「非凸函数」混为一谈（凹 = 负的凸）"
+      ],
+      "section": "6.(3) · Convex function"
+    },
+    {
+      "id": "convex_programming",
+      "title": "凸优化问题（凸目标 + 凸约束）",
+      "keywords": [
+        "凸优化",
+        "convex programming",
+        "局部最优即全局最优",
+        "凸问题"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p06",
+        "l07-p07"
+      ],
+      "prerequisites": [
+        "convex_function",
+        "constrained_optimization"
+      ],
+      "broader": null,
+      "contrast": [
+        "linear_programming",
+        "quadratic_programming"
+      ],
+      "misconceptions": [
+        "以为凸问题的局部最优可能不是全局最优（凸问题里局部即全局）",
+        "以为目标凸就够了（约束集也必须凸）"
+      ],
+      "section": "6.(1) · Convex Optimization"
+    },
+    {
+      "id": "convexity_preservation",
+      "title": "凸函数的非负加权和仍是凸函数",
+      "keywords": [
+        "凸性保持",
+        "加权和",
+        "非负",
+        "αf₁+(1−α)f₂",
+        "组合"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p07"
+      ],
+      "prerequisites": [
+        "convex_function"
+      ],
+      "broader": "convex_function",
+      "contrast": [
+        "convex_programming"
+      ],
+      "misconceptions": [
+        "以为任意两个凸函数之差也凸（差一般不凸）",
+        "漏掉「权重非负」这个条件"
+      ],
+      "section": "6 · Theorem (preservation)"
+    },
+    {
+      "id": "linear_programming",
+      "title": "线性规划（线性目标 + 线性约束）",
+      "keywords": [
+        "线性规划",
+        "linear programming",
+        "LP",
+        "c^T x",
+        "Ax=b",
+        "凸的特例"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p07",
+        "l07-p08"
+      ],
+      "prerequisites": [
+        "convex_programming"
+      ],
+      "broader": "convex_programming",
+      "contrast": [
+        "quadratic_programming"
+      ],
+      "misconceptions": [
+        "把线性规划当成「目标线性、约束可以非线性」",
+        "以为 LP 一定用单纯形法（本课走的是对偶路线）"
+      ],
+      "section": "7 · Linear Programming"
+    },
+    {
+      "id": "lp_dual",
+      "title": "线性规划的对偶推导",
+      "keywords": [
+        "LP 对偶",
+        "对偶推导",
+        "max −bᵀλ",
+        "c + Aᵀλ = 0",
+        "λ ≥ 0"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l07-p08"
+      ],
+      "prerequisites": [
+        "linear_programming",
+        "lagrangian"
+      ],
+      "broader": "linear_programming",
+      "contrast": [
+        "qp_dual"
+      ],
+      "misconceptions": [
+        "对偶目标漏掉 $\\vec{\\lambda}^T\\vec{b}$ 的负号",
+        "忘了对偶约束 $\\vec{c}+A^T\\vec{\\lambda}=0$",
+        "忘了 $\\vec{\\lambda}\\ge\\vec{0}$"
+      ],
+      "subgoals": [
+        {
+          "label": "写拉格朗日函数",
+          "source_line": "$$\\mathcal{L}(\\vec{x}, \\vec{\\lambda}) = \\vec{c}^T \\vec{x} + \\vec{\\lambda}^T (A\\vec{x} - \\vec{b})$$"
+        },
+        {
+          "label": "对 x 求导令 0 得到对偶约束",
+          "source_line": "$$\\Rightarrow \\frac{\\partial \\mathcal{L}(\\vec{x}, \\vec{\\lambda})}{\\partial \\vec{x}} = \\vec{c} + A^T \\vec{\\lambda} \\quad \\text{since for } \\min_{\\vec{x} \\in \\mathbb{R}^d} \\mathcal{L}(\\vec{x}, \\vec{\\lambda}), \\frac{\\partial \\mathcal{L}(\\vec{x}, \\vec{\\lambda})}{\\partial \\vec{x}} = 0$$"
+        },
+        {
+          "label": "得到对偶目标 D(λ)=−λᵀb",
+          "source_line": "$$\\Rightarrow \\text{the dual Lagrangian } D(\\vec{\\lambda}) = -\\vec{\\lambda}^T \\vec{b}$$"
+        }
+      ],
+      "section": "7 · LP dual"
+    },
+    {
+      "id": "quadratic_programming",
+      "title": "二次规划（凸二次目标 + 仿射约束）",
+      "keywords": [
+        "二次规划",
+        "quadratic programming",
+        "QP",
+        "Q 正定",
+        "½xᵀQx + cᵀx"
+      ],
+      "type": "concept",
+      "sources": [
+        "l07-p09"
+      ],
+      "prerequisites": [
+        "convex_programming"
+      ],
+      "broader": "convex_programming",
+      "contrast": [
+        "linear_programming"
+      ],
+      "misconceptions": [
+        "以为 Q 半正定也一定是凸 QP（半正定确实凸，但强对偶/可解性还要看约束）",
+        "把二次项写成 $x^TQx$ 而不是 $\\frac12 x^TQx$（导数会差因子 2）"
+      ],
+      "section": "8 · Quadratic Programming"
+    },
+    {
+      "id": "qp_dual",
+      "title": "二次规划的对偶推导（Q⁻¹ 形式）",
+      "keywords": [
+        "QP 对偶",
+        "Q^{-1}",
+        "对偶目标",
+        "x* = −Q⁻¹(c+Aᵀλ)"
+      ],
+      "type": "procedure",
+      "sources": [
+        "l07-p09"
+      ],
+      "prerequisites": [
+        "quadratic_programming",
+        "lagrangian"
+      ],
+      "broader": "quadratic_programming",
+      "contrast": [
+        "lp_dual"
+      ],
+      "misconceptions": [
+        "忘了 Q 必须可逆才能解出 $x^*$",
+        "代回时漏掉 $\\frac12$ 因子"
+      ],
+      "subgoals": [
+        {
+          "label": "写拉格朗日函数",
+          "source_line": "L(\\vec{x}, \\vec{\\lambda}) &= \\frac{1}{2}\\vec{x}^T Q \\vec{x} + \\vec{c}^T \\vec{x} + \\vec{\\lambda}^T (A\\vec{x} - \\vec{b})"
+        },
+        {
+          "label": "对 x 求导解出 x* = −Q⁻¹(c+Aᵀλ)",
+          "source_line": "$$\\Rightarrow \\vec{x} = -Q^{-1}(\\vec{c} + A^T \\vec{\\lambda}) \\quad (Q \\text{ is invertible})$$"
+        },
+        {
+          "label": "代回得到对偶目标函数",
+          "source_line": "D(\\vec{\\lambda}) = -\\frac{1}{2}(\\vec{c} + A^T \\vec{\\lambda})^T Q^{-1} (\\vec{c} + A^T \\vec{\\lambda}) - \\vec{\\lambda}^T \\vec{b}"
+        }
+      ],
+      "section": "8 · QP dual"
+    }
+  ]
+}

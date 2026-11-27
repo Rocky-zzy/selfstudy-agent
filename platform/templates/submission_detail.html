@@ -22,7 +22,11 @@
 @media(max-width:900px){.grade-view{grid-template-columns:1fr}}
 .answer{font-size:16px;line-height:2}
 .answer p{margin:.35em 0 .7em}
+.diff{font-size:16px;line-height:2;white-space:pre-wrap;word-break:break-word}
+.diff ins{background:#e7f8ec;color:#177245;text-decoration:none;border-radius:3px;padding:0 2px}
+.diff del{background:#fdecea;color:#b42318;border-radius:3px;padding:0 2px}
 .mark-ok{background:#15803d14;border-radius:3px;padding:0 2px}
+.mark-part{background:#fef3c714;border-bottom:2px solid #b45309;padding:0 1px}
 .mark-bad{border-bottom:2px solid #b91c1c;background:#b91c1c0d;padding:0 1px}
 sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 .notes{background:#fffdf9;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;align-self:start}
@@ -64,13 +68,15 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 </style>
 {% endblock %}
 {% block body %}
+{% set vlabel = {'correct':'达成','partial':'部分达成','wrong':'错误','missing':'未作答','uncertain':'待复核','pending':'待批改'} %}
 <div class="det">
   <p class="eyebrow">教师视图 · 单份提交</p>
   <h1>{{ stu.external_id or '（未填学号）' }} · {{ q.code }} {{ q.title }}</h1>
   <div class="meta">
     状态：{% if a.locked %}已提交{% else %}进行中（未交）{% endif %} ·
-    开始 {{ started_fmt or '—' }} · 提交 {{ submitted_fmt or '—' }} · 匿名 {{ stu.anon }} ·
-    <a href="{{ url_for('paper_submissions', pid=a.paper_id) }}">← 返回列表</a>
+    开始 {{ started_fmt or '—' }} · 提交 {{ submitted_fmt or '—' }} ·
+    {% if a.assignment_id %}<a href="{{ url_for('grading_assignment', aid=a.assignment_id) }}">← 返回作业</a>
+    {% else %}<a href="{{ url_for('question_submissions_page', qid=a.question_id) }}">← 这题的作答</a>{% endif %}
   </div>
 
   {% if queue and queue.total %}
@@ -89,19 +95,22 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
   {% endif %}
 
   <div class="card">
-    <h2>总览<span class="hint">锚点 {{ "%.0f"|format(q.anchor_points or 4) }} + 作答 {{ "%.0f"|format(q.answer_points or 3) }} + 交互 {{ "%.0f"|format(q.interaction_points or 3) }}</span></h2>
+    <h2>总览<span class="hint">{{ status_label }}</span></h2>
     <div class="scoreline">
-      <div class="cell"><b>{% if review and review.anchor_score is not none %}{{ "%.1f"|format(review.anchor_score) }}{% else %}—{% endif %}</b>
-        <span>锚点 / {{ "%.0f"|format(q.anchor_points or 4) }}</span></div>
-      <div class="cell"><b>{% if review and review.answer_score is not none %}{{ "%.1f"|format(review.answer_score) }}{% else %}—{% endif %}</b>
-        <span>作答 / {{ "%.0f"|format(q.answer_points or 3) }}</span></div>
-      <div class="cell"><b>{% if grade and grade.interaction_points is not none %}{{ "%.1f"|format(grade.interaction_points) }}{% else %}—{% endif %}</b>
-        <span>交互 / {{ "%.0f"|format(q.interaction_points or 3) }}</span></div>
-      <div class="cell total"><b>{% if review and review.score is not none %}{{ "%.1f"|format((review.score or 0) + (grade.interaction_points or 0)) }}{% else %}—{% endif %}</b>
-        <span>合计 / {{ "%.0f"|format(q.points or 10) }}</span></div>
+      <div class="cell"><b>{% if final.anchor.known is not none %}{{ "%.1f"|format(final.anchor.known) }}{% else %}—{% endif %}</b>
+        <span>锚点 / {{ "%.0f"|format(final.anchor.max if final.anchor.max is not none else 4) }}{% if not final.anchor.complete %} · 待判{% endif %}</span></div>
+      <div class="cell"><b>{% if final.body.known is not none %}{{ "%.1f"|format(final.body.known) }}{% else %}—{% endif %}</b>
+        <span>正文 / {{ "%.0f"|format(final.body.max if final.body.max is not none else 3) }}{% if not final.body.complete %} · 未完成{% endif %}</span></div>
+      <div class="cell"><b>{% if final.interaction.points is not none %}{{ "%.1f"|format(final.interaction.points) }}{% else %}—{% endif %}</b>
+        <span>交互 / {{ "%.0f"|format(final.interaction.max if final.interaction.max is not none else 3) }}{% if not final.interaction.complete %} · 待批{% endif %}</span></div>
+      <div class="cell total"><b>{% if final.complete %}{{ "%.1f"|format(final.total or 0) }}{% else %}已得分 {{ "%.1f"|format(final.known or 0) }}{% endif %}</b>
+        <span>{% if final.complete %}合计{% else %}尚未完成{% endif %} / {{ "%.0f"|format(final.possible if final.possible is not none else 10) }}</span></div>
       <div class="cell"><b style="font-size:18px">{{ (sub.missing or [])|length if sub else '—' }}</b>
         <span>缺项（不参与合计）</span></div>
     </div>
+    {% if pending_labels %}
+    <p class="muted small" style="margin:10px 0 0">待处理：{{ pending_labels|join('；') }}</p>
+    {% endif %}
   </div>
 
   <div class="card">
@@ -115,18 +124,29 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     </div>
   </div>
 
+  {% if pre and sub %}
+  <div class="card">
+    <h2>提问前后
+      <span class="hint">第一次问助教之前的稿子 → 最后提交的稿子；绿色为后加，红色删除线为删去</span>
+    </h2>
+    <p class="muted small">{{ pre_line }}</p>
+    <div class="diff" id="preDiff">{% for seg in diff %}{% if seg.op == 'same' %}<span>{{ seg.text }}</span>{% elif seg.op == 'add' %}<ins>{{ seg.text }}</ins>{% else %}<del>{{ seg.text }}</del>{% endif %}{% endfor %}</div>
+    {% if not diff_changed %}<p class="muted small" id="noChange">提问后没有再改稿子：这一题的过程证据只能从他问的话里看。</p>{% endif %}
+  </div>
+  {% endif %}
+
   <div class="card">
     <h2>锚点（机器判定）</h2>
     <table class="anchors">
       {% for s in q.anchors %}
       {% set v = (sub.anchors or {}).get(s.key) if sub else None %}
-      {% set r = (sub.verdict or {}).get(s.key) if sub else None %}
+      {% set fr = anchor_view.get(s.key) if anchor_view else none %}
       <tr>
         <td>{{ s.label }}</td>
         <td class="ans">{{ (v | fmt) if v is not none else '—' }}</td>
-        <td>{% if r %}
-          <span class="ic {{ 'ok' if r.ok is true else ('bad' if r.ok is false else 'part') }}">
-            {{ '✓' if r.ok is true else ('✗' if r.ok is false else '?') }}</span> {{ r.detail }}
+        <td>{% if fr %}
+          <span class="ic {{ 'ok' if fr.verdict=='correct' else ('part' if fr.verdict=='partial' else ('bad' if fr.verdict in ('wrong','missing') else 'none')) }}">
+            {{ vlabel.get(fr.verdict, fr.verdict) }}</span> {{ fr.reason }}
         {% else %}<span class="muted">—</span>{% endif %}</td>
       </tr>
       {% endfor %}
@@ -136,7 +156,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
   {% if check_conf %}
   <div class="card">
     <h2>三步校验（{{ check_runs|length }} 次运行）
-      <span class="hint">一次一行，全部保留；判分取最后一次，没跑过记 0</span>
+      <span class="hint">提交时冻结的结果；运行历史另列，没跑过记 0</span>
     </h2>
     <table class="anchors">
       <tr><td><b>校验</b></td><td><b>最后一次</b></td><td><b>次数</b></td></tr>
@@ -169,30 +189,131 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
   </div>
   {% endif %}
 
-  <div class="card">
-    <h2>正确性判定（AI）
+  <div class="card" id="basisCard">
+    <h2>评分依据
       <span class="hint">
-        {% if review %}{{ review.model }} · {{ review.prompt_version }}{% endif %}
+        {{ final.ai_model or 'AI 未完成' }}
         <button id="btnReview" style="margin-left:10px;font:inherit;font-size:12px;padding:3px 10px;
           border:1px solid var(--line-2);border-radius:7px;background:#fff;cursor:pointer">
-          {{ '重跑 AI 判定' if review else '跑 AI 判定' }}</button>
+          重新批改</button>
       </span>
     </h2>
-    {% if review and review.error %}
-      <p class="rev-sum" style="color:var(--danger)">判定失败：{{ review.error }}</p>
-    {% elif review %}
-      {% if review.verdict.summary %}<p class="rev-sum">{{ review.verdict.summary }}</p>{% endif %}
-      {% for it in review.verdict.get('items', []) %}
-        {% set v = it.verdict %}
-        <div class="rev-item">
-          <span class="ic {{ 'ok' if v=='correct' else ('part' if v=='partial' else ('bad' if v=='wrong' else 'none')) }}">
-            {{ '✓' if v=='correct' else ('~' if v=='partial' else ('✗' if v=='wrong' else '—')) }}</span>
-          <span><b>{{ it.key }}</b>：{{ it.reason }}</span>
-        </div>
-      {% endfor %}
-    {% else %}
-      <p class="muted">提交后会自动跑一次；没跑成可以点上面的按钮。</p>
+    {% if final.ai_status == 'failed' and not final.complete %}
+      <p class="rev-sum" style="color:var(--danger)">批改失败：{{ final.ai_summary or '可重新批改或人工处理' }}。失败不按 0 分计，也不算完成。</p>
+    {% elif final.ai_status == 'failed' and final.complete %}
+      <p class="rev-sum" style="color:var(--muted)">AI 批改历史失败，本题已由人工完整处理。</p>
+    {% elif final.status == 'needs_review' %}
+      <p class="rev-sum" style="color:var(--danger)">有项目需复核：待定项不按部分分计。</p>
     {% endif %}
+    {% if final.ai_summary %}<p class="rev-sum">{{ final.ai_summary }}</p>{% endif %}
+
+    {% if final.deductions %}
+    <h3 style="font-size:12px;color:var(--muted);margin:10px 0 4px">扣分原因（默认展开前 3 条）</h3>
+    {% for d in final.deductions[:3] %}
+      <div class="rev-item"><span class="ic {{ 'part' if d.verdict=='partial' else ('bad' if d.verdict=='wrong' else 'none') }}">·</span>
+        <span><b>{{ d.label or d.id }}</b>：{{ d.reason }}
+          {% if d.evidence and d.evidence.quote %}<details><summary class="muted small">原文引句</summary>“{{ d.evidence.quote }}”</details>{% endif %}
+        </span></div>
+    {% endfor %}
+    {% if final.deductions|length > 3 %}
+    <details><summary class="muted small">其余 {{ final.deductions|length - 3 }} 条</summary>
+      {% for d in final.deductions[3:] %}
+      <div class="rev-item"><span class="ic {{ 'part' if d.verdict=='partial' else ('bad' if d.verdict=='wrong' else 'none') }}">·</span>
+        <span><b>{{ d.label or d.id }}</b>：{{ d.reason }}
+          {% if d.evidence and d.evidence.quote %}<details><summary class="muted small">原文引句</summary>“{{ d.evidence.quote }}”</details>{% endif %}
+        </span></div>
+      {% endfor %}
+    </details>
+    {% endif %}
+    {% endif %}
+
+    {% if final.passed %}
+    <details><summary class="muted small">通过项 {{ final.passed|length }} 条</summary>
+      {% for p in final.passed %}
+      <div class="rev-item"><span class="ic ok">✓</span><span>{{ p.label or p.id }}</span></div>
+      {% endfor %}
+    </details>
+    {% endif %}
+
+    {% if final.body.teacher_overall %}
+    <p class="rev-sum">教师整体裁决：正文 {{ "%.1f"|format(final.body.known or 0) }} / {{ "%.0f"|format(final.body.max if final.body.max is not none else 3) }}。</p>
+    {% endif %}
+
+    <details>
+    <summary style="cursor:pointer;font-size:12px;color:var(--muted);margin:14px 0 4px">完整评分依据与教师改判</summary>
+
+    <h3 style="font-size:12px;color:var(--muted);margin:14px 0 4px">正文评分项（教师可逐项改判）</h3>
+    <table class="anchors">
+      <tr><td><b>项</b></td><td><b>判定 / 分值</b></td><td><b>证据 / 理由</b></td><td><b>教师改判</b></td></tr>
+      {% for it in final.body['items'] %}
+      <tr data-kind="answer" data-id="{{ it.id }}">
+        <td>{{ it.label or it.id }}<div class="muted small">{{ it.points }} 分</div></td>
+        <td><span class="ic {{ 'ok' if it.verdict=='correct' else ('part' if it.verdict=='partial' else ('bad' if it.verdict in ('wrong','missing') else 'none')) }}">
+          {{ vlabel.get(it.verdict, it.verdict) }}</span>{% if it.awarded is not none %} · {{ "%.1f"|format(it.awarded) }}{% endif %}</td>
+        <td>{% if it.evidence and it.evidence.quote %}<span class="muted small">“{{ it.evidence.quote }}”</span><br>{% endif %}{{ it.reason }}</td>
+        <td>
+          <select class="ig-verdict" style="font:inherit;font-size:12px;padding:3px">
+            <option value="">不改</option>
+            {% for v in ['correct','partial','wrong','missing','uncertain'] %}
+            <option value="{{ v }}" {% if it.teacher and it.verdict==v %}selected{% endif %}>{{ vlabel.get(v, v) }}</option>
+            {% endfor %}
+          </select>
+          <input class="ig-reason" type="text" placeholder="原因（可选）" style="font-size:12px;width:120px;padding:3px">
+          <button class="ig-save" type="button" style="font:inherit;font-size:12px;padding:3px 8px">保存</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+
+    <h3 style="font-size:12px;color:var(--muted);margin:14px 0 4px">锚点判定（最终结论，只算一次）</h3>
+    <table class="anchors">
+      <tr><td><b>锚点</b></td><td><b>判定</b></td><td><b>证据 / 理由</b></td><td><b>教师改判</b></td></tr>
+      {% for it in final.anchor['items'] if it.kind == 'anchor' %}
+      <tr data-kind="manual" data-id="{{ it.id }}">
+        <td>{{ it.label or it.id }}</td>
+        <td><span class="ic {{ 'ok' if it.verdict=='correct' else ('part' if it.verdict=='partial' else ('bad' if it.verdict in ('wrong','missing') else 'none')) }}">{{ vlabel.get(it.verdict, it.verdict) }}</span></td>
+        <td>{% if it.evidence and it.evidence.quote %}<span class="muted small">“{{ it.evidence.quote }}”</span><br>{% endif %}{{ it.reason }}</td>
+        <td>
+          <select class="ig-verdict" style="font:inherit;font-size:12px;padding:3px">
+            <option value="">不改</option>
+            {% for v in ['correct','partial','wrong','missing','uncertain'] %}
+            <option value="{{ v }}" {% if it.source=='teacher' and it.verdict==v %}selected{% endif %}>{{ vlabel.get(v, v) }}</option>
+            {% endfor %}
+          </select>
+          <input class="ig-reason" type="text" placeholder="原因（可选）" style="font-size:12px;width:120px;padding:3px">
+          <button class="ig-save" type="button" style="font:inherit;font-size:12px;padding:3px 8px">保存</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    </details>
+    <p id="igMsg" class="muted small"></p>
+  </div>
+
+  <div class="card" id="answerReview">
+    <h2>整份复核结论
+      <span class="hint">逐项改判优先；整份结论只作记录，重新批改后旧确认失效</span>
+    </h2>
+    <form class="gradeform" id="reviewForm">
+      <select id="rStatus" style="font:inherit;padding:7px 9px;border:1px solid var(--line-2);border-radius:8px">
+        {% set rs = final.review_status or '' %}
+        <option value="" {% if not rs %}selected{% endif %}>未复核</option>
+        <option value="ok" {% if rs == 'ok' %}selected{% endif %}>判得准</option>
+        <option value="partial" {% if rs == 'partial' %}selected{% endif %}>有偏差</option>
+        <option value="wrong" {% if rs == 'wrong' %}selected{% endif %}>判错了</option>
+      </select>
+      <input type="number" step="0.5" min="0" max="{{ final.body.max if final.body.max is not none else 3 }}" id="rPoints"
+             placeholder="整份正文分（留空＝逐项）"
+             value="{{ final.review_answer_points if final.review_answer_points is not none else '' }}">
+      <input type="text" id="rComment" placeholder="复核备注（可选）"
+             value="{{ final.review_comment or '' }}">
+      <button type="submit">保存复核</button>
+      <span id="rMsg" class="muted small"></span>
+    </form>
+    <p class="muted small" style="margin-top:8px">
+      {% if final.ai_status == 'completed' %}AI 已完成逐项判定；正文已知 {{ "%.1f"|format(final.body.known or 0) }} / {{ "%.0f"|format(final.body.max if final.body.max is not none else 3) }}。
+      {% elif final.ai_status %}{{ status_label }}。{% else %}还没开始批改。{% endif %}
+    </p>
   </div>
 
   <div class="card">
@@ -224,17 +345,17 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
       <span>层级 {% if metrics.levels %}{{ metrics.levels|join(' → ') }}{% else %}—{% endif %}</span>
     </div>
     <form class="gradeform" id="interactionForm">
-      <input type="number" step="0.5" min="0" max="{{ q.interaction_points or 3 }}" id="iPoints"
-             placeholder="交互分 / {{ q.interaction_points or 3 }}"
-             value="{{ grade.interaction_points if grade and grade.interaction_points is not none else '' }}">
-      <input type="text" id="iComment" placeholder="交互评语（可选）" value="{{ grade.interaction_comment if grade else '' }}">
+      <input type="number" step="0.5" min="0" max="{{ q.interaction_points if q.interaction_points is not none else 3 }}" id="iPoints"
+             placeholder="交互分 / {{ q.interaction_points if q.interaction_points is not none else 3 }}"
+             value="{{ '%.1f'|format(final.interaction.points) if final.interaction.points is not none else '' }}">
+      <input type="text" id="iComment" placeholder="交互评语（可选）" value="{{ final.interaction.comment or '' }}">
       <button type="submit">保存交互分</button>
       <span id="iMsg" class="muted small"></span>
     </form>
     <div class="tagrow" id="tagrow">
       {% for t in tags %}
       <label><input type="checkbox" value="{{ t }}"
-        {% if grade and t in (grade.interaction_tags or []) %}checked{% endif %}>{{ t }}</label>
+        {% if t in (final.interaction.tags or []) %}checked{% endif %}>{{ t }}</label>
       {% endfor %}
     </div>
   </div>
@@ -255,6 +376,8 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 <script id="ann-data" type="application/json">{{ ann_json | safe }}</script>
 <script>
 (function () {
+  var RID = {{ (final.revision_id or '')|tojson }};
+  function jbody(obj) { obj['rev' + 'ision_id'] = RID; return JSON.stringify(obj); }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
   function math(tex, display) {
     try {
@@ -305,6 +428,9 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     if (!hasMathObj) renderMath(p);   // 学生正文里手写的 $...$ 也要渲染
   });
 
+  var preDiff = document.getElementById('preDiff');
+  if (preDiff) renderMath(preDiff);
+
   /* ---------- 批注 ---------- */
   var anns = [];
   try { anns = JSON.parse(document.getElementById('ann-data').textContent || '[]'); } catch (e) {}
@@ -325,6 +451,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     anns.forEach(function (a, i) {
       var no = i + 1;
       var ok = a.verdict === 'correct';
+      var part = a.verdict === 'partial';
       var quote = (a.quote || '').trim();
       var hit = quote ? findText(quote) : null;
       if (hit) {
@@ -332,7 +459,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
         range.setStart(hit.node, hit.idx);
         range.setEnd(hit.node, hit.idx + quote.length);
         var mark = document.createElement('span');
-        mark.className = ok ? 'mark-ok' : 'mark-bad';
+        mark.className = ok ? 'mark-ok' : (part ? 'mark-part' : 'mark-bad');
         try {
           range.surroundContents(mark);
           mark.insertAdjacentHTML('afterend', '<sup class="note-no">' + no + '</sup>');
@@ -342,7 +469,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
         '<span class="no">' + no + '</span><div>' +
         (quote ? '<div class="q">' + (hit ? '“' + esc(quote) + '”' : '（未在原文定位）' + esc(quote)) + '</div>' : '') +
         '<div class="corr">' + (ok ? '✓ 这一处可以'
-          : (a.verdict === 'missing' ? '漏写 → ' : '更正：') +
+          : (part ? '部分达到：' : (a.verdict === 'missing' ? '漏写 → ' : '更正：')) +
             esc((a.correction || '').replace(/^应补[:：]?\s*/, ''))) + '</div>' +
         '</div></div>';
     });
@@ -370,7 +497,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     msg.textContent = '保存中…';
     fetch('{{ url_for("api_teacher_interaction", aid=a.id) }}', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+      body: jbody({
         points: document.getElementById('iPoints').value,
         comment: document.getElementById('iComment').value,
         tags: tags
@@ -382,12 +509,51 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     }).catch(function () { msg.textContent = '保存失败'; });
   });
 
+  var rf = document.getElementById('reviewForm');
+  if (rf) rf.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var msg = document.getElementById('rMsg');
+    msg.textContent = '保存中…';
+    fetch('{{ url_for("api_teacher_answer_review", aid=a.id) }}', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: jbody({
+        status: document.getElementById('rStatus').value,
+        answer_points: document.getElementById('rPoints').value,
+        comment: document.getElementById('rComment').value
+      })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      msg.textContent = j.ok ? '已保存' : (j.error || '保存失败');
+      var nxt = '{{ (url_for("submission_detail", aid=queue.next_pending) ~ "?q=" ~ queue.code) if queue and queue.next_pending else "" }}';
+      if (j.ok) setTimeout(function () { if (nxt) location.href = nxt; else location.reload(); }, 600);
+    }).catch(function () { msg.textContent = '保存失败'; });
+  });
+
+  document.querySelectorAll('.ig-save').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var tr = b.closest('tr');
+      var kind = tr.getAttribute('data-kind');
+      var iid = tr.getAttribute('data-id');
+      var v = tr.querySelector('.ig-verdict').value;
+      var reason = tr.querySelector('.ig-reason').value;
+      var msg = document.getElementById('igMsg');
+      if (!v) { msg.textContent = '先选一个判定'; return; }
+      msg.textContent = '保存中…';
+      fetch('{{ url_for("api_teacher_item_grade", aid=a.id) }}', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: jbody({ kind: kind, item_id: iid, verdict: v, reason: reason })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        msg.textContent = j.ok ? '已保存，刷新查看合计' : (j.error || '保存失败');
+        if (j.ok) setTimeout(function () { location.reload(); }, 500);
+      }).catch(function () { msg.textContent = '保存失败'; });
+    });
+  });
+
   var btn = document.getElementById('btnReview');
   if (btn) btn.addEventListener('click', function () {
-    btn.disabled = true; btn.textContent = '判分中…';
+    btn.disabled = true; btn.textContent = '入队中…';
     fetch('{{ url_for("api_teacher_review", aid=a.id) }}', { method: 'POST' })
       .then(function (r) { return r.json(); })
-      .then(function () { location.reload(); })
+      .then(function () { btn.textContent = '已入队'; setTimeout(function () { location.reload(); }, 800); })
       .catch(function () { btn.disabled = false; btn.textContent = '失败，重试'; });
   });
 })();

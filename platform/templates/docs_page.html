@@ -1,9 +1,0 @@
-{% extends "base.html" %}
-{% block title %}{{ title }}{% endblock %}
-{% block body %}
-<nav class="crumbs"><a href="{{ url_for('docs_index') }}">设计文档</a><span>/</span><span>{{ title }}</span></nav>
-<article class="card prose doc-page">
-  <p class="muted small">{{ rel }}</p>
-  <div class="md">{{ body | safe }}</div>
-</article>
-{% endblock %}

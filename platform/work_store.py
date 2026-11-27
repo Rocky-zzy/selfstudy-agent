@@ -12,10 +12,16 @@ import time
 import uuid
 from pathlib import Path
 
+from werkzeug.security import check_password_hash, generate_password_hash
+
 from store import DATA, DB
 
 EVENTS_JSONL = DATA / "events.jsonl"
 ANSWERS = DATA / "answers"
+
+
+class RevisionConflict(RuntimeError):
+    """教师写评分时发现当前提交版本已变化。"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS students (
@@ -25,10 +31,20 @@ CREATE TABLE IF NOT EXISTS students (
     name        TEXT NOT NULL DEFAULT '',
     created_at  REAL NOT NULL
 );
+-- 教师端账号。教师（开发者）是同一个角色；密码只存哈希。
+CREATE TABLE IF NOT EXISTS teachers (
+    id           TEXT PRIMARY KEY,
+    username     TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    display_name TEXT NOT NULL DEFAULT '',
+    created_at   REAL NOT NULL,
+    last_login_at REAL
+);
 CREATE TABLE IF NOT EXISTS attempts (
     id          TEXT PRIMARY KEY,
     student_id  TEXT NOT NULL,
-    paper_id    TEXT NOT NULL,
+    paper_id    TEXT NOT NULL DEFAULT '',
+    assignment_id TEXT NOT NULL DEFAULT '',
     question_id TEXT NOT NULL,
     started_at  REAL NOT NULL,
     submitted_at REAL,
@@ -98,14 +114,122 @@ CREATE TABLE IF NOT EXISTS ai_reviews (
     raw        TEXT NOT NULL DEFAULT '',
     error      TEXT NOT NULL DEFAULT '',
     anchor_score REAL,
-    answer_score REAL
+    answer_score REAL,
+    revision_id TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT ''
 );
+-- 每次提交冻结一份；重交只新增，不覆盖历史。
+CREATE TABLE IF NOT EXISTS submission_revisions (
+    id             TEXT PRIMARY KEY,
+    attempt_id     TEXT NOT NULL,
+    seq            INTEGER NOT NULL,
+    created_at     REAL NOT NULL,
+    question_id    TEXT NOT NULL DEFAULT '',
+    question_code  TEXT NOT NULL DEFAULT '',
+    question_hash  TEXT NOT NULL DEFAULT '',
+    content_hash   TEXT NOT NULL DEFAULT '',
+    rubric_version TEXT NOT NULL DEFAULT '',
+    rubric_hash    TEXT NOT NULL DEFAULT '',
+    rubric_json    TEXT NOT NULL DEFAULT '{}',
+    policy_json    TEXT NOT NULL DEFAULT '{}',
+    question_json  TEXT NOT NULL DEFAULT '{}',
+    blocks_json    TEXT NOT NULL DEFAULT '{}',
+    anchors_json   TEXT NOT NULL DEFAULT '{}',
+    text           TEXT NOT NULL DEFAULT '',
+    verdict_json   TEXT NOT NULL DEFAULT '{}',
+    missing_json   TEXT NOT NULL DEFAULT '[]',
+    checks_json    TEXT NOT NULL DEFAULT '{}',
+    auto_score     REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_rev_attempt ON submission_revisions(attempt_id, seq);
+-- AI 每次结果都留历史，不覆盖；绑定 revision。
+CREATE TABLE IF NOT EXISTS ai_review_runs (
+    id             TEXT PRIMARY KEY,
+    attempt_id     TEXT NOT NULL,
+    revision_id    TEXT NOT NULL,
+    created_at     REAL NOT NULL,
+    status         TEXT NOT NULL DEFAULT '',
+    model          TEXT NOT NULL DEFAULT '',
+    prompt_version TEXT NOT NULL DEFAULT '',
+    rubric_version TEXT NOT NULL DEFAULT '',
+    rubric_hash    TEXT NOT NULL DEFAULT '',
+    body_score     REAL,
+    summary        TEXT NOT NULL DEFAULT '',
+    items_json     TEXT NOT NULL DEFAULT '[]',
+    raw            TEXT NOT NULL DEFAULT '',
+    error          TEXT NOT NULL DEFAULT '',
+    job_id         TEXT NOT NULL DEFAULT '',
+    lease_token    TEXT NOT NULL DEFAULT '',
+    accepted       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_airun_rev ON ai_review_runs(revision_id, created_at);
+-- 教师按固定评分项改判，绑定 revision。
+CREATE TABLE IF NOT EXISTS item_grades (
+    revision_id TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    item_id     TEXT NOT NULL,
+    verdict     TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    grader      TEXT NOT NULL DEFAULT '',
+    ts          REAL NOT NULL,
+    PRIMARY KEY (revision_id, kind, item_id)
+);
+CREATE TABLE IF NOT EXISTS teacher_reviews (
+    revision_id TEXT PRIMARY KEY,
+    status      TEXT NOT NULL DEFAULT '',
+    comment     TEXT NOT NULL DEFAULT '',
+    answer_points REAL,
+    grader      TEXT NOT NULL DEFAULT '',
+    ts          REAL NOT NULL,
+    superseded  INTEGER NOT NULL DEFAULT 0
+);
+-- 持久批改任务：有限并发、跨进程 lease、CAS 完成。
+CREATE TABLE IF NOT EXISTS grading_jobs (
+    id          TEXT PRIMARY KEY,
+    attempt_id  TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 2,
+    worker      TEXT NOT NULL DEFAULT '',
+    lease_token TEXT NOT NULL DEFAULT '',
+    lease_until REAL NOT NULL DEFAULT 0,
+    error       TEXT NOT NULL DEFAULT '',
+    created_at  REAL NOT NULL,
+    updated_at  REAL NOT NULL,
+    finished_at REAL
+);
+CREATE INDEX IF NOT EXISTS ix_jobs_status ON grading_jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_jobs_rev ON grading_jobs(revision_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_jobs_active ON grading_jobs(revision_id)
+    WHERE status IN ('pending', 'running');
 CREATE TABLE IF NOT EXISTS dispositions (
     attempt_id TEXT NOT NULL,
     message_id INTEGER NOT NULL,
     action     TEXT NOT NULL,
     ts         REAL NOT NULL,
     PRIMARY KEY (attempt_id, message_id)
+);
+-- 学生自接的模型（助教 / 出题 / 批改 共用一份配置；gen_model、review_model 留空就沿用 model）
+-- 注意：这张表只在服务器上，导出与拉取都会把它清掉，密钥不进任何分析数据。
+CREATE TABLE IF NOT EXISTS student_ai (
+    student_id   TEXT PRIMARY KEY,
+    base_url     TEXT NOT NULL DEFAULT '',
+    api_key      TEXT NOT NULL DEFAULT '',
+    model        TEXT NOT NULL DEFAULT '',
+    gen_model    TEXT NOT NULL DEFAULT '',
+    review_model TEXT NOT NULL DEFAULT '',
+    updated_at   REAL NOT NULL
+);
+-- 教师端出题用模型（平台级一份：当前没有教师登录；scope 预留给以后按教师账号分）
+CREATE TABLE IF NOT EXISTS teacher_ai (
+    scope        TEXT PRIMARY KEY,
+    base_url     TEXT NOT NULL DEFAULT '',
+    api_key      TEXT NOT NULL DEFAULT '',
+    model        TEXT NOT NULL DEFAULT '',
+    gen_model    TEXT NOT NULL DEFAULT '',
+    review_model TEXT NOT NULL DEFAULT '',
+    updated_at   REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS memory (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,6 +296,33 @@ def init() -> None:
             c.execute("ALTER TABLE ai_reviews ADD COLUMN anchor_score REAL")
         if "answer_score" not in rcols:
             c.execute("ALTER TABLE ai_reviews ADD COLUMN answer_score REAL")
+        if "revision_id" not in rcols:
+            c.execute("ALTER TABLE ai_reviews ADD COLUMN revision_id TEXT NOT NULL DEFAULT ''")
+        if "status" not in rcols:
+            c.execute("ALTER TABLE ai_reviews ADD COLUMN status TEXT NOT NULL DEFAULT ''")
+        scols = {r[1] for r in c.execute("PRAGMA table_info(submissions)").fetchall()}
+        if "revision_id" not in scols:
+            c.execute("ALTER TABLE submissions ADD COLUMN revision_id TEXT NOT NULL DEFAULT ''")
+        if "revision_id" not in gcols:
+            c.execute("ALTER TABLE grades ADD COLUMN revision_id TEXT NOT NULL DEFAULT ''")
+        runcols = {r[1] for r in c.execute("PRAGMA table_info(ai_review_runs)").fetchall()}
+        if "job_id" not in runcols:
+            c.execute("ALTER TABLE ai_review_runs ADD COLUMN job_id TEXT NOT NULL DEFAULT ''")
+        if "lease_token" not in runcols:
+            c.execute("ALTER TABLE ai_review_runs ADD COLUMN lease_token TEXT NOT NULL DEFAULT ''")
+        if "accepted" not in runcols:
+            c.execute("ALTER TABLE ai_review_runs ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0")
+        acols = {r[1] for r in c.execute("PRAGMA table_info(attempts)").fetchall()}
+        if "assignment_id" not in acols:
+            c.execute("ALTER TABLE attempts ADD COLUMN assignment_id TEXT NOT NULL DEFAULT ''")
+            c.execute("UPDATE attempts SET assignment_id = COALESCE(paper_id, '')")
+        # 作业复核：教师对 AI 判定的复核结论（作答分可改）
+        if "answer_points" not in gcols:
+            c.execute("ALTER TABLE grades ADD COLUMN answer_points REAL")
+        if "review_status" not in gcols:
+            c.execute("ALTER TABLE grades ADD COLUMN review_status TEXT NOT NULL DEFAULT ''")
+        if "review_comment" not in gcols:
+            c.execute("ALTER TABLE grades ADD COLUMN review_comment TEXT NOT NULL DEFAULT ''")
         c.commit()
     finally:
         c.close()
@@ -209,20 +360,94 @@ def get_student(sid: str) -> dict | None:
         c.close()
 
 
-def open_attempt(student_id: str, paper_id: str, question_id: str) -> dict:
+# ---------------------------------------------------------------- 教师账号
+def create_teacher(username: str, password: str, display_name: str = "") -> dict:
+    """建一个教师账号；用户名重复时报错，不覆盖已有密码。"""
+    username = (username or "").strip().lower()
+    password = password or ""
+    if not username or not password:
+        raise ValueError("empty teacher username/password")
+    c = conn()
+    try:
+        tid = _id("tea")
+        c.execute("INSERT INTO teachers(id, username, password_hash, display_name, created_at)"
+                  " VALUES(?,?,?,?,?)",
+                  (tid, username, generate_password_hash(password),
+                   (display_name or "").strip(), now()))
+        c.commit()
+        return dict(c.execute("SELECT id, username, display_name, created_at"
+                              " FROM teachers WHERE id=?", (tid,)).fetchone())
+    finally:
+        c.close()
+
+
+def ensure_default_teacher(username: str = "teacher1", password: str = "12345678") -> dict:
+    """首次启动建 teacher1；已有账号时绝不再写密码。"""
+    username = (username or "").strip().lower()
+    c = conn()
+    try:
+        r = c.execute("SELECT id, username, display_name, created_at"
+                      " FROM teachers WHERE username=?", (username,)).fetchone()
+    finally:
+        c.close()
+    if r:
+        return dict(r)
+    try:
+        return create_teacher(username, password, username)
+    except sqlite3.IntegrityError:
+        # 另一个进程刚好建过了
+        c = conn()
+        try:
+            r = c.execute("SELECT id, username, display_name, created_at"
+                          " FROM teachers WHERE username=?", (username,)).fetchone()
+            return dict(r) if r else {}
+        finally:
+            c.close()
+
+
+def authenticate_teacher(username: str, password: str) -> dict | None:
+    """用户名 + 密码；成功时更新 last_login_at。"""
+    username = (username or "").strip().lower()
+    if not username or not password:
+        return None
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM teachers WHERE username=?", (username,)).fetchone()
+        if not r or not check_password_hash(r["password_hash"], password):
+            return None
+        c.execute("UPDATE teachers SET last_login_at=? WHERE id=?", (now(), r["id"]))
+        c.commit()
+        return {k: r[k] for k in ("id", "username", "display_name", "created_at")}
+    finally:
+        c.close()
+
+
+def get_teacher_by_username(username: str) -> dict | None:
+    c = conn()
+    try:
+        r = c.execute("SELECT id, username, display_name, created_at, last_login_at"
+                      " FROM teachers WHERE username=?", ((username or "").strip().lower(),)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def open_attempt(student_id: str, assignment_id: str, question_id: str) -> dict:
+    """同一学生在同一道题上只有一份作答：作业里做的和练习里做的是同一份。"""
     c = conn()
     try:
         r = c.execute(
-            "SELECT * FROM attempts WHERE student_id=? AND paper_id=? AND question_id=?"
-            " ORDER BY started_at DESC LIMIT 1", (student_id, paper_id, question_id)).fetchone()
+            "SELECT * FROM attempts WHERE student_id=? AND question_id=?"
+            " ORDER BY started_at DESC LIMIT 1", (student_id, question_id)).fetchone()
         if r:
             return dict(r)
         aid = _id("at")
-        c.execute("INSERT INTO attempts(id, student_id, paper_id, question_id, started_at, status)"
-                  " VALUES(?,?,?,?,?, 'open')", (aid, student_id, paper_id, question_id, now()))
+        c.execute("INSERT INTO attempts(id, student_id, paper_id, assignment_id, question_id,"
+                  " started_at, status) VALUES(?,?,'',?,?,?, 'open')",
+                  (aid, student_id, assignment_id, question_id, now()))
         c.commit()
         a = dict(c.execute("SELECT * FROM attempts WHERE id=?", (aid,)).fetchone())
-        log_event(aid, "START_TASK", {"paper": paper_id, "question": question_id})
+        log_event(aid, "START_TASK", {"assignment": assignment_id, "question": question_id})
         return a
     finally:
         c.close()
@@ -233,6 +458,23 @@ def get_attempt(aid: str) -> dict | None:
     try:
         r = c.execute("SELECT * FROM attempts WHERE id=?", (aid,)).fetchone()
         return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def attempt_states(student_id: str, question_ids: list[str]) -> dict:
+    """学生在若干题上的状态：{qid: {attempt_id, status, submitted_at}}（作业页用）。"""
+    if not question_ids:
+        return {}
+    c = conn()
+    try:
+        marks = ",".join("?" * len(question_ids))
+        rows = c.execute(
+            f"SELECT id, question_id, status, submitted_at, locked FROM attempts"
+            f" WHERE student_id=? AND question_id IN ({marks})", (student_id, *question_ids)).fetchall()
+        return {r["question_id"]: {"attempt_id": r["id"], "status": r["status"],
+                                   "submitted_at": r["submitted_at"], "locked": r["locked"]}
+                for r in rows}
     finally:
         c.close()
 
@@ -276,6 +518,17 @@ def last_snapshot(attempt_id: str) -> dict | None:
     try:
         r = c.execute("SELECT * FROM snapshots WHERE attempt_id=? ORDER BY id DESC LIMIT 1",
                       (attempt_id,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def first_snapshot(attempt_id: str, kind: str) -> dict | None:
+    """某类快照的第一条（例如第一次提问前的稿子）。"""
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM snapshots WHERE attempt_id=? AND kind=? ORDER BY id LIMIT 1",
+                      (attempt_id, kind)).fetchone()
         return dict(r) if r else None
     finally:
         c.close()
@@ -337,20 +590,67 @@ def messages(attempt_id: str) -> list[dict]:
 
 # ---------------------------------------------------------------- 提交
 def save_submission(attempt_id: str, blocks: dict, anchors: dict, text: str,
-                    verdict: dict, missing: list[str], auto_score: float = 0) -> None:
+                    verdict: dict, missing: list[str], auto_score: float = 0,
+                    lock: bool = True, question: dict | None = None,
+                    rubric: dict | None = None, rubric_version: str = "",
+                    rubric_hash: str = "", checks: dict | None = None,
+                    policy: dict | None = None) -> str:
+    """交卷并冻结一份 revision。返回 revision id。
+
+    重交不会覆盖旧 revision；旧批改任务标记 stale，旧教师分因 revision 不符自然失效。
+    """
+    q = question or {}
+    blocks = blocks or {}
+    anchors = anchors or {}
+    checks = checks or {}
+    content_raw = json.dumps({"blocks": blocks, "anchors": anchors, "text": text,
+                              "verdict": verdict, "missing": missing,
+                              "checks": checks}, ensure_ascii=False, sort_keys=True)
+    content_hash = hashlib.sha256(content_raw.encode("utf-8")).hexdigest()[:16]
+    q_raw = json.dumps(q, ensure_ascii=False, sort_keys=True)
+    q_hash = hashlib.sha256(("question:" + q_raw).encode("utf-8")).hexdigest()[:16]
+    rev_id = _id("rev")
+    ts = now()
     c = conn()
     try:
-        c.execute("INSERT OR REPLACE INTO submissions(attempt_id, ts, blocks, anchors, text, verdict, missing, auto_score)"
-                  " VALUES(?,?,?,?,?,?,?,?)",
-                  (attempt_id, now(), json.dumps(blocks, ensure_ascii=False),
+        c.execute("BEGIN IMMEDIATE")
+        seq = int(c.execute("SELECT COALESCE(MAX(seq),0)+1 FROM submission_revisions"
+                            " WHERE attempt_id=?", (attempt_id,)).fetchone()[0])
+        c.execute(
+            "INSERT INTO submission_revisions(id, attempt_id, seq, created_at, question_id,"
+            " question_code, question_hash, content_hash, rubric_version, rubric_hash,"
+            " rubric_json, policy_json, question_json, blocks_json, anchors_json, text,"
+            " verdict_json, missing_json, checks_json, auto_score)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (rev_id, attempt_id, seq, ts, q.get("id") or "", q.get("code") or "",
+             q_hash, content_hash, rubric_version or "", rubric_hash or "",
+             json.dumps(rubric or {}, ensure_ascii=False),
+             json.dumps(policy or {}, ensure_ascii=False),
+             json.dumps(q or {}, ensure_ascii=False),
+             json.dumps(blocks, ensure_ascii=False),
+             json.dumps(anchors, ensure_ascii=False), text,
+             json.dumps(verdict, ensure_ascii=False),
+             json.dumps(missing, ensure_ascii=False),
+             json.dumps(checks, ensure_ascii=False), float(auto_score)))
+        # 同一 attempt 的旧任务不能覆盖新 revision。
+        c.execute("UPDATE grading_jobs SET status='stale', updated_at=?, error=?"
+                  " WHERE attempt_id=? AND status IN ('pending','running')",
+                  (ts, "提交已更新", attempt_id))
+        c.execute("INSERT OR REPLACE INTO submissions(attempt_id, ts, blocks, anchors, text,"
+                  " verdict, missing, auto_score, revision_id) VALUES(?,?,?,?,?,?,?,?,?)",
+                  (attempt_id, ts, json.dumps(blocks, ensure_ascii=False),
                    json.dumps(anchors, ensure_ascii=False), text,
                    json.dumps(verdict, ensure_ascii=False),
-                   json.dumps(missing, ensure_ascii=False), float(auto_score)))
-        c.execute("UPDATE attempts SET submitted_at=?, status='submitted', locked=1 WHERE id=?",
-                  (now(), attempt_id))
+                   json.dumps(missing, ensure_ascii=False), float(auto_score), rev_id))
+        c.execute("UPDATE attempts SET submitted_at=?, status='submitted', locked=? WHERE id=?",
+                  (ts, 1 if lock else 0, attempt_id))
         c.commit()
+    except Exception:
+        c.rollback()
+        raise
     finally:
         c.close()
+    return rev_id
 
 
 def get_submission(attempt_id: str) -> dict | None:
@@ -366,6 +666,239 @@ def get_submission(attempt_id: str) -> dict | None:
             except Exception:
                 d[k] = {} if k in ("blocks", "anchors", "verdict") else []
         return d
+    finally:
+        c.close()
+
+
+def latest_revision(attempt_id: str) -> dict | None:
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM submission_revisions WHERE attempt_id=?"
+                      " ORDER BY seq DESC LIMIT 1", (attempt_id,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def get_revision(rev_id: str) -> dict | None:
+    if not rev_id:
+        return None
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM submission_revisions WHERE id=?", (rev_id,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def ensure_revision(attempt_id: str, question: dict | None = None,
+                    rubric: dict | None = None, rubric_version: str = "",
+                    rubric_hash: str = "", policy: dict | None = None) -> str:
+    """旧数据在教师重跑时补一份 revision；不改提交时间、不覆盖任何内容。"""
+    old = latest_revision(attempt_id)
+    if old:
+        return old["id"]
+    sub = get_submission(attempt_id)
+    if not sub:
+        return ""
+    q = question or {}
+    blocks = sub.get("blocks") or {}
+    anchors = sub.get("anchors") or {}
+    verdict = sub.get("verdict") or {}
+    missing = sub.get("missing") or []
+    checks = check_summary(attempt_id)
+    content_raw = json.dumps({"blocks": blocks, "anchors": anchors, "text": sub.get("text") or "",
+                              "verdict": verdict, "missing": missing, "checks": checks},
+                             ensure_ascii=False, sort_keys=True)
+    content_hash = hashlib.sha256(content_raw.encode("utf-8")).hexdigest()[:16]
+    q_raw = json.dumps(q, ensure_ascii=False, sort_keys=True)
+    q_hash = hashlib.sha256(("question:" + q_raw).encode("utf-8")).hexdigest()[:16]
+    rid = _id("rev")
+    c = conn()
+    try:
+        c.execute(
+            "INSERT INTO submission_revisions(id, attempt_id, seq, created_at, question_id,"
+            " question_code, question_hash, content_hash, rubric_version, rubric_hash,"
+            " rubric_json, policy_json, question_json, blocks_json, anchors_json, text,"
+            " verdict_json, missing_json, checks_json, auto_score)"
+            " VALUES(?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (rid, attempt_id, sub.get("ts") or now(), q.get("id") or "", q.get("code") or "",
+             q_hash, content_hash, rubric_version or "", rubric_hash or "",
+             json.dumps(rubric or {}, ensure_ascii=False),
+             json.dumps(policy or {}, ensure_ascii=False),
+             json.dumps(q or {}, ensure_ascii=False),
+             json.dumps(blocks, ensure_ascii=False),
+             json.dumps(anchors, ensure_ascii=False), sub.get("text") or "",
+             json.dumps(verdict, ensure_ascii=False),
+             json.dumps(missing, ensure_ascii=False),
+             json.dumps(checks, ensure_ascii=False), float(sub.get("auto_score") or 0)))
+        c.execute("UPDATE submissions SET revision_id=? WHERE attempt_id=?", (rid, attempt_id))
+        c.commit()
+    finally:
+        c.close()
+    return rid
+
+
+def add_ai_run(attempt_id: str, revision_id: str, status: str, items: list,
+               body_score, summary: str, raw: str, error: str, model: str,
+               prompt_version: str, rubric_version: str = "",
+               rubric_hash: str = "", job_id: str = "", lease_token: str = "",
+               accepted: bool = True) -> str:
+    """追加一条 AI 结果；绝不覆盖历史。队列发布走 accepted=True 的原子函数。"""
+    rid = _id("airun")
+    c = conn()
+    try:
+        c.execute(
+            "INSERT INTO ai_review_runs(id, attempt_id, revision_id, created_at, status, model,"
+            " prompt_version, rubric_version, rubric_hash, body_score, summary, items_json, raw, error,"
+            " job_id, lease_token, accepted) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (rid, attempt_id, revision_id, now(), status, model or "", prompt_version or "",
+             rubric_version or "", rubric_hash or "", body_score,
+             (summary or "")[:500], json.dumps(items or [], ensure_ascii=False),
+             (raw or "")[:12000], (error or "")[:1000], job_id or "", lease_token or "",
+             1 if accepted else 0))
+        c.commit()
+    finally:
+        c.close()
+    return rid
+
+
+def latest_ai_run(revision_id: str, accepted_only: bool = True) -> dict | None:
+    if not revision_id:
+        return None
+    c = conn()
+    try:
+        where = " AND accepted=1" if accepted_only else ""
+        r = c.execute("SELECT * FROM ai_review_runs WHERE revision_id=?" + where +
+                      " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def latest_ai_run(revision_id: str) -> dict | None:
+    if not revision_id:
+        return None
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM ai_review_runs WHERE revision_id=?"
+                      " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def ai_runs(revision_id: str) -> list[dict]:
+    c = conn()
+    try:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM ai_review_runs WHERE revision_id=? ORDER BY created_at",
+            (revision_id,)).fetchall()]
+    finally:
+        c.close()
+
+
+def item_grade_map(revision_id: str) -> dict[str, dict]:
+    if not revision_id:
+        return {}
+    c = conn()
+    try:
+        rows = c.execute("SELECT * FROM item_grades WHERE revision_id=?",
+                         (revision_id,)).fetchall()
+        return {str(r["item_id"]): dict(r) for r in rows}
+    finally:
+        c.close()
+
+
+def set_item_grade(revision_id: str, kind: str, item_id: str, verdict: str,
+                   reason: str, grader: str, expected_revision_id=None) -> None:
+    c = conn()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        attempt = c.execute("SELECT attempt_id FROM submission_revisions WHERE id=?",
+                            (revision_id,)).fetchone()
+        if not attempt:
+            raise RevisionConflict("revision 不存在")
+        current = _check_expected_revision(
+            c, attempt["attempt_id"],
+            expected_revision_id if expected_revision_id is not None else revision_id)
+        if current != revision_id:
+            raise RevisionConflict("提交已更新")
+        c.execute(
+            "INSERT INTO item_grades(revision_id, kind, item_id, verdict, reason, grader, ts)"
+            " VALUES(?,?,?,?,?,?,?) ON CONFLICT(revision_id, kind, item_id) DO UPDATE SET"
+            " verdict=excluded.verdict, reason=excluded.reason, grader=excluded.grader, ts=excluded.ts",
+            (revision_id, kind, item_id, verdict, (reason or "")[:300], grader or "", now()))
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
+def clear_item_grade(revision_id: str, kind: str, item_id: str) -> None:
+    c = conn()
+    try:
+        c.execute("DELETE FROM item_grades WHERE revision_id=? AND kind=? AND item_id=?",
+                  (revision_id, kind, item_id))
+        c.commit()
+    finally:
+        c.close()
+
+
+def get_teacher_review(revision_id: str) -> dict | None:
+    if not revision_id:
+        return None
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM teacher_reviews WHERE revision_id=?",
+                      (revision_id,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
+def set_teacher_review(revision_id: str, status: str, comment: str,
+                       answer_points, grader: str, superseded: int = 0) -> None:
+    c = conn()
+    try:
+        c.execute(
+            "INSERT INTO teacher_reviews(revision_id, status, comment, answer_points, grader, ts, superseded)"
+            " VALUES(?,?,?,?,?,?,?) ON CONFLICT(revision_id) DO UPDATE SET status=excluded.status,"
+            " comment=excluded.comment, answer_points=excluded.answer_points,"
+            " grader=excluded.grader, ts=excluded.ts, superseded=excluded.superseded",
+            (revision_id, status, (comment or "")[:500], answer_points, grader or "",
+             now(), int(superseded)))
+        c.commit()
+    finally:
+        c.close()
+
+
+def invalidate_review_confirmation(attempt_id: str) -> None:
+    """AI 重跑后旧「判得准」确认失效；教师逐项改判保留。"""
+    rev = latest_revision(attempt_id) or {}
+    rid = rev.get("id") or ""
+    if rid:
+        c = conn()
+        try:
+            c.execute("UPDATE teacher_reviews SET status='', superseded=1, ts=? WHERE revision_id=?",
+                      (now(), rid))
+            c.execute("UPDATE grades SET review_status='' WHERE attempt_id=? AND"
+                      " (revision_id=? OR revision_id='')", (attempt_id, rid))
+            c.commit()
+        finally:
+            c.close()
+
+
+def latest_job_for_revision(revision_id: str) -> dict | None:
+    if not revision_id:
+        return None
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM grading_jobs WHERE revision_id=?"
+                      " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
+        return dict(r) if r else None
     finally:
         c.close()
 
@@ -402,6 +935,77 @@ def message_belongs(attempt_id: str, message_id: int) -> dict | None:
         c.close()
 
 
+# ---------------------------------------------------------------- 学生自接模型
+def get_ai(student_id: str) -> dict:
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM student_ai WHERE student_id=?", (student_id,)).fetchone()
+        return dict(r) if r else {}
+    finally:
+        c.close()
+
+
+def set_ai(student_id: str, base_url: str, api_key: str, model: str,
+           gen_model: str = "", review_model: str = "") -> None:
+    c = conn()
+    try:
+        c.execute("INSERT INTO student_ai(student_id, base_url, api_key, model, gen_model,"
+                  " review_model, updated_at) VALUES(?,?,?,?,?,?,?)"
+                  " ON CONFLICT(student_id) DO UPDATE SET base_url=excluded.base_url,"
+                  " api_key=excluded.api_key, model=excluded.model, gen_model=excluded.gen_model,"
+                  " review_model=excluded.review_model, updated_at=excluded.updated_at",
+                  (student_id, base_url.strip(), api_key.strip(), model.strip(),
+                   gen_model.strip(), review_model.strip(), now()))
+        c.commit()
+    finally:
+        c.close()
+
+
+def clear_ai(student_id: str) -> None:
+    c = conn()
+    try:
+        c.execute("DELETE FROM student_ai WHERE student_id=?", (student_id,))
+        c.commit()
+    finally:
+        c.close()
+
+
+# ---------------------------------------------------------------- 教师出题模型
+def get_teacher_ai(scope: str = "default") -> dict:
+    c = conn()
+    try:
+        r = c.execute("SELECT * FROM teacher_ai WHERE scope=?", (scope or "default",)).fetchone()
+        return dict(r) if r else {}
+    finally:
+        c.close()
+
+
+def set_teacher_ai(base_url: str, api_key: str, model: str,
+                   gen_model: str = "", review_model: str = "",
+                   scope: str = "default") -> None:
+    c = conn()
+    try:
+        c.execute("INSERT INTO teacher_ai(scope, base_url, api_key, model, gen_model,"
+                  " review_model, updated_at) VALUES(?,?,?,?,?,?,?)"
+                  " ON CONFLICT(scope) DO UPDATE SET base_url=excluded.base_url,"
+                  " api_key=excluded.api_key, model=excluded.model, gen_model=excluded.gen_model,"
+                  " review_model=excluded.review_model, updated_at=excluded.updated_at",
+                  (scope or "default", base_url.strip(), api_key.strip(), model.strip(),
+                   gen_model.strip(), review_model.strip(), now()))
+        c.commit()
+    finally:
+        c.close()
+
+
+def clear_teacher_ai(scope: str = "default") -> None:
+    c = conn()
+    try:
+        c.execute("DELETE FROM teacher_ai WHERE scope=?", (scope or "default",))
+        c.commit()
+    finally:
+        c.close()
+
+
 # ---------------------------------------------------------------- 教师端
 def set_grade(attempt_id: str, points, comment: str = "", grader: str = "") -> None:
     c = conn()
@@ -431,38 +1035,108 @@ def get_grade(attempt_id: str):
         c.close()
 
 
-def set_interaction_grade(attempt_id: str, points, comment: str = "",
-                          tags: list | None = None, grader: str = "") -> None:
+def _current_revision_id(c, attempt_id: str) -> str:
+    r = c.execute("SELECT id FROM submission_revisions WHERE attempt_id=?"
+                  " ORDER BY seq DESC LIMIT 1", (attempt_id,)).fetchone()
+    return r["id"] if r else ""
+
+
+def _check_expected_revision(c, attempt_id: str, expected_revision_id):
+    current = _current_revision_id(c, attempt_id)
+    if expected_revision_id is not None and str(expected_revision_id) != current:
+        raise RevisionConflict("提交已更新")
+    return current
+
+
+def set_answer_review(attempt_id: str, status: str, comment: str = "",
+                      answer_points=None, grader: str = "",
+                      expected_revision_id=None) -> None:
+    """教师整份复核；事务内校验 revision，换 revision 时清理旧交互分块。"""
     c = conn()
     try:
+        c.execute("BEGIN IMMEDIATE")
+        rid = _check_expected_revision(c, attempt_id, expected_revision_id)
+        old = c.execute("SELECT revision_id FROM grades WHERE attempt_id=?",
+                        (attempt_id,)).fetchone()
+        old_rev = old["revision_id"] if old else ""
+        if old_rev != rid:
+            c.execute("UPDATE grades SET interaction_points=NULL, interaction_comment='',"
+                      " interaction_tags='[]' WHERE attempt_id=?", (attempt_id,))
+        c.execute(
+            "INSERT INTO grades(attempt_id, points, comment, grader, ts, review_status,"
+            " review_comment, answer_points, revision_id) VALUES(?,NULL,'',?,?,?,?,?,?)"
+            " ON CONFLICT(attempt_id) DO UPDATE SET review_status=excluded.review_status,"
+            " review_comment=excluded.review_comment, answer_points=excluded.answer_points,"
+            " revision_id=excluded.revision_id,"
+            " grader=CASE WHEN excluded.grader<>'' THEN excluded.grader ELSE grades.grader END,"
+            " ts=excluded.ts",
+            (attempt_id, grader, now(), status, comment, answer_points, rid))
+        if rid:
+            c.execute(
+                "INSERT INTO teacher_reviews(revision_id, status, comment, answer_points, grader,"
+                " ts, superseded) VALUES(?,?,?,?,?,?,0)"
+                " ON CONFLICT(revision_id) DO UPDATE SET status=excluded.status,"
+                " comment=excluded.comment, answer_points=excluded.answer_points,"
+                " grader=excluded.grader, ts=excluded.ts, superseded=0",
+                (rid, status, (comment or "")[:500], answer_points, grader or "", now()))
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+
+def set_interaction_grade(attempt_id: str, points, comment: str = "",
+                          tags: list | None = None, grader: str = "",
+                          expected_revision_id=None) -> None:
+    c = conn()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        rid = _check_expected_revision(c, attempt_id, expected_revision_id)
+        old = c.execute("SELECT revision_id FROM grades WHERE attempt_id=?",
+                        (attempt_id,)).fetchone()
+        old_rev = old["revision_id"] if old else ""
+        if old_rev != rid:
+            c.execute("UPDATE grades SET review_status='', review_comment='', answer_points=NULL"
+                      " WHERE attempt_id=?", (attempt_id,))
         c.execute(
             "INSERT INTO grades(attempt_id, points, comment, grader, ts, interaction_points,"
-            " interaction_comment, interaction_tags) VALUES(?,NULL,'',?,?,?,?,?)"
+            " interaction_comment, interaction_tags, revision_id)"
+            " VALUES(?,NULL,'',?,?,?,?,?,?)"
             " ON CONFLICT(attempt_id) DO UPDATE SET interaction_points=excluded.interaction_points,"
             " interaction_comment=excluded.interaction_comment, interaction_tags=excluded.interaction_tags,"
+            " revision_id=excluded.revision_id,"
             " grader=CASE WHEN excluded.grader<>'' THEN excluded.grader ELSE grades.grader END,"
             " ts=excluded.ts",
             (attempt_id, grader, now(), points, comment,
-             json.dumps(tags or [], ensure_ascii=False)))
+             json.dumps(tags or [], ensure_ascii=False), rid))
         c.commit()
+    except Exception:
+        c.rollback()
+        raise
     finally:
         c.close()
 
 
 def set_ai_review(attempt_id: str, score, verdict: dict, model: str, prompt_version: str,
-                  raw: str = "", error: str = "", anchor_score=None, answer_score=None) -> None:
+                  raw: str = "", error: str = "", anchor_score=None, answer_score=None,
+                  revision_id: str = "", status: str = "") -> None:
+    rev = latest_revision(attempt_id) or {}
+    rid = revision_id or rev.get("id") or ""
     c = conn()
     try:
         c.execute(
             "INSERT INTO ai_reviews(attempt_id, ts, model, prompt_version, score, verdict, raw, error,"
-            " anchor_score, answer_score) VALUES(?,?,?,?,?,?,?,?,?,?)"
+            " anchor_score, answer_score, revision_id, status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
             " ON CONFLICT(attempt_id) DO UPDATE SET ts=excluded.ts, model=excluded.model,"
             " prompt_version=excluded.prompt_version, score=excluded.score, verdict=excluded.verdict,"
             " raw=excluded.raw, error=excluded.error, anchor_score=excluded.anchor_score,"
-            " answer_score=excluded.answer_score",
+            " answer_score=excluded.answer_score, revision_id=excluded.revision_id,"
+            " status=excluded.status",
             (attempt_id, now(), model, prompt_version, score,
              json.dumps(verdict or {}, ensure_ascii=False), raw[:6000], error[:500],
-             anchor_score, answer_score))
+             anchor_score, answer_score, rid, status or ""))
         c.commit()
     finally:
         c.close()
@@ -492,6 +1166,7 @@ def question_submissions(question_id: str) -> list[dict]:
             """SELECT a.id AS attempt_id, a.status, a.started_at, a.submitted_at, a.locked,
                       a.paper_id, s.external_id, s.anon, q.code, q.title, q.points,
                       sub.ts AS sub_ts, sub.missing, sub.verdict, sub.auto_score,
+                      sub.revision_id AS revision_id,
                       g.interaction_points AS interaction_points,
                       r.score AS ai_score, r.anchor_score AS anchor_score, r.answer_score AS answer_score
                FROM attempts a
@@ -515,19 +1190,24 @@ def question_submissions(question_id: str) -> list[dict]:
     return out
 
 
-def paper_submissions(paper_id: str) -> list[dict]:
+def _submissions_where(where: str, args: tuple) -> list[dict]:
     c = conn()
     try:
         rows = c.execute(
             """SELECT a.id AS attempt_id, a.status, a.started_at, a.submitted_at, a.locked,
+                      a.assignment_id, a.paper_id, a.question_id,
                       s.external_id, s.anon, q.code, q.title, q.points, q.chapter,
                       q.anchor_points AS q_anchor_points, q.answer_points AS q_answer_points,
                       q.interaction_points AS q_interaction_points,
                       sub.ts AS sub_ts, sub.missing, sub.verdict, sub.auto_score,
+                      sub.revision_id AS revision_id,
                       g.points AS grade_points, g.comment AS grade_comment,
                       g.interaction_points AS interaction_points,
                       g.interaction_comment AS interaction_comment,
+                      g.answer_points AS grade_answer_points, g.review_status AS review_status,
+                      g.review_comment AS review_comment, g.revision_id AS grade_revision_id,
                       r.score AS ai_score, r.error AS ai_error, r.ts AS ai_ts,
+                      r.revision_id AS ai_revision_id, r.status AS ai_status,
                       r.anchor_score AS anchor_score, r.answer_score AS answer_score
                FROM attempts a
                JOIN students s ON s.id = a.student_id
@@ -535,7 +1215,7 @@ def paper_submissions(paper_id: str) -> list[dict]:
                LEFT JOIN submissions sub ON sub.attempt_id = a.id
                LEFT JOIN grades g ON g.attempt_id = a.id
                LEFT JOIN ai_reviews r ON r.attempt_id = a.id
-               WHERE a.paper_id = ? ORDER BY a.started_at DESC""", (paper_id,)).fetchall()
+               WHERE """ + where + """ ORDER BY a.started_at DESC""", args).fetchall()
         out = []
         for r in rows:
             d = dict(r)
@@ -548,6 +1228,15 @@ def paper_submissions(paper_id: str) -> list[dict]:
         return out
     finally:
         c.close()
+
+
+def assignment_submissions(aid: str) -> list[dict]:
+    return _submissions_where("a.assignment_id = ?", (aid,))
+
+
+def paper_submissions(paper_id: str) -> list[dict]:
+    """老套题的批改列表（套题已经取消，只留着读旧数据）。"""
+    return _submissions_where("a.paper_id = ?", (paper_id,))
 
 
 def events_of(attempt_id: str) -> list[dict]:

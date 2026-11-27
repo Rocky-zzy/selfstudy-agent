@@ -35,12 +35,12 @@
   {% if q.delivery %}
   <section class="prose">
     <h2>交付</h2>
-    <p class="delivery">{{ q.delivery }}</p>
+    <p class="delivery md">{{ q.delivery }}</p>
   </section>
   {% endif %}
 </article>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ asset_url('app.js') }}"></script>
 {% endblock %}

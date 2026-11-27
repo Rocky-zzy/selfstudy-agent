@@ -3,7 +3,10 @@
   'use strict';
   var root = document.getElementById('work');
   if (!root) return;
-  var PAPER = root.dataset.paper, QID = root.dataset.qid;
+  var ASSIGNMENT = root.dataset.assignment, QID = root.dataset.qid;
+  var WORK_LANG = (root.dataset.lang || 'en').toLowerCase();
+  var ASK_LIMIT = parseInt(root.dataset.askLimit || '15', 10) || 15;
+  var ASK_WARN_AT = parseInt(root.dataset.askWarn || '10', 10) || 10;
   var SPEC = [];
   try { SPEC = JSON.parse(root.dataset.anchors || '[]'); } catch (e) { SPEC = []; }
   var UI = {};
@@ -23,6 +26,7 @@
   var btnAsk = document.getElementById('btnAsk');
   var btnSubmit = document.getElementById('btnSubmit');
   var askCount = document.getElementById('askCount');
+  var askWarning = document.getElementById('askWarning');
   var checkBox = document.getElementById('checks');
   var checkList = document.getElementById('checkList');
 
@@ -45,10 +49,12 @@
   var pendingScript = null;   // 'sub' / 'sup'：下一个字符直接变成上下标
 
   function api(path, body) {
+    body = body || {};
+    if (WORK_LANG === 'zh') body.lang = 'zh';
     return fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body || {})
+      body: JSON.stringify(body)
     }).then(function (r) {
       return r.json().then(function (j) { j.__status = r.status; return j; });
     });
@@ -451,8 +457,12 @@
       box.dataset.cid = conf.id;
       var head = document.createElement('div');
       head.className = 'check-head';
+      var kindText = ({
+        substitute: "代入验证", cross_path: "两条路对照", property: "性质核对",
+        precondition: "前提检查", counterexample: "反例"
+      })[conf.kind] || "";
       head.innerHTML = '<b>' + (conf.title || conf.id) + '</b>' +
-        '<span class="ck-kind">' + (conf.kind || '') + '</span>';
+        (kindText ? '<span class="ck-kind">' + kindText + '</span>' : '');
       box.appendChild(head);
       if (conf.prompt) {
         var p = document.createElement('p');
@@ -557,12 +567,14 @@
         btnSubmit.disabled = false;
         return;
       }
-      state.locked = true;
+      state.locked = !!res.locked;
       state.dirty = false;
-      lock();
+      if (state.locked) lock();
+      else btnSubmit.disabled = false;
       renderVerdict(res);
       var t = new Date();
-      setState('已提交 ' + ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2), 'saved');
+      var stamp = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
+      setState('已提交 ' + stamp + (state.locked ? '' : '（测试期可以接着改，再交一次会覆盖）'), 'saved');
       resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }).catch(function () {
       setState('提交失败：网络断了（稿子仍在，可以重试）');
@@ -571,10 +583,12 @@
   }
 
   function lock() {
+    state.locked = true;
     editor.setAttribute('contenteditable', 'false');
     toolbar.style.display = 'none';
     btnSubmit.disabled = true;
     btnAsk.disabled = true;
+    if (askInput) askInput.disabled = true;
     setState('已提交');
   }
 
@@ -621,27 +635,81 @@
     } catch (e) {}
   }
 
-  function bubble(role, text, mid) {
+  function isErrText(t) {
+    return String(t || '').indexOf('这次没连上模型') === 0;
+  }
+
+  // 助教回复里会有 **粗体** 和 `代码`，但数学片段不能动：先按数学切开，只对普通文字做行内格式
+  var MATH_SPLIT = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/g;
+
+  function escHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>]/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c];
+    });
+  }
+
+  function fmtMsg(t) {
+    return String(t || "").split(MATH_SPLIT).map(function (part) {
+      if (!part) return "";
+      if (/^(\$\$|\$|\\\(|\\\[)/.test(part)) return escHtml(part);
+      return escHtml(part)
+        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/`([^`\n]+)`/g, "<code>$1</code>");
+    }).join("");
+  }
+
+  function bubble(role, text, mid, isErr) {
     var wrap = document.createElement('div');
     wrap.className = 'msg-wrap ' + role;
     var d = document.createElement('div');
     d.className = 'msg ' + role;
-    d.textContent = text;
+    d.innerHTML = fmtMsg(text);
     renderMathIn(d);
     wrap.appendChild(d);
-    if (role === 'ai' && mid) wrap.appendChild(dispRow(mid));
+    if (role === 'ai' && mid && !isErr) wrap.appendChild(dispRow(mid));
     chat.appendChild(wrap);
     chat.scrollTop = chat.scrollHeight;
     return wrap;
   }
 
+  function renderAskState() {
+    if (askCount) {
+      askCount.textContent = '已问 ' + state.asked + ' / ' + ASK_LIMIT + ' 轮';
+    }
+    var left = Math.max(0, ASK_LIMIT - state.asked);
+    if (askWarning) {
+      if (state.asked >= ASK_LIMIT) {
+        askWarning.textContent = '本题问答已达上限（' + ASK_LIMIT +
+          ' 轮），不能再问了。请基于已有提示完成作答。';
+        askWarning.className = 'wk-ask-warning limit';
+        askWarning.hidden = false;
+      } else if (state.asked >= ASK_WARN_AT) {
+        askWarning.textContent = '本题问答上限 ' + ASK_LIMIT + ' 轮，这是第 ' +
+          state.asked + ' 轮，还剩 ' + left + ' 轮。请把问题集中在当前题目上。';
+        askWarning.className = 'wk-ask-warning';
+        askWarning.hidden = false;
+      } else {
+        askWarning.hidden = true;
+      }
+    }
+    if (state.asked >= ASK_LIMIT) {
+      if (askInput) askInput.disabled = true;
+      btnAsk.disabled = true;
+    } else if (!state.locked) {
+      if (askInput) askInput.disabled = false;
+      btnAsk.disabled = false;
+    }
+  }
+
   function renderChat(msgs, disps) {
     chat.innerHTML = '';
     state.dispositions = disps || {};
+    state.asked = 0;
     (msgs || []).forEach(function (m) {
       var role = m.role === 'user' ? 'user' : 'ai';
-      var wrap = bubble(role, m.content, role === 'ai' ? m.id : null);
-      if (role === 'assistant' || role === 'ai') state.asked++;
+      var wrap = bubble(role, m.content, role === 'ai' ? m.id : null,
+                        isErrText(m.content) || String(m.model || '').indexOf('(error)') >= 0);
+      if (m.role === 'user') state.asked++;
       if (role === 'ai' && m.id && state.dispositions[m.id]) {
         var row = wrap.querySelector('.disp');
         if (row) {
@@ -653,27 +721,43 @@
         }
       }
     });
-    askCount.textContent = '已问 ' + state.asked + ' 轮';
+    renderAskState();
   }
 
   function ask() {
     if (!state.attempt || state.locked) return;
+    if (state.asked >= ASK_LIMIT) { renderAskState(); return; }
     var msg = askInput.value.trim();
     if (!msg) return;
     askInput.value = '';
     btnAsk.disabled = true;
-    bubble('user', msg);
+    var userBubble = bubble('user', msg);
     var thinking = bubble('ai', '…');
-    state.asked++;
-    askCount.textContent = '已问 ' + state.asked + ' 轮';
     api('/api/attempts/' + state.attempt.id + '/ask', {
       message: msg, blocks: serialize(), text: plainText(), anchors: collectAnchors()
     }).then(function (res) {
       thinking.remove();
-      if (!res.ok) { bubble('sys', res.error || '出错了'); }
-      else { bubble('ai', res.reply, res.message_id); }
-      btnAsk.disabled = false;
-      askInput.focus();
+      if (!res.ok) {
+        if (userBubble) userBubble.remove();
+        if (res.limit_reached) {
+          state.asked = (typeof res.asked === 'number') ? res.asked : ASK_LIMIT;
+        }
+        renderAskState();
+        bubble('sys', res.error || '出错了');
+        if (!res.limit_reached) askInput.value = msg;
+      } else {
+        state.asked = (typeof res.asked === 'number') ? res.asked : state.asked + 1;
+        var failed = isErrText(res.reply) || !!res.stub;
+        bubble('ai', res.reply, res.message_id, failed);
+        renderAskState();
+      }
+      if (!state.locked && state.asked < ASK_LIMIT) btnAsk.disabled = false;
+      if (askInput && !askInput.disabled) askInput.focus();
+    }).catch(function () {
+      thinking.remove();
+      if (userBubble) userBubble.remove();
+      if (!state.locked && state.asked < ASK_LIMIT) btnAsk.disabled = false;
+      if (askInput) askInput.value = msg;
     });
   }
 
@@ -867,8 +951,8 @@
 
   /* ---------------- 启动 ---------------- */
   function boot() {
-    api('/api/attempt', { paper_id: PAPER, question_id: QID }).then(function (res) {
-      if (res.need_student) { showGate(); return; }
+    api('/api/attempt', { assignment_id: ASSIGNMENT, question_id: QID }).then(function (res) {
+      if (res.need_login || res.need_student) { showGate(); return; }
       if (!res.ok) { setState('加载失败：' + (res.error || '')); return; }
       state.attempt = res.attempt;
       if (res.submission) {
@@ -890,21 +974,13 @@
   function showGate() {
     var gate = document.createElement('div');
     gate.id = 'gate';
-    gate.innerHTML = '<div class="card"><h2>先填学号</h2><p>作答与对话会作为过程记录保存。</p>' +
-      '<input id="gateInput" placeholder="学号" autocomplete="off">' +
-      '<button id="gateGo">进入</button></div>';
+    gate.innerHTML = '<div class="card"><h2>登录已过期</h2>' +
+      '<p>请重新登录后继续；已保存的作答不会丢失。</p>' +
+      '<a class="btn primary" id="gateLogin" href="/login">去登录</a></div>';
     document.body.appendChild(gate);
-    var input = gate.querySelector('#gateInput');
-    input.focus();
-    gate.querySelector('#gateGo').onclick = function () {
-      var v = input.value.trim();
-      if (!v) return;
-      api('/api/enter', { external_id: v }).then(function (res) {
-        if (res.ok) { gate.remove(); boot(); }
-        else { input.value = ''; input.placeholder = '学号不能为空'; }
-      });
-    };
-    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') gate.querySelector('#gateGo').click(); });
+    var link = gate.querySelector('#gateLogin');
+    link.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
+    link.focus();
   }
 
   bind();

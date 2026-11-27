@@ -34,9 +34,77 @@ def _inline(t: str) -> str:
     return t
 
 
+def _flatten_display_math(t: str) -> str:
+    """$$ ... $$ 里的换行和缩进会让 markdown 当成代码块，先压成一行再往下走。"""
+    return re.sub(r"\$\$(.+?)\$\$", lambda m: "$$" + " ".join(m.group(1).split()) + "$$",
+                  t, flags=re.S)
+
+
+def _split_row(line: str) -> list[str]:
+    """按 | 切表格单元格，但不切 $...$ / \\(...\\) 里的 |（如 |x|）。"""
+    s = (line or "").strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    cells, buf = [], []
+    in_math = False
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "\\" and i + 1 < len(s):
+            buf.append(ch); buf.append(s[i + 1]); i += 2; continue
+        if ch == "$":
+            in_math = not in_math
+            buf.append(ch); i += 1; continue
+        if ch == "|" and not in_math:
+            cells.append("".join(buf).strip()); buf = []; i += 1; continue
+        buf.append(ch); i += 1
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def _is_table_sep(line: str) -> bool:
+    core = (line or "").strip().strip("|").strip()
+    if not core or "|" not in core:
+        return False
+    for c in core.split("|"):
+        c = c.strip()
+        if not c or c.strip(":") and not all(ch == "-" for ch in c.strip(":")):
+            return False
+        if c.strip(":") == "":
+            return False
+    return True
+
+
 def render(text: str) -> str:
+    text = _flatten_display_math(text or "")
     out: list[str] = []
     in_code = in_ul = in_ol = in_quote = in_table = False
+    table_rows: list[list[str]] = []
+    table_head = False
+
+    def flush_table() -> None:
+        nonlocal in_table, table_rows, table_head
+        if not in_table:
+            return
+        out.append('<div class="md-table"><table>')
+        if table_rows:
+            if table_head:
+                out.append('<thead><tr>' + "".join("<th>" + c + "</th>" for c in table_rows[0]) + '</tr></thead>')
+                body = table_rows[1:]
+                if body:
+                    out.append('<tbody>' + "".join(
+                        "<tr>" + "".join("<td>" + c + "</td>" for c in row) + "</tr>" for row in body
+                    ) + '</tbody>')
+            else:
+                out.append('<tbody>' + "".join(
+                    "<tr>" + "".join("<td>" + c + "</td>" for c in row) + "</tr>" for row in table_rows
+                ) + '</tbody>')
+        out.append('</table></div>')
+        in_table = False
+        table_rows = []
+        table_head = False
 
     def close_lists() -> None:
         nonlocal in_ul, in_ol
@@ -64,9 +132,7 @@ def render(text: str) -> str:
             if in_quote:
                 out.append("</blockquote>")
                 in_quote = False
-            if in_table:
-                out.append("</div>")
-                in_table = False
+            flush_table()
             continue
 
         m = re.match(r"^(#{1,4})\s+(.*)", line)
@@ -89,18 +155,18 @@ def render(text: str) -> str:
 
         if line.strip().startswith("|") and line.strip().endswith("|"):
             close_lists()
-            if "---" in line:
+            if _is_table_sep(line):
+                if in_table:
+                    table_head = True
                 continue
             if not in_table:
-                out.append('<div class="md-table">')
                 in_table = True
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            out.append('<div class="md-row">' + "".join("<span>" + _inline(c) + "</span>" for c in cells) + "</div>")
+                table_rows = []
+                table_head = False
+            table_rows.append([_inline(c) for c in _split_row(line)])
             continue
 
-        if in_table:
-            out.append("</div>")
-            in_table = False
+        flush_table()
 
         if line.lstrip().startswith(("- ", "* ")):
             if in_ol:
@@ -139,8 +205,7 @@ def render(text: str) -> str:
     close_lists()
     if in_quote:
         out.append("</blockquote>")
-    if in_table:
-        out.append("</div>")
+    flush_table()
     if in_code:
         out.append("</pre>")
     return "\n".join(out)

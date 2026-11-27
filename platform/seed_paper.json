@@ -5,7 +5,7 @@
   "description": "覆盖仿射结构、范数与投影的一套综合练习。按 A/B/C/D 分层：基础、结构判断、AI 协作核心、迁移。",
   "questions": [
     {
-      "code": "P1",
+      "code": "L01-P1",
       "status": "active",
       "chapter": "L01",
       "section": "A · 基础",
@@ -77,7 +77,7 @@
       "checks": []
     },
     {
-      "code": "P2",
+      "code": "L01-P2",
       "status": "active",
       "chapter": "L01",
       "section": "B · 结构判断",
@@ -175,10 +175,43 @@
             "params": {}
           }
         }
+      ],
+      "checks": [
+        {
+          "id": "c1",
+          "kind": "counterexample",
+          "title": "平移之后还算不算子空间",
+          "prompt": "取 U 为 x 轴（所有形如 (t, 0) 的向量）。填一个平移量 x₀，使 x₀ + U 这个集合不含原点。",
+          "inputs": [
+            {
+              "key": "x0",
+              "type": "vector",
+              "dim": 2,
+              "label": "x₀"
+            }
+          ],
+          "evaluator": {
+            "name": "outside_span",
+            "params": {
+              "basis": [
+                [
+                  1,
+                  0
+                ]
+              ]
+            }
+          },
+          "reference_inputs": {
+            "x0": [
+              0,
+              1
+            ]
+          }
+        }
       ]
     },
     {
-      "code": "P3",
+      "code": "L01-P3",
       "status": "active",
       "chapter": "L01",
       "section": "C · 核心",
@@ -265,7 +298,7 @@
       ]
     },
     {
-      "code": "P4",
+      "code": "L02-P1",
       "status": "active",
       "chapter": "L02",
       "section": "C · 核心",
@@ -353,7 +386,7 @@
       ]
     },
     {
-      "code": "P5",
+      "code": "L03-P1",
       "status": "active",
       "chapter": "L03",
       "section": "C · 核心",
@@ -486,7 +519,7 @@
       ]
     },
     {
-      "code": "P6",
+      "code": "L03-P2",
       "status": "active",
       "chapter": "L03",
       "section": "D · 迁移",
@@ -550,7 +583,7 @@
                 [
                   0.7071067811865476,
                   0.7071067811865476,
-                  0.0
+                  0
                 ],
                 [
                   0.4082482904638631,
@@ -581,6 +614,176 @@
             }
           }
         }
+      ],
+      "checks": [
+        {
+          "id": "c1",
+          "kind": "property",
+          "title": "b₃ 是前两个方向的组合",
+          "prompt": "把 b₃ 写成 b₁、b₂ 的组合，填这两个系数（b₃ = λ₁b₁ + λ₂b₂ 里的 λ₁、λ₂）。",
+          "inputs": [
+            {
+              "key": "lam",
+              "type": "numbers",
+              "dim": 2,
+              "label": "λ₁, λ₂"
+            }
+          ],
+          "evaluator": {
+            "name": "matvec",
+            "params": {
+              "W": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1
+                ]
+              ],
+              "y": [
+                2,
+                1,
+                1
+              ]
+            }
+          },
+          "reference_inputs": {
+            "lam": [
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "L01-P4",
+      "chapter": "L01",
+      "title": "配准用的仿射变换会不会改变距离",
+      "status": "active",
+      "statement": "一个图像配准模块用仿射变换 $f(x) = Ax + b$ 把一张图对齐到另一张，其中\n\n$$A = \\begin{bmatrix} 1 & 1 \\\\ 0 & 1 \\end{bmatrix}, \\qquad b = (0, 1).$$\n\n下游要用「配准前后两点之间的距离」来衡量对齐得好不好，所以软件必须先知道：这个 $f$ 会不会改变点与点之间的距离。\n\n请回答三件事：\n\n1. 给出两个不同的点 $x$、$y$，使配准后它们的距离和原来不一样；\n2. 写出 $f$ 保持距离时对 $A$ 的准确要求，并说明 $b$ 起不起作用；\n3. 给出一个满足要求的 $A$（$2\\times 2$），并说明它为什么能保住距离。",
+      "delivery": "三个空分别填：一对点、一句话、一个 2×2 矩阵。第 2 条要把 A 的条件写清楚。",
+      "grading": [
+        "给出一对距离确实被改变的点",
+        "写出 A 的条件，并说明 b 只平移、不影响距离",
+        "给出一个能保持距离的 A"
+      ],
+      "solution": "**结论**：这个 $f$ 不保距。要保距，必须 $A$ 的列两两正交且都是单位长（$A^{T}A = I$）；$b$ 只做平移，不影响两点之间的距离。\n\n**步骤 1 · 为什么 b 会消失**\n\n$$f(x) - f(y) = (Ax + b) - (Ay + b) = A(x - y).$$\n\n所以配准后两点之间的距离是 $\\|A(x-y)\\|$，$b$ 一项都没有了。\n\n**步骤 2 · 找一个反例**\n\n取 $x = (0,0)$，$y = (0,1)$：\n\n- 原来：$\\|x - y\\| = 1$；\n- 配准后：$A(x-y) = A(0,-1) = (-1,-1)$，长度 $\\sqrt{2} \\approx 1.414$。\n\n$1 \\ne 1.414$，距离变了。\n\n**步骤 3 · 保距的条件**\n\n要 $\\|Ad\\| = \\|d\\|$ 对所有 $d$ 成立，等价于 $A^{T}A = I$：$A$ 的列两两正交、长度都是 1。这样的 $A$ 是正交矩阵（旋转或反射）。\n\n**步骤 4 · 一个能用的 A**\n\n取 $A = \\begin{bmatrix} 1 & 0 \\\\ 0 & 1 \\end{bmatrix}$：两列 $(1,0)$、$(0,1)$ 正交且都是单位长，此时 $f$ 只是平移，当然保距。也可以取 90° 旋转 $\\begin{bmatrix} 0 & -1 \\\\ 1 & 0 \\end{bmatrix}$，两列 $(0,1)$、$(-1,0)$ 同样正交且单位长。\n\n**常见错误**\n\n- 直接比较 $Ax$ 和 $Ay$，没有先看 $x - y$；\n- 把 $b$ 也算进距离（它一定抵消）；\n- 以为 $A$ 可逆就保距——题目里这个 $A$ 的行列式是 1，照样不保距。",
+      "anchors": [
+        {
+          "key": "k1",
+          "type": "vectors",
+          "dim": 2,
+          "min": 2,
+          "max": 2,
+          "label": "一对距离被改变的点 x、y",
+          "hint": "依次填 x、y 两个二维点",
+          "validator": {
+            "name": "distortion_witness",
+            "params": {
+              "A": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  1
+                ]
+              ]
+            }
+          },
+          "reference": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              1
+            ]
+          ]
+        },
+        {
+          "key": "k2",
+          "type": "text",
+          "label": "f 保持距离时对 A 的要求",
+          "hint": "写成条件，并说明 b 的作用",
+          "validator": {
+            "name": "manual",
+            "params": {}
+          },
+          "reference": "A 的列两两正交且都是单位长（AᵀA=I）；b 只平移，不改变两点之差"
+        },
+        {
+          "key": "k3",
+          "type": "matrix",
+          "label": "一个能保持距离的 A",
+          "hint": "填 2×2 数字",
+          "validator": {
+            "name": "orthonormal",
+            "params": {
+              "count": 2,
+              "dim": 2
+            }
+          },
+          "reference": [
+            [
+              1,
+              0
+            ],
+            [
+              0,
+              1
+            ]
+          ],
+          "rows": 2,
+          "cols": 2
+        }
+      ],
+      "checks": [],
+      "design": {
+        "capability": "把仿射映射拆成「线性部分 + 平移」，再用范数判断它是否保距",
+        "knowledge_type": "概念性",
+        "ai_help": "问 AI 容易得到「A 可逆就保距」这种错答案，学生要能自己验",
+        "student_judgment": "距离差只由 A 决定；保距 ⟺ AᵀA = I",
+        "evidence": "一对反例点 + 条件描述 + 一个正交矩阵",
+        "risks": "可能只背下 AᵀA=I，说不出 b 为什么消失",
+        "shortcut_audit": "背结论能过 k3，但 k1 必须真的算一对点",
+        "hidden_test": "把 A 换成行列式为 1 的剪切矩阵，看学生会不会误判为保距"
+      }
+    }
+  ],
+  "assignments": [
+    {
+      "id": "asg_l01_l02_01",
+      "title": "作业一",
+      "seq": 1,
+      "chapters": [
+        "L01",
+        "L02"
+      ],
+      "description": "仿射与范数：一道 L01、一道 L02，加一道把两者接起来的融合题。",
+      "status": "open",
+      "items": [
+        [
+          "P2",
+          "l01"
+        ],
+        [
+          "P4",
+          "l02"
+        ],
+        [
+          "P7",
+          "fusion"
+        ]
       ]
     }
   ]

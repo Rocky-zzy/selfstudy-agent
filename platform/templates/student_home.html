@@ -1,27 +1,123 @@
 {% extends "base.html" %}
-{% block title %}题目 · Math for AI{% endblock %}
+{% block title %}{{ 'Learning path' if EN else '学习路径' }} · Math for AI{% endblock %}
 {% block body %}
-<div style="max-width:1000px;margin:30px auto;padding:0 22px">
-  <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">题目</h1>
-  <p class="muted">点开一道题就能做；做过的题再点进去会接着上一次的稿子。</p>
-  {% for g in groups %}
-  <section style="margin-top:26px">
-    <h2 style="font-family:var(--serif);font-size:18px;margin:0 0 10px">{{ g.code }} · {{ g.cn }}</h2>
-    {% for q in g.questions %}
-    <div class="qcard" style="margin-bottom:10px">
-      <div class="qcard-top">
-        <span class="status {{ q.status }}">{{ '草稿' if q.status == 'draft' else '已发布' }}</span>
-        <span class="muted small">{{ q.code or '' }}</span>
+<div class="student-home">
+  <header class="student-hero">
+    <div class="student-hero-copy">
+      <p class="eyebrow">Mathematics for AI · {{ 'Learning path' if EN else '学习路径' }}</p>
+      <h1>{{ 'Hello' if EN else '你好' }}，{{ stu.external_id }}</h1>
+      <p class="lede">{{ 'One next step at a time. Finish it, then come back to the path.' if EN else '一次只做下一步；做完，再回到路径。' }}</p>
+    </div>
+    <dl class="student-stats">
+      <div><dt>{{ 'Done' if EN else '已完成' }}</dt><dd>{{ total_done }}</dd></div>
+      <div><dt>{{ 'Available' if EN else '可做题' }}</dt><dd>{{ total_questions }}</dd></div>
+      <div><dt>{{ 'In progress' if EN else '进行中' }}</dt><dd>{{ total_started }}</dd></div>
+    </dl>
+  </header>
+
+  {% if next_step %}
+  <section class="next-step" id="next">
+    <div class="next-kicker">{{ next_step.kicker_en if EN else next_step.kicker }}</div>
+    <div class="next-body">
+      <div class="next-copy">
+        <div class="next-meta">{{ next_step.meta }}</div>
+        <h2>{{ next_step.title }}</h2>
       </div>
-      <h3 style="margin:6px 0 8px"><a href="{{ url_for('work_question', qid=q.id) }}">{{ q.title }}</a></h3>
-      <p class="qcard-preview">{{ q.preview }}</p>
-      <div class="qcard-foot">
-        <a class="link" href="{{ url_for('work_question', qid=q.id) }}">开始做题 →</a>
+      <div class="next-actions">
+        <a class="btn primary" href="{{ next_step.href }}">{{ next_step.action_en if EN else next_step.action }} →</a>
+        {% if next_step.assignment_href %}
+        <a class="btn ghost" href="{{ next_step.assignment_href }}">{{ 'View assignment' if EN else '查看整份作业' }}</a>
+        {% endif %}
       </div>
     </div>
-    {% endfor %}
+    <div class="next-progress"><span style="width: {{ next_step.progress }}%"></span></div>
+    <div class="next-foot">
+      <span>{{ next_step.progress_label_en if EN else next_step.progress_label }}</span>
+      <b>{{ next_step.done }}/{{ next_step.total }}</b>
+    </div>
   </section>
-  {% endfor %}
-  {% if not groups %}<p class="muted">还没有题目。</p>{% endif %}
+  {% else %}
+  <section class="next-step next-done">
+    <div class="next-kicker">{{ 'All clear' if EN else '暂时没有待办' }}</div>
+    <div class="next-body">
+      <div class="next-copy">
+        <h2>{{ 'Nothing left to submit' if EN else '当前没有待完成的题目' }}</h2>
+        <p>{{ 'The questions currently available are all submitted. You can still review them from the path below.' if EN else '当前开放的题都已提交；可以在下面的路径里回看。' }}</p>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if assignments %}
+  <section class="home-section" id="assignments">
+    <div class="section-head">
+      <div>
+        <h2>{{ 'Assignments' if EN else '作业' }}</h2>
+        <p>{{ 'The graded track. Questions are also marked in the path below.' if EN else '计入作业的那条线；题目标记在下面的章节路径里。' }}</p>
+      </div>
+    </div>
+    <div class="assignment-list">
+      {% for a in assignments %}
+      <a class="assignment-row" href="{{ a.href }}">
+        <span class="assignment-code">{{ 'Assignment' if EN else '作业' }} {{ a.seq }}</span>
+        <span class="assignment-main">
+          <b>{{ a.title }}</b>
+          <small>{{ a.chapters|join(' + ') if a.chapters else ('Mixed' if EN else '综合') }}</small>
+        </span>
+        <span class="assignment-progress">
+          <b>{{ a.done }}/{{ a.total }}</b>
+          <small>{{ 'submitted' if EN else '已交' }}</small>
+        </span>
+        <span class="assignment-track"><i style="width: {{ (a.done * 100 / a.total) if a.total else 0 }}%"></i></span>
+        <span class="assignment-arrow">→</span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="home-section path-section" id="path">
+    <div class="section-head">
+      <div>
+        <h2>{{ 'Learning path' if EN else '学习路径' }}</h2>
+        <p>{{ 'L01–L09. Open a chapter to see the questions; submitted questions stay visible for review.' if EN else 'L01–L09；点开章节看题目，已交的题仍可回看。' }}</p>
+      </div>
+      <span class="path-total">{{ total_done }}/{{ total_questions }} {{ 'done' if EN else '已完成' }}</span>
+    </div>
+    <div class="chapter-path">
+      {% for c in chapter_cards if not c.empty %}
+        <details class="path-step{% if c.current %} is-current{% endif %}"{% if c.current %} open{% endif %}>
+          <summary>
+            <span class="path-node">{{ c.code }}</span>
+            <span class="path-main">
+              <b>{{ c.cn }}</b>
+              <small class="path-sum" title="{{ c.summary }}">{{ c.summary }}</small>
+            </span>
+            <span class="path-progress">
+              <b>{{ c.done }}/{{ c.total }}</b>
+              <small>{% if c.started %}{{ c.started }} {{ 'in progress' if EN else '进行中' }}{% else %}{{ 'Not started' if EN else '未开始' }}{% endif %}</small>
+            </span>
+            <span class="path-track"><i style="width: {{ c.pct }}%"></i></span>
+            <span class="path-chevron">⌄</span>
+          </summary>
+          <div class="step-questions">
+            {% for q in c.questions %}
+            <a class="step-question{% if q.submitted %} is-done{% endif %}" href="{{ q.href }}">
+              <span class="step-status">{{ q.status_label_en if EN else q.status_label }}</span>
+              <span class="step-qmain">
+                <b>{% if q.code %}{{ q.code }} · {% endif %}{{ q.title }}</b>
+                <small>{{ q.preview }}</small>
+              </span>
+              <span class="step-action">{{ q.action_label_en if EN else q.action_label }} →</span>
+            </a>
+            {% endfor %}
+          </div>
+        </details>
+      {% endfor %}
+    </div>
+    {% if empty_chapters %}
+    <p class="path-more">{{ 'Not open yet: ' if EN else '暂未开放：' }}{% for c in empty_chapters %}{{ c.code }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

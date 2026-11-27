@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{ 'en' if EN else 'zh-CN' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Math for AI · 题目库{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261125c">
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/katex/katex.min.css') }}">
 {% block head %}{% endblock %}
 </head>
@@ -15,17 +15,20 @@
     <span class="brand-text">Math for AI<small>题目库</small></span>
   </a>
   <nav class="nav-links">
-    {% if role == 'student' %}
-      <a href="{{ url_for('index') }}">题目</a>
-      <a href="{{ url_for('set_mode', name='teacher', next='/') }}">教师版</a>
-    {% elif role == 'teacher' %}
+    {% if auth_role == 'student' %}
+      <a href="{{ url_for('index') }}#assignments">作业</a>
+      <a href="{{ url_for('index') }}#path">学习路径</a>
+      <a href="{{ url_for('student_ai_page') }}">我的 AI</a>
+      <span class="nav-user" title="当前学号">{{ student_ext }}</span>
+      <a class="nav-logout" href="{{ url_for('logout') }}">退出</a>
+    {% elif auth_role == 'teacher' %}
       <a href="{{ url_for('index') }}">课程</a>
-      <a href="{{ url_for('papers_page') }}">套题</a>
+      <a href="{{ url_for('grading') }}">作业批改</a>
       <a href="{{ url_for('generate_page') }}">AI 出题</a>
+      <a href="{{ url_for('teacher_ai_page') }}">出题 AI</a>
       <a href="{{ url_for('gen_review_list') }}">出题审核</a>
-      <a href="{{ url_for('set_mode', name='student', next='/') }}">学生版</a>
-    {% else %}
-      <a href="{{ url_for('index') }}">选择入口</a>
+      <span class="nav-user" title="教师账号">{{ teacher_username }}</span>
+      <a class="nav-logout" href="{{ url_for('logout') }}">退出</a>
     {% endif %}
   </nav>
 </header>
@@ -36,11 +39,11 @@
 
 <footer class="foot">
   <span>Mathematics for AI · 题目库</span>
-  <span class="foot-links"><a href="{{ url_for('docs_index') }}">设计文档</a></span>
 </footer>
 
 <script src="{{ url_for('static', filename='vendor/katex/katex.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
+<script src="{{ asset_url('ui.js') }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (!window.renderMathInElement) return;

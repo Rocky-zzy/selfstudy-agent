@@ -135,6 +135,12 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
   justify-content:space-between;align-items:baseline}
 .wk-ai header b{font-family:var(--serif);font-size:15px}
 .wk-ai header span{font-size:11.5px;color:var(--muted)}
+
+/* 助教问答轮数提示：第 10 轮起常驻，答满 15 轮后锁定输入 */
+.wk-ask-warning{margin:10px 14px 0;padding:8px 10px;border-radius:8px;font-size:12px;
+  line-height:1.55;background:#fff7e6;border:1px solid #f0c36d;color:#8a5a00}
+.wk-ask-warning.limit{background:#fdecec;border-color:#f3b4b4;color:#9b1c1c}
+.wk-ask-warning[hidden]{display:none}
 #chat{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-height:0}
 .msg{max-width:92%;font-size:13.5px;line-height:1.8;padding:9px 12px;border-radius:11px;white-space:pre-wrap}
 .msg.user{align-self:flex-end;background:var(--ink);color:var(--paper);border-bottom-right-radius:3px}
@@ -219,3 +225,16 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .state.saved{color:var(--ok)}
 .state.fail{color:var(--danger)}
 
+
+.wk-lang{margin-left:auto;font-size:12.5px;font-weight:600;color:var(--accent);
+  border:1px solid var(--line-2);border-radius:999px;padding:3px 9px;text-decoration:none}
+.wk-lang:hover{border-color:var(--accent);text-decoration:none}
+.wk-crumb{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* ---------- 教师试做 ---------- */
+.wk-tryout{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  margin:0 0 12px;padding:9px 12px;border:1px solid #b4530938;border-radius:9px;
+  background:#b453090d;color:var(--ink-2);font-size:12.5px;line-height:1.5}
+.wk-tryout b{color:var(--amber);font-weight:700}
+.wk-tryout a{color:var(--accent);font-weight:600;white-space:nowrap}
+.wk-tryout a:hover{text-decoration:underline}

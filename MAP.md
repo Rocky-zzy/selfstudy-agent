@@ -1,30 +1,72 @@
 # 项目地图
 
-## 在用的（改代码看这里）
+## 在用的
 
 | 路径 | 是什么 |
 |---|---|
-| `platform/` | 平台本体：app.py（路由）、work_store.py（作答数据）、ai_helper.py（助教）、ai_review.py（AI 判分）、anchors.py（锚点判定）、validators.py（通用校验器注册表，产线用）、review.py（产线产物人审）、templates/、static/ |
-| `platform/static/vendor/` | 本地化的 KaTeX + MathLive（断网可用） |
-| `data/` | 运行时数据：`question_bank.db`（题库+作答）、`events.jsonl`（事件镜像）、`graph/`（章节知识节点，chapters.py 要读） |
-| `docs/platform/1–8` | 设计文档（7 = 作答层与教师端；8 = 出题产线契约） |
-| `docs/refs/` | 文献摘录（MQI 判据、EDF 等） |
-| `docs/archive/` | 旧项目文档 23 份（只读，不再维护） |
-| `scripts/` | 在用的 10 个：fetch_vendor / export_data / update_statements / sim_student / reset_work_data / attach_validators / attach_checks / check_anchor_parity / smoke_checks / **gen_question（出题产线，分步生成，产物在 data/gen_out）** |
-| `数据采集思路/` | 原始研究设计（课程研究设想、数据采集方案） |
+| `platform/app.py` | Flask 路由：登录、学生作答、教师批改、出题、导出 |
+| `platform/work_store.py` | 作答库：students / teachers / attempts / events / snapshots / messages / submissions / grades |
+| `platform/pipeline.py` | AI 出题产线：A 题面 → B 锚点 → C 校验 → D 评分与界面 |
+| `platform/ai_helper.py` `ai_presets.py` | 模型调用与学生 / 老师自接模型 |
+| `platform/validators.py` `anchors.py` | 机器校验器与锚点判定 |
+| `platform/templates/` `static/` | 页面、样式、KaTeX / MathLive（本地化） |
+| `data/question_bank.db` | 本地题目 / 作答库（服务器独立） |
+| `data/events.jsonl` | 本地事件镜像（运行时产物，不入 git） |
+| `data/graph/mathforai_L0X.py` | L01–L09 讲内知识图，唯一真相源 |
+| `data/graph/mathforai_cross.py` | 跨讲知识图，唯一真相源 |
+| `data/graph/mathforai-*.json` | `chapters.py` 运行时读取的图；由 build 脚本生成 |
+| `data/kb_mathforai/chunks.jsonl` | 手写笔记逐页知识库（主产物） |
+| `docs/platform/7_作答层_设计.md` | 作答、锚点、三步校验、教师端 |
+| `docs/platform/8_出题产线_契约.md` | A/B/C/D 产线契约 |
+| `docs/platform/12_部署指南.md` | 服务器、认证、上线、备份 |
+| `scripts/build_math_graph.py` | 校验并构建讲内 / 跨讲图 |
+| `scripts/build_notes_kb.py` | 从 `Math for ai/` 生成知识库（需要源 PDF） |
+| `scripts/gen_question.py` | 命令行出题 |
+| `scripts/import_generated.py` | 把产线 JSON 导入题库 |
+| `scripts/export_data.py` | 导出分析数据集 |
+| `scripts/backup.py` | SQLite 热备 |
+| `scripts/deploy_remote.py` | 同步代码到服务器（不覆盖数据库） |
 
-## 归档的（不要在里面找现行逻辑）
+## 数据和源材料（不入 git）
 
-`_archive/`：旧自学 Agent 代码、知识库、实验日志、课件、Rosen 教材、旧平台 v1、旧数据（图谱/题库/评分表）、
-旧脚本、临时文件。清单与恢复方法见 `_archive/MANIFEST.md`。
+| 路径 | 说明 |
+|---|---|
+| `Math for ai/` | AIAA 2711 手写笔记 PDF，约 95 MB；`build_notes_kb.py` 需要 |
+| `_archive/2711课件/` | 课程 lecture slides，约 70 MB；仅作源材料保留 |
+| `data/kb_mathforai/` | 从源 PDF 构建的文本 / 图片 / manifest；约 19 MB |
+| `data/trial/` | 服务器 trial 快照（研究数据，按需保留） |
+| `data/thinking_ab/` | 思考模式 A/B 实验报告 |
+| `data/gen_drafts/` | 出题过程草稿 |
+| `data/gen_out/` | 出题产线 JSON、L04–L06 导入包 |
+| `exports/` | 导出数据（zip / CSV） |
+| `data/walkthrough/` | 已删除的旧 UI 截图 |
+| `.env` | API key、`MATH_SECRET` 等；绝不入 git |
 
-> 注意：`data/graph` 虽然看起来像旧数据，但 `platform/chapters.py` 运行时读它，**不能归档**。
+## 归档 / 历史
+
+| 路径 | 说明 |
+|---|---|
+| `docs/archive/` | 旧项目 23 份文档 + `PROJECT_STATE_20261119.md` 旧状态快照 |
+| `_archive/` | 已清理；只剩 `2711课件/` 与 `MANIFEST.md` |
+| `docs/platform/5` `6` `9` `10` `11` | 历史设计 / 暂停方案，读前先看当前状态 |
+| `docs/GRAPH_L01_L03.md` | 已移到 `docs/archive/`，被当前 L01–L09 图取代 |
 
 ## 常用命令
 
 ```powershell
-python platform/app.py            # 起服务
-python platform/smoke_work.py     # 自检
-python scripts/export_data.py     # 导出分析包
-python scripts/sim_student.py --id sim_x --code P1 --draft "..." --ask "..." --anchors '{}' --submit
+python platform/app.py
+python platform/smoke_test.py
+python scripts/smoke_composite.py
+python scripts/export_data.py
+python scripts/build_math_graph.py --build
+python scripts/build_notes_kb.py --build
 ```
+
+## 不再使用
+
+- `/papers/*` 旧套题路由（已删除）
+- `/mode/*` 角色切换（登录替代）
+- `/api/enter` 学号直入（登录替代）
+- `/dev/as/*` 开发者冒充（已删除）
+- `platform/generator.py`（旧出题器，已删除）
+- 旧 `rosen-ch1` 图 / 旧 `L01.json`（已删除）
