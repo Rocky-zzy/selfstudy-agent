@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Math for AI · 题目库{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261125c">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261202b">
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/katex/katex.min.css') }}">
 {% block head %}{% endblock %}
 </head>
@@ -18,6 +18,7 @@
     {% if auth_role == 'student' %}
       <a href="{{ url_for('index') }}#assignments">作业</a>
       <a href="{{ url_for('index') }}#path">学习路径</a>
+      <a href="{{ url_for('student_review_list') }}">{{ 'Review' if EN else '错题与复盘' }}</a>
       <a href="{{ url_for('student_ai_page') }}">我的 AI</a>
       <span class="nav-user" title="当前学号">{{ student_ext }}</span>
       <a class="nav-logout" href="{{ url_for('logout') }}">退出</a>
@@ -47,7 +48,7 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (!window.renderMathInElement) return;
-  document.querySelectorAll('.md').forEach(function (el) {
+  document.querySelectorAll('.md, .math-text').forEach(function (el) {
     renderMathInElement(el, {
       delimiters: [
         { left: '$$', right: '$$', display: true },

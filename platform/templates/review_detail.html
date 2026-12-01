@@ -1,0 +1,363 @@
+{% extends "base.html" %}
+{% block title %}{{ fb.title or ('Review' if EN else '复盘') }} · Math for AI{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261202b">
+{% endblock %}
+{% macro source_label(s) -%}
+  {%- if s == 'teacher' -%}{{ 'Teacher' if EN else '教师' }}
+  {%- elif s == 'machine' -%}{{ 'Machine' if EN else '机器' }}
+  {%- elif s == 'ai' -%}{{ 'AI initial review' if EN else 'AI 初评' }}
+  {%- else -%}{{ 'Review' if EN else '复核' }}
+  {%- endif -%}
+{%- endmacro %}
+{% macro shape_hint(s) -%}
+  {%- if s.type == 'text' -%}{{ ('Up to ' ~ (s.maxlen or 500) ~ ' chars; blank keeps the original value') if EN else ('最多 ' ~ (s.maxlen or 500) ~ ' 字；留空沿用原值') }}
+  {%- elif s.type == 'number' -%}{{ 'One finite number; fractions and sqrt() allowed' if EN else '填一个有限数；可用分数或 sqrt()' }}
+  {%- elif s.type == 'numbers' -%}{{ ('Comma-separated; ' ~ (s.count or 2) ~ ' numbers') if EN else ('用逗号分隔；共 ' ~ (s.count or 2) ~ ' 个数') }}
+  {%- elif s.type == 'ints' -%}{{ ('Comma-separated; ' ~ (s.count or 2) ~ ' integers') if EN else ('用逗号分隔；共 ' ~ (s.count or 2) ~ ' 个整数') }}
+  {%- elif s.type == 'vector' -%}{{ ('Comma-separated; ' ~ (s.dim or '') ~ ' components') if EN else ('用逗号分隔；共 ' ~ (s.dim or '') ~ ' 个分量') }}
+  {%- elif s.type == 'vectors' -%}{{ ('One vector per line; ' ~ (s.dim or '') ~ ' components per line; ' ~ (s.min or 1) ~ '-' ~ (s.max or 6) ~ ' lines') if EN else ('每行一个向量；每行 ' ~ (s.dim or '') ~ ' 个分量，共 ' ~ (s.min or 1) ~ '-' ~ (s.max or 6) ~ ' 行') }}
+  {%- elif s.type == 'matrix' -%}{{ ('One row per line; ' ~ (s.rows or '') ~ ' rows x ' ~ (s.cols or '') ~ ' columns') if EN else ('每行一组；共 ' ~ (s.rows or '') ~ ' 行 x ' ~ (s.cols or '') ~ ' 列') }}
+  {%- endif -%}
+{%- endmacro %}
+{% macro shape_placeholder(s) -%}
+  {%- if s.type == 'number' -%}{{ 'e.g. 1 / sqrt(2)' if EN else '例如 1 / sqrt(2)' }}
+  {%- elif s.type in ('numbers', 'ints', 'vector') -%}{{ 'e.g. 1, 0, sqrt(2)' if EN else '例如 1, 0, sqrt(2)' }}
+  {%- elif s.type == 'vectors' -%}{{ 'One vector per line; e.g. 1, 0, 0' if EN else '每行一个向量，例如 1, 0, 0' }}
+  {%- elif s.type == 'matrix' -%}{{ 'One row per line; e.g. 1, 0' if EN else '每行一组，例如 1, 0' }}
+  {%- else -%}{{ 'Type here' if EN else '在这里填写' }}
+  {%- endif -%}
+{%- endmacro %}
+{% macro verdict_label(v) -%}
+  {%- if v == 'correct' -%}{{ 'Met' if EN else '达成' }}
+  {%- elif v == 'partial' -%}{{ 'Partly met' if EN else '部分达成' }}
+  {%- elif v == 'wrong' -%}{{ 'Incorrect' if EN else '错误' }}
+  {%- elif v == 'missing' -%}{{ 'Missing' if EN else '未作答' }}
+  {%- elif v == 'uncertain' -%}{{ 'Needs review' if EN else '待复核' }}
+  {%- else -%}{{ 'Pending' if EN else '待批改' }}
+  {%- endif -%}
+{%- endmacro %}
+{% block body %}
+{% set cur = fb.current_correction %}
+{% set cl = labels.get(cur.status, ('待复核','Needs review')) if cur else None %}
+<div class="review-page review-detail" id="reviewDetail"
+     data-lang="{{ LANG }}"
+     data-current-id="{{ cur.id if cur else '' }}"
+     data-current-status="{{ cur.status if cur else '' }}"
+     data-aid="{{ fb.attempt_id }}"
+     data-revision="{{ fb.revision_id }}"
+     data-base-token="{{ fb.assessment_hash }}"
+     data-label-saved="{{ 'Saved' if EN else '已保存' }}"
+     data-label-saving="{{ 'Saving…' if EN else '保存中…' }}"
+     data-label-failed="{{ 'Save failed' if EN else '保存失败' }}"
+     data-label-bookmarked="{{ 'Bookmarked' if EN else '已收藏' }}"
+     data-label-bookmark="{{ 'Bookmark' if EN else '收藏' }}"
+     data-label-note_saved="{{ 'Note saved' if EN else '笔记已保存' }}"
+     data-label-note_too_long="{{ 'Note must be at most 1000 characters' if EN else '笔记最多 1000 字' }}"
+     data-label-invalid="{{ 'Some numbers are invalid; fix the marked fields.' if EN else '有数值格式无效，请修正标红的输入。' }}"
+     data-label-submitting="{{ 'Submitting correction…' if EN else '提交订正中…' }}"
+     data-label-pending="{{ 'Checking…' if EN else '核验中…' }}"
+     data-label-passed="{{ 'This correction passed.' if EN else '本次订正通过。' }}"
+     data-label-needs_fix="{{ 'Still needs correction.' if EN else '仍需订正。' }}"
+     data-label-needs_review="{{ 'Needs review.' if EN else '待复核。' }}"
+     data-label-check_failed="{{ 'Checking failed; you can retry.' if EN else '核验失败，可稍后重试。' }}"
+     data-label-stale="{{ 'The submission or effective judgement changed; refresh and correct again.' if EN else '原提交或有效判定已更新，请刷新后重新订正。' }}"
+     data-label-toomany="{{ 'Too many status checks; refresh to see the latest.' if EN else '查询次数过多，请刷新页面查看最新状态。' }}"
+     data-label-error="{{ 'Request failed.' if EN else '请求失败。' }}"
+     data-label-view_result="{{ 'View result' if EN else '查看结果' }}">
+
+  <nav class="rv-crumb">
+    <a href="{{ url_for('student_review_list', lang=lang_override) }}">← {{ 'Mistakes & review' if EN else '错题与复盘' }}</a>
+    {% if fb.code %}<span>{{ fb.code }}</span>{% endif %}
+    {% if fb.chapter %}<span>{{ fb.chapter }}</span>{% endif %}
+  </nav>
+
+  <header class="rv-head">
+    <div>
+      <p class="eyebrow">{{ 'Assignment' if fb.source == 'assignment' and EN else ('作业' if fb.source == 'assignment' else ('Practice' if EN else '练习')) }}{% if fb.source_title %} · {{ fb.source_title }}{% endif %}</p>
+      <h1>{{ fb.title or ('Untitled submission' if EN else '未命名提交') }}</h1>
+      <p class="rv-meta">{{ fb.submitted_fmt }}{% if fb.teacher_overall %} · {{ 'teacher overall score' if EN else '教师整体改分' }}{% endif %}</p>
+    </div>
+    <div class="rv-head-actions">
+      {% if switch_url %}<a class="rv-lang" href="{{ switch_url }}">{{ switch_label }}</a>{% endif %}
+      {% set sl = labels.get(fb.status, ('待复核','Needs review')) %}
+      <span class="review-status is-{{ fb.status }}">{{ sl[1] if EN else sl[0] }}</span>
+      <button id="btnBookmark" class="btn ghost{% if fb.bookmark %} is-on{% endif %}" type="button">
+        <span id="bookmarkText">{{ ('★ ' + ('Bookmarked' if EN else '已收藏')) if fb.bookmark else ('☆ ' + ('Bookmark' if EN else '收藏')) }}</span>
+      </button>
+    </div>
+  </header>
+
+  {% if cur %}
+  <section class="rv-current is-{{ cur.status }}">
+    <b>{{ 'Current correction' if EN else '当前订正' }}</b>
+    <span class="review-status is-{{ cur.status }}">{{ cl[1] if EN else cl[0] }}</span>
+    {% if cur.summary %}<p>{{ cur.summary }}</p>{% endif %}
+    {% if cur.result and cur.result['message'] %}<p class="rv-current-note">{{ cur.result['message'] }}</p>{% endif %}
+    {% if cur.status in ('pending', 'running') %}
+    <p class="rv-current-note">{{ 'The correction is being checked asynchronously. You can keep editing; a new submission replaces this pending one.' if EN else '订正正在异步核验；可以继续修改，新提交会让这次未完成的核验作废。' }}</p>
+    {% endif %}
+    {% if cur.status == 'stale' %}
+    <p class="rv-current-note">{{ 'This correction was made against an older effective judgement. It is kept as history; correct again from the current feedback.' if EN else '这次订正基于旧的有效判定；只作为历史保留，请按当前反馈重新订正。' }}</p>
+    {% endif %}
+    {% if cur.result and cur.result['items'] %}
+    <details class="rv-result-details"{% if cur.status in ('needs_fix','needs_review','failed') %} open{% endif %}>
+      <summary>{{ 'This correction’s result' if EN else '本次订正结果' }}</summary>
+      <ul class="rv-items md math-text">
+        {% for it in cur.result['items'] %}
+        <li class="rv-item is-{{ it.verdict }}">
+          <span class="rv-verdict">{{ verdict_label(it.verdict) }}</span>
+          <span class="rv-source">{{ source_label(it.source) }}</span>
+          <span><b>{{ it.label or it.id }}</b>{% if it.reason %} · {{ it.reason }}{% endif %}{% if it.what %}<br><small>{{ it.what }}</small>{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if cur.result['checks'] %}
+      <ul class="rv-checks md math-text">
+        {% for c in cur.result['checks'] %}
+        <li><span class="ic {{ 'ok' if c.ok is true else ('bad' if c.ok is false else 'ask') }}">{{ '✓' if c.ok is true else ('✗' if c.ok is false else '?') }}</span> {{ c.title }}{% if c.detail %} · {{ c.detail }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </details>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="rv-score">
+    <div>
+      <small>{{ 'Math part, known / possible' if EN else '数学部分已得分 / 满分' }}</small>
+      <b>{{ fb.score.math_known if fb.score.math_known is not none else '—' }} / {{ fb.score.math_possible if fb.score.math_possible is not none else '—' }}</b>
+    </div>
+    <div>
+      <small>{{ 'Total' if fb.score.complete else ('Total pending review' if EN else '总分待批完') }}</small>
+      <b>{% if fb.score.complete and fb.score.known is not none %}{{ fb.score.known }} / {{ fb.score.possible }}{% else %}{{ 'Not final' if EN else '未完成' }}{% endif %}</b>
+    </div>
+    {% set al = ai_labels.get(fb.ai_status or '', ('AI 初评未开始', 'AI initial review not started')) %}
+    <div>
+      <small>{{ 'AI initial review' if EN else 'AI 初评' }}</small>
+      <b class="rv-ai-status">{{ al[1] if EN else al[0] }}</b>
+    </div>
+    {% if fb.teacher_overall %}
+    <div>
+      <small>{{ 'Teacher overall' if EN else '教师整体改分' }}</small>
+      <b>{{ fb.teacher_overall.answer_points }} / {{ fb.score.body_possible if fb.score.body_possible is not none else '—' }}</b>
+    </div>
+    {% endif %}
+  </section>
+  {% if fb.review_comment %}<p class="rv-teacher-comment md math-text"><b>{{ 'Teacher comment' if EN else '教师评语' }}</b>：{{ fb.review_comment }}</p>{% endif %}
+
+  {% if fb.issues %}
+  <section class="rv-section">
+    <h2>{{ 'Key issues' if EN else '关键问题' }}</h2>
+    <ul class="rv-items md math-text">
+      {% for it in fb.issues[:3] %}
+      <li class="rv-item is-{{ it.verdict }}">
+        <span class="rv-verdict">{{ verdict_label(it.verdict) }}</span>
+        <span class="rv-source">{{ source_label(it.source) }}</span>
+        <span>
+          <b>{{ it.label or it.id }}</b>
+          {% if it.reason %} · {{ it.reason }}{% endif %}
+          {% if it.evidence and it.evidence.quote %}<blockquote class="md math-text">{{ it.evidence.quote }}</blockquote>{% endif %}
+          {% if it.what %}<br><small class="rv-what">{{ it.what }}</small>{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if fb.issues|length > 3 %}
+    <details class="rv-more">
+      <summary>{{ 'More issues' if EN else '其余问题' }} ({{ fb.issues|length - 3 }})</summary>
+      <ul class="rv-items md math-text">
+        {% for it in fb.issues[3:] %}
+        <li class="rv-item is-{{ it.verdict }}">
+          <span class="rv-verdict">{{ verdict_label(it.verdict) }}</span>
+          <span class="rv-source">{{ source_label(it.source) }}</span>
+          <span><b>{{ it.label or it.id }}</b>{% if it.reason %} · {{ it.reason }}{% endif %}{% if it.what %}<br><small class="rv-what">{{ it.what }}</small>{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if fb.unknowns %}
+  <section class="rv-section rv-unknowns">
+    <h2>{{ 'Still needs review' if EN else '仍需复核' }}</h2>
+    <ul class="rv-items md math-text">
+      {% for it in fb.unknowns %}
+      <li class="rv-item is-uncertain">
+        <span class="rv-verdict">{{ 'Needs review' if EN else '待复核' }}</span>
+        <span class="rv-source">{{ source_label(it.source) }}</span>
+        <span><b>{{ it.label or it.id }}</b>{% if it.reason %} · {{ it.reason }}{% endif %}{% if it.what %}<br><small class="rv-what">{{ it.what }}</small>{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="rv-section">
+    <details class="rv-frozen">
+      <summary>{{ 'Question as submitted' if EN else '提交时的题面' }}</summary>
+      <div class="md">{{ fb.question.statement_html | safe }}</div>
+      {% if fb.question.delivery %}<p class="rv-delivery">{{ fb.question.delivery }}</p>{% endif %}
+    </details>
+    <details class="rv-original-wrap">
+      <summary>{{ 'Your submitted answer' if EN else '你提交的原作答' }}</summary>
+      <div class="rv-original md">{{ fb.original_text }}</div>
+      {% if fb.anchors %}
+      <div class="rv-anchor-read">
+        <b>{{ 'Anchors at submission' if EN else '提交时的锚点' }}</b>
+        {% for a in fb.anchors %}
+        <div class="rv-anchor-row{% if a.problem %} is-problem{% endif %}">
+          <span>{{ a.label or a.key }}</span>
+          <code>{{ a.display }}</code>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </details>
+    {% if fb.solution_html %}
+    <details class="rv-solution">
+      <summary>{{ 'Reference solution' if EN else '标准解答' }}</summary>
+      <div class="md">{{ fb.solution_html | safe }}</div>
+    </details>
+    {% endif %}
+  </section>
+
+  {% if fb.checks %}
+  <section class="rv-section">
+    <h2>{{ 'Checks at submission' if EN else '提交时的验证记录' }}</h2>
+    <ul class="rv-checks md math-text">
+      {% for c in fb.checks %}
+      <li>
+        <span class="ic {{ 'ok' if c.state == 'passed' else ('bad' if c.state == 'failed' else 'ask') }}">{{ '✓' if c.state == 'passed' else ('✗' if c.state == 'failed' else '?') }}</span>
+        <b>{{ c.title }}</b>
+        <span class="rv-source">{{ 'Machine' if EN else '机器' }}</span>
+        <span>{% if c.state == 'passed' %}{{ 'Passed' if EN else '已通过' }}{% elif c.state == 'failed' %}{{ 'Failed' if EN else '未通过' }}{% elif c.state == 'unrun' %}{{ 'Not run — verification missing' if EN else '未跑过，待补验证' }}{% else %}{{ 'Needs review' if EN else '待复核' }}{% endif %}</span>
+        {% if c.detail %}<small> · {{ c.detail }}</small>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="rv-section rv-correction">
+    <h2>{{ 'Correct this question' if EN else '订正这道题' }}</h2>
+    {% if not fb.correction.available %}
+    <p class="rv-unavailable">{{ fb.correction.reason }}</p>
+    {% else %}
+    <p class="rv-hint">{{ 'Only fix the wrong object and add the missing argument. The server re-checks machine anchors and checks; original scores are never changed.' if EN else '只改错的对象、补上缺的论证或验证；服务端会重跑机器锚点与校验。原成绩不会被改动。' }}</p>
+    {% if fb.form.draft.stale %}
+    <p class="rv-draft-warning">{{ 'A saved draft was made against an older effective judgement. It is restored below; submitting will be rejected until you refresh.' if EN else '有一份基于旧有效判定的草稿已恢复；提交旧版本会被拒绝，请刷新后重新订正。' }}</p>
+    {% endif %}
+    <form id="correctionForm" autocomplete="off">
+      <div class="rv-anchor-group">
+        <h3>{{ 'Wrong objects to correct' if EN else '需要修正的对象' }}</h3>
+        <p class="rv-hint">{{ 'Fill every wrong object. Other anchors may stay blank to keep the frozen value.' if EN else '错误对象必须填；其它锚点留空即沿用提交时的值。' }}</p>
+        {% for a in fb.form.anchors if a.problem %}
+        <label class="rv-field">
+          <span><b>{{ a.label or a.key }}</b>{% if a.hint %}<small>{{ a.hint }}</small>{% endif %}<small class="rv-shape-hint">{{ shape_hint(a) }}</small></span>
+          {% if a.type == 'text' %}
+          <textarea data-anchor="{{ a.key }}" data-shape="text" rows="2" placeholder="{{ shape_placeholder(a) }}">{{ a.input_value }}</textarea>
+          {% elif a.type in ('vectors', 'matrix') %}
+          <textarea data-anchor="{{ a.key }}" data-shape="{{ a.type }}"{% if a.dim %} data-dim="{{ a.dim }}"{% endif %} rows="3" placeholder="{{ shape_placeholder(a) }}">{{ a.input_value }}</textarea>
+          {% else %}
+          <input data-anchor="{{ a.key }}" data-shape="{{ a.type }}" value="{{ a.input_value }}" placeholder="{{ shape_placeholder(a) }}">
+          {% endif %}
+        </label>
+        {% else %}
+        <p class="rv-muted">{{ 'No wrong anchor object; only the written argument or a check needs correction.' if EN else '没有填错的锚点对象；只需补正文论证或验证。' }}</p>
+        {% endfor %}
+      </div>
+      <details class="rv-anchor-rest">
+        <summary>{{ 'Other original anchors (default to keep; expand to change)' if EN else '其它原锚点（默认沿用，可展开修改）' }}</summary>
+        {% for a in fb.form.anchors if not a.problem %}
+        <label class="rv-field">
+          <span><b>{{ a.label or a.key }}</b><small class="rv-shape-hint">{{ shape_hint(a) }}</small></span>
+          {% if a.type == 'text' %}
+          <textarea data-anchor="{{ a.key }}" data-shape="text" rows="2" placeholder="{{ shape_placeholder(a) }}">{{ a.input_value }}</textarea>
+          {% elif a.type in ('vectors', 'matrix') %}
+          <textarea data-anchor="{{ a.key }}" data-shape="{{ a.type }}"{% if a.dim %} data-dim="{{ a.dim }}"{% endif %} rows="3" placeholder="{{ shape_placeholder(a) }}">{{ a.input_value }}</textarea>
+          {% else %}
+          <input data-anchor="{{ a.key }}" data-shape="{{ a.type }}" value="{{ a.input_value }}" placeholder="{{ shape_placeholder(a) }}">
+          {% endif %}
+        </label>
+        {% endfor %}
+      </details>
+
+      {% if fb.form.checks %}
+      <div class="rv-check-group">
+        <h3>{{ 'Checks to re-run' if EN else '订正内需要重新验证' }}</h3>
+        <p class="rv-hint">{{ 'Failed or unrun checks need public inputs. A passed check left blank reuses its real submission input; if you changed the context, fill it to re-run.' if EN else '失败或未跑的校验必须补公开输入；已通过的校验留空会沿用提交时真实输入。改过上下文时请补输入重跑。' }}</p>
+        {% for c in fb.form.checks %}
+        <details class="rv-check-edit"{% if c.state in ('failed', 'unrun', 'review') %} open{% endif %}>
+          <summary>
+            <b>{{ c.title }}</b>
+            <span class="rv-check-state">{% if c.state == 'passed' %}{{ 'passed at submission; re-run if you changed the context' if EN else '提交时已通过；改过上下文可重跑' }}{% elif c.state == 'failed' %}{{ 'failed at submission' if EN else '提交时未通过' }}{% else %}{{ 'not run / needs input' if EN else '未跑 / 需补输入' }}{% endif %}</span>
+          </summary>
+          <p class="rv-muted md math-text">{{ c.prompt }}</p>
+          {% for inp in c.input_rows %}
+          <label class="rv-field">
+            <span>{{ inp.label or inp.key }}<small class="rv-shape-hint">{{ shape_hint(inp) }}</small></span>
+            {% if inp.type in ('vectors', 'matrix') %}
+            <textarea data-check="{{ c.id }}" data-check-key="{{ inp.key }}" data-shape="{{ inp.type }}" rows="2" placeholder="{{ shape_placeholder(inp) }}">{{ inp.input_value }}</textarea>
+            {% else %}
+            <input data-check="{{ c.id }}" data-check-key="{{ inp.key }}" data-shape="{{ inp.type }}" value="{{ inp.input_value }}" placeholder="{{ shape_placeholder(inp) }}">
+            {% endif %}
+          </label>
+          {% endfor %}
+        </details>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <label class="rv-field rv-reason">
+        <span><b>{{ 'Supplementary or corrected reasoning' if EN else '补充或修正理由' }}</b>
+          <small>{{ 'LaTeX is supported. State the corrected judgement; you do not need to rewrite the whole answer.' if EN else '支持 LaTeX；写出修正后的判断即可，不必重抄整份原稿。' }}</small></span>
+        <textarea id="correctionReason" data-shape="text" rows="5" maxlength="4000">{{ fb.form.reason }}</textarea>
+      </label>
+      <div class="rv-submit-row">
+        <button id="btnCorrection" type="submit">{{ 'Submit correction' if EN else '提交订正' }}</button>
+        <span id="correctionState" class="rv-state"></span>
+        <span id="draftState" class="rv-state rv-draft-state"></span>
+        <button id="btnViewResult" type="button" hidden>{{ 'View result' if EN else '查看结果' }}</button>
+      </div>
+    </form>
+    {% endif %}
+  </section>
+
+  <section class="rv-section rv-note">
+    <h2>{{ 'Private note' if EN else '私人笔记' }}</h2>
+    <p class="rv-hint">{{ 'Only you can see this note. It does not change any score.' if EN else '只有你能看到；不影响成绩。' }}</p>
+    <textarea id="reviewNote" rows="3" maxlength="1000">{{ fb.note }}</textarea>
+    <div class="rv-submit-row">
+      <button id="btnNote" type="button">{{ 'Save note' if EN else '保存笔记' }}</button>
+      <span id="noteState" class="rv-state"></span>
+    </div>
+  </section>
+
+  {% if fb.corrections %}
+  <section class="rv-section">
+    <h2>{{ 'Correction history' if EN else '订正历史' }}</h2>
+    <ul class="rv-history">
+      {% for c in fb.corrections %}
+      {% set hl = labels.get(c.status, ('待复核','Needs review')) %}
+      <li>
+        <span class="review-status is-{{ c.status }}">{{ hl[1] if EN else hl[0] }}</span>
+        <span>{{ c.summary or ('No summary' if EN else '无摘要') }}</span>
+        <small>{% if c.current %}{{ 'current version' if EN else '当前版本' }}{% else %}{{ 'history' if EN else '历史' }}{% endif %}</small>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('numparse.js', 'zh' if not EN else None) }}"></script>
+<script src="{{ asset_url('review.js', 'zh' if not EN else None) }}"></script>
+{% endblock %}
+
+
+

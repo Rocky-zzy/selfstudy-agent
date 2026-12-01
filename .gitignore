@@ -104,3 +104,6 @@ backups/
 data/answers/
 data/proof_audit/
 /%SystemDrive%/
+
+# Process artifacts for the 2026-11 review (keep on disk, not in git)
+/work/

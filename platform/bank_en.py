@@ -26,6 +26,10 @@ QUESTIONS: dict = _DATA.get("questions") or {}
 ASSIGNMENTS: dict = _DATA.get("assignments") or {}
 NODES: dict = _DATA.get("nodes") or {}
 
+# bank_en 的 key 仍是旧编号 P1–P7；数据库在 2026-11-25 已改成 L01-P1 等。
+CODE_ALIASES = {"P1": "L01-P1", "P2": "L01-P2", "P3": "L01-P3", "P4": "L02-P1",
+                "P5": "L03-P1", "P6": "L03-P2", "P7": "L01-P4"}
+
 
 def question(code: str):
     """英文版的一道题（P1–P7）；没有就返回 None。"""
@@ -41,12 +45,14 @@ def node_title(node_id: str):
     return NODES.get(node_id or "")
 
 
-def _seed_titles(store_mod):
+def _seed_meta(store_mod):
     try:
         paper = json.loads(store_mod.SEED.read_text(encoding="utf-8"))
     except Exception:
         return {}, {}
-    qs = {q.get("code"): q.get("title") for q in paper.get("questions", [])}
+    qs = {q.get("code"): (q.get("title"), q.get("statement") or "", q.get("solution") or "",
+                          q.get("anchors") or [], q.get("checks") or [])
+          for q in paper.get("questions", [])}
     asg = {a.get("id"): a.get("title") for a in paper.get("assignments", [])}
     return qs, asg
 
@@ -61,19 +67,33 @@ def apply_to_db(store_mod=None, force: bool = False) -> dict:
     import pipeline as pipe            # noqa: PLC0415
 
     report = {"questions": [], "assignments": [], "skipped": [], "missing": []}
-    seed_q, seed_a = _seed_titles(store_mod)
+    seed_q, seed_a = _seed_meta(store_mod)
     c = store_mod._conn()
     try:
         now = time.time()
-        for code, en in QUESTIONS.items():
+        for key, en in QUESTIONS.items():
+            code = key
             row = c.execute("SELECT * FROM questions WHERE code=?", (code,)).fetchone()
             if not row:
-                report["missing"].append(code)
+                code = CODE_ALIASES.get(key, key)
+                row = c.execute("SELECT * FROM questions WHERE code=?", (code,)).fetchone()
+            if not row:
+                report["missing"].append(key)
                 continue
-            cn_title = seed_q.get(code)
-            if not force and cn_title and row["title"] != cn_title:
-                report["skipped"].append(code)      # 老师改过，不动
-                continue
+            cn = seed_q.get(code)
+            # Only translate rows that are still exactly the Chinese seed question,
+            # including its anchors/checks; never overwrite teacher edits.
+            if not force and cn:
+                try:
+                    row_anchors = json.loads(row["anchors"] or "[]")
+                    row_checks = json.loads(row["checks"] or "[]")
+                except (TypeError, ValueError):
+                    row_anchors = row_checks = None
+                if (row["title"] != cn[0] or row["statement"] != cn[1]
+                        or row["solution"] != cn[2]
+                        or row_anchors != cn[3] or row_checks != cn[4]):
+                    report["skipped"].append(code)
+                    continue
 
             anchors = json.loads(row["anchors"] or "[]")
             for a in anchors:
@@ -83,6 +103,8 @@ def apply_to_db(store_mod=None, force: bool = False) -> dict:
                         a["label"] = want["label"]
                     if want.get("hint"):
                         a["hint"] = want["hint"]
+                    if want.get("labels") and "labels" in a:
+                        a["labels"] = want["labels"]
                     over = want.get("validator_params") or {}
                     if over and isinstance(a.get("validator"), dict):
                         a["validator"]["params"] = {**(a["validator"].get("params") or {}), **over}

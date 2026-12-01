@@ -3,7 +3,7 @@
 {% block body %}
 <div style="max-width:900px;margin:30px auto;padding:0 22px">
   <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">作业复核批改</h1>
-  <p class="muted">按冻结 rubric 逐项看 AI 判定（证据可核），可逐项改判或补交互分。未完成的任务不冒充总分。</p>
+  <p class="muted">{% if EN %}Work through the frozen rubric item by item; evidence is checkable. You can override items or add the interaction score. Unfinished tasks never show a full total.{% else %}按冻结 rubric 逐项看 AI 判定（证据可核），可逐项改判或补交互分。未完成的任务不冒充总分。{% endif %}</p>
   {% for r in rows %}
   <div class="qcard" style="margin-top:12px">
     <h3 style="margin:0 0 8px"><a href="{{ url_for('grading_assignment', aid=r.a.id) }}">{{ r.a.title }}</a></h3>

@@ -211,7 +211,11 @@ def seed_if_empty() -> int:
 
 
 def sync_seed_meta() -> int:
-    """把种子里的 code / anchors / checks 同步进已有题目（按标题匹配，不动题面）。"""
+    """把种子里的 code / anchors / checks 同步进已有题目（按标题匹配，不动题面）。
+
+    只同步“正文与解答仍完整等于种子”的行：避免旧题面配上新锚点，也避免覆盖
+    教师改过的题。已应用修订的英文行不会因中文标题相同而被反转。
+    """
     if not SEED.exists():
         return 0
     paper = json.loads(SEED.read_text(encoding="utf-8"))
@@ -219,11 +223,24 @@ def sync_seed_meta() -> int:
     n = 0
     try:
         for q in paper.get("questions", []):
-            cur = c.execute("UPDATE questions SET code=?, anchors=?, checks=? WHERE title=?",
+            row = c.execute(
+                "SELECT anchors, checks FROM questions WHERE title=? AND statement=? AND solution=?",
+                (q["title"], q.get("statement", ""), q.get("solution", ""))).fetchone()
+            if row is None:
+                continue
+            try:
+                same_anchors = json.loads(row["anchors"] or "[]") == (q.get("anchors") or [])
+                same_checks = json.loads(row["checks"] or "[]") == (q.get("checks") or [])
+            except (TypeError, ValueError):
+                same_anchors = same_checks = False
+            if not (same_anchors and same_checks):
+                continue
+            cur = c.execute("UPDATE questions SET code=?, anchors=?, checks=? WHERE title=?"
+                            " AND statement=? AND solution=?",
                             (q.get("code", ""),
                              json.dumps(q.get("anchors", []), ensure_ascii=False),
                              json.dumps(q.get("checks", []), ensure_ascii=False),
-                             q["title"]))
+                             q["title"], q.get("statement", ""), q.get("solution", "")))
             n += cur.rowcount
         c.commit()
         return n

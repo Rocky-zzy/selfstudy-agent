@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ q.title }} · 作答{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='work.css') }}?v=20261125a">
+<link rel="stylesheet" href="{{ url_for('static', filename='work.css') }}?v=20261202b">
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/mathlive/mathlive-fonts.css') }}">
 {% endblock %}
 
@@ -66,13 +66,40 @@
       <button id="btnSubmit">提交本题</button>
       <span class="state" id="saveState"></span>
       <span class="confirm-bar" id="confirmBar" hidden>
-        提交后本题锁定、不能再改，标准解答会立刻显示。
+        提交后会记录一份提交版本；测试期可继续修改再交。标准解答会立刻显示。
         <button id="btnConfirm">确定提交</button>
         <button id="btnCancel" class="ghost">再改改</button>
       </span>
     </div>
 
     <div class="wk-result" id="result" hidden></div>
+
+    <section class="wk-feedback" id="feedback" hidden
+      data-label-title="{{ 'Grading feedback' if EN else '批改反馈' }}"
+      data-label-needs_fix="{{ 'Needs correction' if EN else '待订正' }}"
+      data-label-verify="{{ 'Verification missing' if EN else '待补验证' }}"
+      data-label-needs_review="{{ 'Needs review' if EN else '待复核' }}"
+      data-label-passed="{{ 'Passed' if EN else '已通过' }}"
+      data-label-pending="{{ 'AI is reviewing…' if EN else 'AI 批改中…' }}"
+      data-label-ai_completed="{{ 'AI initial review done' if EN else 'AI 初评完成' }}"
+      data-label-ai_pending="{{ 'AI initial review in progress' if EN else 'AI 初评中' }}"
+      data-label-ai_failed="{{ 'AI review failed; known machine results are still shown' if EN else 'AI 初评失败；机器已知结果仍可看' }}"
+      data-label-ai_needs_review="{{ 'AI initial review needs review' if EN else 'AI 初评待复核' }}"
+      data-label-ai_none="{{ 'AI initial review not started' if EN else 'AI 初评未开始' }}"
+      data-label-math_score="{{ 'Math part, known / possible' if EN else '数学部分已知分 / 满分' }}"
+      data-label-total="{{ 'Total' if EN else '总分' }}"
+      data-label-total_pending="{{ 'Total pending review; not a final score' if EN else '总分待批完，不是最终成绩' }}"
+      data-label-unknowns="{{ 'items still need review' if EN else '项待复核' }}"
+      data-label-review="{{ 'View review' if EN else '查看复盘' }}"
+      data-label-teacher="{{ 'teacher' if EN else '教师' }}"
+      data-label-machine="{{ 'machine' if EN else '机器' }}"
+      data-label-ai="{{ 'AI' if EN else 'AI 初评' }}">
+      <header><b id="fbTitle"></b><span id="fbStatus" class="wk-fb-status"></span></header>
+      <p id="fbScore"></p>
+      <ul id="fbIssues"></ul>
+      <p id="fbUnknown" hidden></p>
+      <a id="fbLink">{{ 'View review' if EN else '查看复盘' }} →</a>
+    </section>
   </section>
 
   <aside class="wk-ai">
@@ -121,10 +148,12 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/mathlive/mathlive.min.js') }}"></script>
 {% if work_lang == 'zh' %}
-<script src="{{ url_for('assets', name='mathlite.js', lang='zh') }}"></script>
-<script src="{{ url_for('assets', name='work.js', lang='zh') }}"></script>
+<script src="{{ asset_url('numparse.js', 'zh') }}"></script>
+<script src="{{ asset_url('mathlite.js', 'zh') }}"></script>
+<script src="{{ asset_url('work.js', 'zh') }}"></script>
 {% else %}
-<script src="{{ url_for('assets', name='mathlite.js') }}"></script>
-<script src="{{ url_for('assets', name='work.js') }}"></script>
+<script src="{{ asset_url('numparse.js') }}"></script>
+<script src="{{ asset_url('mathlite.js') }}"></script>
+<script src="{{ asset_url('work.js') }}"></script>
 {% endif %}
 {% endblock %}

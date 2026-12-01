@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
     ts         REAL NOT NULL,
     kind       TEXT NOT NULL,
     blocks     TEXT NOT NULL,
+    anchors    TEXT NOT NULL DEFAULT '{}',
     text       TEXT NOT NULL DEFAULT '',
     sha        TEXT NOT NULL DEFAULT '',
     chars      INTEGER NOT NULL DEFAULT 0
@@ -291,6 +292,10 @@ def init() -> None:
             c.execute("ALTER TABLE grades ADD COLUMN interaction_comment TEXT NOT NULL DEFAULT ''")
         if "interaction_tags" not in gcols:
             c.execute("ALTER TABLE grades ADD COLUMN interaction_tags TEXT NOT NULL DEFAULT '[]'")
+        sncols = {r[1] for r in c.execute("PRAGMA table_info(snapshots)").fetchall()}
+        if "anchors" not in sncols:
+            # 历史快照没有 anchors；补空对象，读取时前端保持原样，不把旧值当 0。
+            c.execute("ALTER TABLE snapshots ADD COLUMN anchors TEXT NOT NULL DEFAULT '{}'")
         rcols = {r[1] for r in c.execute("PRAGMA table_info(ai_reviews)").fetchall()}
         if "anchor_score" not in rcols:
             c.execute("ALTER TABLE ai_reviews ADD COLUMN anchor_score REAL")
@@ -326,6 +331,12 @@ def init() -> None:
         c.commit()
     finally:
         c.close()
+    # 学生端“错题与复盘”只新增自己的表，幂等；不影响既有评分/提交 schema。
+    try:
+        import review_store
+        review_store.init()
+    except Exception as exc:
+        print("review_store init failed:", exc)
 
 
 def anon_of(student_id: str) -> str:
@@ -513,12 +524,28 @@ def log_event(attempt_id: str, etype: str, payload: dict | None = None, version:
 
 
 # ---------------------------------------------------------------- 快照
+def _snapshot_view(row) -> dict:
+    """内部存 TEXT；API/前端统一拿到对象，历史 JSON 字符串也在这里兼容。"""
+    d = dict(row)
+    for key in ("blocks", "anchors"):
+        value = d.get(key)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except Exception:
+                value = {}
+        if not isinstance(value, dict):
+            value = {}
+        d[key] = value
+    return d
+
+
 def last_snapshot(attempt_id: str) -> dict | None:
     c = conn()
     try:
         r = c.execute("SELECT * FROM snapshots WHERE attempt_id=? ORDER BY id DESC LIMIT 1",
                       (attempt_id,)).fetchone()
-        return dict(r) if r else None
+        return _snapshot_view(r) if r else None
     finally:
         c.close()
 
@@ -529,22 +556,41 @@ def first_snapshot(attempt_id: str, kind: str) -> dict | None:
     try:
         r = c.execute("SELECT * FROM snapshots WHERE attempt_id=? AND kind=? ORDER BY id LIMIT 1",
                       (attempt_id, kind)).fetchone()
-        return dict(r) if r else None
+        return _snapshot_view(r) if r else None
     finally:
         c.close()
 
 
-def add_snapshot(attempt_id: str, kind: str, blocks: dict, text: str, force: bool = False) -> int | None:
+def add_snapshot(attempt_id: str, kind: str, blocks: dict, text: str,
+                 force: bool = False, *, anchors: dict | None = None) -> int | None:
+    """保存快照。
+
+    第 5 个位置参数仍是 force，保持旧调用语义；anchors 只能按关键字传。
+    """
+    if isinstance(blocks, str):
+        try:
+            blocks = json.loads(blocks)
+        except Exception:
+            blocks = {}
+    if isinstance(anchors, str):
+        try:
+            anchors = json.loads(anchors)
+        except Exception:
+            anchors = {}
+    blocks = blocks if isinstance(blocks, dict) else {}
+    anchors = anchors if isinstance(anchors, dict) else {}
     raw = json.dumps(blocks, ensure_ascii=False, sort_keys=True)
-    sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+    anchors_raw = json.dumps(anchors, ensure_ascii=False, sort_keys=True)
+    # 锚点变化也算一次新稿；只改锚点不能被去重吞掉。
+    sha = hashlib.sha256((raw + "\n" + anchors_raw).encode("utf-8")).hexdigest()[:16]
     prev = last_snapshot(attempt_id)
     if prev and prev["sha"] == sha and not force:
         return None
     c = conn()
     try:
-        cur = c.execute("INSERT INTO snapshots(attempt_id, ts, kind, blocks, text, sha, chars)"
-                        " VALUES(?,?,?,?,?,?,?)",
-                        (attempt_id, now(), kind, raw, text, sha, len(text)))
+        cur = c.execute("INSERT INTO snapshots(attempt_id, ts, kind, blocks, anchors, text, sha, chars)"
+                        " VALUES(?,?,?,?,?,?,?,?)",
+                        (attempt_id, now(), kind, raw, anchors_raw, text, sha, len(text)))
         c.commit()
         return int(cur.lastrowid)
     finally:
@@ -1166,6 +1212,7 @@ def question_submissions(question_id: str) -> list[dict]:
             """SELECT a.id AS attempt_id, a.status, a.started_at, a.submitted_at, a.locked,
                       a.paper_id, s.external_id, s.anon, q.code, q.title, q.points,
                       sub.ts AS sub_ts, sub.missing, sub.verdict, sub.auto_score,
+                      sub.text AS sub_text,
                       sub.revision_id AS revision_id,
                       g.interaction_points AS interaction_points,
                       r.score AS ai_score, r.anchor_score AS anchor_score, r.answer_score AS answer_score

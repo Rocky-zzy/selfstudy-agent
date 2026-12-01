@@ -303,19 +303,30 @@ def run_once(review_fn=None, limit: int = 100) -> dict:
 
 def _loop(worker: str, review_fn) -> None:
     while not _stop.is_set():
+        did = False
         try:
             job = claim_next(worker)
         except Exception:
             _stop.wait(1.0)
             continue
-        if not job:
-            _stop.wait(0.5)
-            continue
+        if job:
+            did = True
+            try:
+                process_job(job, review_fn)
+            except Exception:
+                # 绝不让异常静默杀死线程；下一轮继续 claim。
+                _stop.wait(1.0)
+        # 每轮最多再处理一条学生订正；与上面的原批改共用同一固定 worker 数，
+        # 两条队列都有机会被 claim，不会互相饿死。
         try:
-            process_job(job, review_fn)
+            import review_queue
+            out = review_queue.claim_and_process(worker)
+            if out is not None:
+                did = True
         except Exception:
-            # 绝不让异常静默杀死线程；下一轮继续 claim。
             _stop.wait(1.0)
+        if not did:
+            _stop.wait(0.5)
 
 
 def ensure_worker(review_fn=None) -> bool:

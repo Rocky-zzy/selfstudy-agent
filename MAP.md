@@ -6,6 +6,9 @@
 |---|---|
 | `platform/app.py` | Flask 路由：登录、学生作答、教师批改、出题、导出 |
 | `platform/work_store.py` | 作答库：students / teachers / attempts / events / snapshots / messages / submissions / grades |
+| `platform/student_review.py` | 学生端错题与复盘：安全反馈投影、assessment_hash、订正输入/核验 |
+| `platform/review_store.py` | 复盘新表：收藏/笔记/草稿、订正版本、核验任务（不进原评分表） |
+| `platform/review_queue.py` | 订正核验队列；由 `grading_queue._loop` 每轮顺带 claim 一条 |
 | `platform/pipeline.py` | AI 出题产线：A 题面 → B 锚点 → C 校验 → D 评分与界面 |
 | `platform/ai_helper.py` `ai_presets.py` | 模型调用与学生 / 老师自接模型 |
 | `platform/validators.py` `anchors.py` | 机器校验器与锚点判定 |
@@ -23,7 +26,14 @@
 | `scripts/build_notes_kb.py` | 从 `Math for ai/` 生成知识库（需要源 PDF） |
 | `scripts/gen_question.py` | 命令行出题 |
 | `scripts/import_generated.py` | 把产线 JSON 导入题库 |
+| `platform/grading_rubrics.json` | 固定评分表（v2：旧 25 条 + 20 题修订版按完整指纹匹配） |
+| `data/question_bank/reviewed_20261128.json` | 线上 20 题双语修订包（基线指纹/修订指纹/变更摘要） |
+| `scripts/apply_question_review.py` | 按完整基线指纹应用修订包；默认 dry-run，`--apply` 才写 |
 | `scripts/export_data.py` | 导出分析数据集 |
+| `docs/platform/20_错题与复盘.md` | 学生端错题收录、反馈、收藏/草稿、订正核验与表/接口 |
+| `work/mistake-review/check_review.py` | 错题与复盘集中 fixture 验收（隔离 DB / stub） |
+| `work/mistake-review/check_followup.py` | 二轮增量验收：manual/hash/并发/lease/草稿/UI/work_zh |
+| `work/mistake-review/run_fixture_server.py` | 127.0.0.1:5063 本地浏览 fixture（复制隔离 DB + 固定 stub） |
 | `scripts/backup.py` | SQLite 热备 |
 | `scripts/deploy_remote.py` | 同步代码到服务器（不覆盖数据库） |
 

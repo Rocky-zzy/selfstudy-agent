@@ -12,8 +12,21 @@
       <div><dt>{{ 'Done' if EN else '已完成' }}</dt><dd>{{ total_done }}</dd></div>
       <div><dt>{{ 'Available' if EN else '可做题' }}</dt><dd>{{ total_questions }}</dd></div>
       <div><dt>{{ 'In progress' if EN else '进行中' }}</dt><dd>{{ total_started }}</dd></div>
+      <div><dt>{{ 'To review' if EN else '待复盘' }}</dt><dd>{{ review_todo }}</dd></div>
     </dl>
   </header>
+
+  <a class="review-entry" href="{{ url_for('student_review_list') }}">
+    <span class="review-entry-main">
+      <b>{{ 'Mistakes & review' if EN else '错题与复盘' }}</b>
+      <small>{{ 'Corrections from submitted assignments and practice, with machine/AI/teacher feedback.' if EN else '作业与练习的已交提交：看批改反馈、订正错误、保留订正记录。' }}</small>
+    </span>
+    <span class="review-entry-count">
+      <b>{{ review_todo }}</b>
+      <small>{{ 'open' if EN else '待订正/待复核' }}</small>
+    </span>
+    <span class="review-entry-arrow">→</span>
+  </a>
 
   {% if next_step %}
   <section class="next-step" id="next">

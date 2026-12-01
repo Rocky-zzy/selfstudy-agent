@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Mistakes & review' if EN else '错题与复盘' }} · Math for AI{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261202b">
+{% endblock %}
+{% block body %}
+<div class="review-page" data-lang="{{ LANG }}">
+  <header class="review-head">
+    <div>
+      <p class="eyebrow">Mathematics for AI · {{ 'Review' if EN else '复盘' }}</p>
+      <h1>{{ 'Mistakes & review' if EN else '错题与复盘' }}</h1>
+      <p class="lede">{{ 'Built from submitted assignments and practice. Machine and AI feedback may still be pending; teacher decisions take priority.' if EN else '来自已交的作业与练习；机器、AI 与教师改判都在这里，教师改判优先。' }}</p>
+    </div>
+    {% if switch_url %}
+    <p class="rv-lang"><a href="{{ switch_url }}">{{ switch_label }}</a></p>
+    {% endif %}
+    <div class="review-head-stats">
+      <div><b>{{ counts.open }}</b><small>{{ 'needs correction' if EN else '待订正' }}</small></div>
+      <div><b>{{ counts.review }}</b><small>{{ 'needs review' if EN else '待复核' }}</small></div>
+      <div><b>{{ counts.passed }}</b><small>{{ 'passed' if EN else '已通过' }}</small></div>
+    </div>
+  </header>
+
+  <nav class="review-tabs" aria-label="{{ 'Review filters' if EN else '复盘筛选' }}">
+    {% for tab, zh, en in [('open','待订正','Needs correction'),('all','全部','All'),('passed','已通过','Passed'),('bookmark','收藏','Bookmarked'),('review','待复核','Needs review')] %}
+    <a class="review-tab{% if status == tab %} is-active{% endif %}"
+       href="{{ url_for('student_review_list', status=tab, source=source, chapter=chapter, lang=lang_override) }}">
+      {{ en if EN else zh }} <span>{{ counts[tab] }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+
+  <form class="review-filters" method="get" action="{{ url_for('student_review_list') }}">
+    <input type="hidden" name="status" value="{{ status }}">
+    {% if lang_override %}<input type="hidden" name="lang" value="{{ lang_override }}">{% endif %}
+    <label>{{ 'Source' if EN else '来源' }}
+      <select name="source">
+        <option value=""{% if not source %} selected{% endif %}>{{ 'All' if EN else '全部' }}</option>
+        <option value="assignment"{% if source == 'assignment' %} selected{% endif %}>{{ 'Assignment' if EN else '作业' }}</option>
+        <option value="practice"{% if source == 'practice' %} selected{% endif %}>{{ 'Practice' if EN else '练习' }}</option>
+      </select>
+    </label>
+    <label>{{ 'Chapter' if EN else '章节' }}
+      <select name="chapter">
+        <option value=""{% if not chapter %} selected{% endif %}>{{ 'All' if EN else '全部' }}</option>
+        {% for c in site_chapters %}
+        <option value="{{ c.code }}"{% if chapter == c.code %} selected{% endif %}>{{ c.code }}{% if c.cn %} · {{ c.cn }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">{{ 'Filter' if EN else '筛选' }}</button>
+  </form>
+
+  {% if rows %}
+  <div class="review-list">
+    {% for row in rows %}
+    {% set sl = labels.get(row.status, ('待复核','Needs review')) %}
+    {% set srcl = source_labels.get(row.source, ('练习','Practice')) %}
+    <a class="review-card" href="{{ url_for('student_review_detail', aid=row.attempt_id, lang=lang_override) }}">
+      <div class="review-card-top">
+        <span class="review-badge source-{{ row.source }}">{{ srcl[1] if EN else srcl[0] }}</span>
+        {% if row.code %}<span class="review-code">{{ row.code }}</span>{% endif %}
+        {% if row.chapter %}<span class="review-chapter">{{ row.chapter }}</span>{% endif %}
+        <span class="review-status is-{{ row.status }}">{{ sl[1] if EN else sl[0] }}</span>
+        {% if row.bookmark %}<span class="review-star" title="{{ 'Bookmarked' if EN else '已收藏' }}">★</span>{% endif %}
+      </div>
+      <div class="review-card-main">
+        <h2>{{ row.title or ('Untitled submission' if EN else '未命名提交') }}</h2>
+        <p class="review-summary md math-text">
+          {% if row.summary == 'correction_passed' %}
+            {{ 'This correction passed.' if EN else '本次订正已通过。' }}
+          {% elif row.summary == 'passed' %}
+            {{ 'Math part passed; total may still await interaction grading.' if EN else '数学部分已通过；总分可能仍待交互分。' }}
+          {% elif row.summary %}
+            <b>{{ row.summary }}</b>{% if row.summary_reason %} · {{ row.summary_reason }}{% endif %}
+          {% else %}
+            {{ 'Waiting for review.' if EN else '等待批改或复核。' }}
+          {% endif %}
+        </p>
+        <p class="review-meta">
+          {% if row.source_title %}{{ row.source_title }} · {% endif %}
+          {{ row.submitted_fmt }}
+          {% if row.issue_count %} · {{ row.issue_count }} {{ 'known issue(s)' if EN else '处已知问题' }}{% endif %}
+          {% if row.unknown_count %} · {{ row.unknown_count }} {{ 'to review' if EN else '项待复核' }}{% endif %}
+        </p>
+      </div>
+      <span class="review-card-arrow">{{ 'View' if EN else '查看' }} →</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="review-empty">
+    <h2>{{ 'Nothing here yet' if EN else '这里还没有记录' }}</h2>
+    <p>{{ 'Submit an assignment or practice question first. Only submitted work appears here.' if EN else '先交一份作业或练习；只有已交的提交会出现在这里。' }}</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

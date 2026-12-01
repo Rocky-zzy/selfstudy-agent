@@ -9,6 +9,8 @@
 | [platform/12_部署指南.md](platform/12_部署指南.md) | 服务器、登录认证、备份、上线 | 部署 / 上线 |
 | [platform/18_统一登录联调.md](platform/18_统一登录联调.md) | 独立启动、虚拟账号、登录与 API 配置接入位置 | 双平台联调 |
 | [platform/17_AI批改规则.md](platform/17_AI批改规则.md) | 固定评分表、证据、计分与教师改判 | 改 AI 批改 |
+| [platform/19_题库审查修订.md](platform/19_题库审查修订.md) | 线上 20 题双语修订包、v2 评分表、应用脚本与验证 | 审题 / 部署 |
+| [platform/20_错题与复盘.md](platform/20_错题与复盘.md) | 学生端错题收录、AI 反馈、收藏/笔记/草稿、订正核验、表与接口 | 改学生复盘 / 部署 |
 | [platform/7_作答层_设计.md](platform/7_作答层_设计.md) | 作答、锚点、三步校验、教师端 | 改作答功能 |
 | [platform/8_出题产线_契约.md](platform/8_出题产线_契约.md) | A/B/C/D 出题产线契约 | 改出题 |
 | [platform/13_出题约束与提示词说明.md](platform/13_出题约束与提示词说明.md) | 约束、判断类型、认知活动、alignment | 改提示词 |

@@ -29,6 +29,9 @@
   var askWarning = document.getElementById('askWarning');
   var checkBox = document.getElementById('checks');
   var checkList = document.getElementById('checkList');
+  var feedbackBox = document.getElementById('feedback');
+  var feedbackState = { timer: null, delay: 2000, count: 0, done: true,
+                        revision: '', started: false, status: '' };
 
   /* 本题的界面配置（questions.ui）：空对象 = 完全按现在这副样子 */
   function applyUI() {
@@ -136,9 +139,19 @@
     return serialize().blocks.map(blockText).join('\n');
   }
 
+  function parseBlocks(blocks) {
+    // 契约：API 给对象。历史草稿可能仍是 JSON 字符串，这里兼容，不把正文清空。
+    if (typeof blocks === 'string') {
+      try { blocks = JSON.parse(blocks); } catch (e) { return null; }
+    }
+    if (!blocks || typeof blocks !== 'object' || !Array.isArray(blocks.blocks)) return null;
+    return blocks;
+  }
+
   function deserialize(blocks) {
     editor.innerHTML = '';
-    if (!blocks || !blocks.blocks) return;
+    blocks = parseBlocks(blocks);
+    if (!blocks) return;
     blocks.blocks.forEach(function (b) {
       if (b.t === 'math') {
         editor.appendChild(b.tex !== undefined ? fxNode(b.tex, true) : fxNode(null, true, b.src));
@@ -225,11 +238,32 @@
   }
 
   /* ---------------- 锚点 ---------------- */
+  function rawValue(val) {
+    if (val && typeof val === 'object' && val.invalid) return String(val.raw == null ? '' : val.raw);
+    return val;
+  }
+
+  function displayNumber(v) {
+    if (typeof v === 'number' && isFinite(v)) {
+      // 输入框只显示 4 位小数；原值放在 data-exact，提交/保存仍用精确值。
+      return String(Number(v.toFixed(4)));
+    }
+    return v;
+  }
+
   function mkInput(val) {
     var i = document.createElement('input');
     i.type = 'text';
-    i.inputMode = 'decimal';
-    i.value = (val === undefined || val === null) ? '' : val;
+    // 分数、根式和负号都需要完整键盘，不用纯数字键盘。
+    i.inputMode = 'text';
+    i.autocomplete = 'off';
+    var rv = rawValue(val);
+    if (typeof val === 'number' && isFinite(val)) {
+      i.dataset.exact = String(val);
+      i.value = displayNumber(val);
+    } else {
+      i.value = (rv === undefined || rv === null) ? '' : rv;
+    }
     return i;
   }
 
@@ -243,13 +277,13 @@
 
       var lab = document.createElement('div');
       lab.className = 'anchor-label';
-      lab.innerHTML = '<span>' + spec.label + '</span><em>' + (spec.hint || '') + '</em>';
+      lab.innerHTML = '<span>' + escHtml(spec.label) + '</span><em>' + escHtml(spec.hint || '') + '</em>';
       box.appendChild(lab);
 
       var v = values[spec.key];
       if (spec.type === 'text') {
         var ta = document.createElement('textarea');
-        ta.value = v || '';
+        ta.value = rawValue(v) || '';
         ta.maxLength = spec.maxlen || 400;
         box.appendChild(ta);
       } else if (spec.type === 'number') {
@@ -314,9 +348,90 @@
   function numOf(s) {
     s = (s || '').toString().trim();
     if (!s) return null;
-    var v = Number(s.replace(/[^0-9eE+\-.]/g, ''));
-    return isNaN(v) ? null : v;
+    if (!window.MathNumber) return null;
+    var r = window.MathNumber.parse(s);
+    return r.ok ? r.value : null;
   }
+
+  /* 数值输入：保留原文；格式错误时标红并在字段区显示短提示。
+     返回数字表示可用，返回 {invalid:true, raw:...} 表示不能提交。 */
+  function fieldErrorBox(el) {
+    var host = el.closest('.anchor') || el.closest('.check-field');
+    if (!host) return null;
+    var tip = host.querySelector('.field-error');
+    if (!tip) {
+      tip = document.createElement('span');
+      tip.className = 'field-error';
+      host.appendChild(tip);
+    }
+    return tip;
+  }
+
+  function clearNumericError(el) {
+    if (!el || !el.classList) return;
+    el.classList.remove('num-invalid');
+    el.removeAttribute('title');
+    var host = el.closest('.anchor') || el.closest('.check-field');
+    if (!host) return;
+    if (!host.querySelector('.num-invalid')) {
+      var tip = host.querySelector('.field-error');
+      if (tip) { tip.textContent = ''; tip.hidden = true; }
+    }
+  }
+
+  function showNumericError(el, msg) {
+    el.classList.add('num-invalid');
+    el.setAttribute('title', msg);
+    var tip = fieldErrorBox(el);
+    if (tip) { tip.textContent = msg; tip.hidden = false; }
+  }
+
+  function numericValue(el) {
+    var raw = (el && el.value ? el.value : '').toString().trim();
+    if (!raw) { clearNumericError(el); return null; }
+    if (el && el.dataset && el.dataset.exact !== undefined) {
+      var exact = Number(el.dataset.exact);
+      if (isFinite(exact)) { clearNumericError(el); return exact; }
+    }
+    var api = window.MathNumber;
+    var r = api ? api.parse(raw) : { ok: false, error: '数值解析器未加载' };
+    if (!r.ok) {
+      showNumericError(el, r.error || '数值格式无效');
+      return { invalid: true, raw: raw };
+    }
+    clearNumericError(el);
+    return r.value;
+  }
+
+  function firstInvalidNumeric(hosts) {
+    var list = hosts && hosts.length ? hosts : [anchorList, checkList];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i]) {
+        var el = list[i].querySelector('.num-invalid');
+        if (el) return el;
+      }
+    }
+    return null;
+  }
+
+  function numericInputsOK(hosts) {
+    var el = firstInvalidNumeric(hosts);
+    if (!el) return true;
+    setState('数值格式有误：请按标红提示修改后再继续');
+    el.focus();
+    return false;
+  }
+
+  [anchorList, checkList].forEach(function (host) {
+    if (!host) return;
+    host.addEventListener('input', function (ev) {
+      if (ev.target && ev.target.tagName === 'INPUT') {
+        // 用户改过就以输入框里的文本为准；没改则仍用 data-exact 的精确值。
+        delete ev.target.dataset.exact;
+        clearNumericError(ev.target);
+      }
+    });
+  });
 
   function collectAnchors() {
     var out = {};
@@ -326,17 +441,17 @@
       if (spec.type === 'text') {
         out[spec.key] = (box.querySelector('textarea').value || '').trim();
       } else if (spec.type === 'number') {
-        out[spec.key] = numOf(box.querySelector('input').value);
+        out[spec.key] = numericValue(box.querySelector('input'));
       } else if (spec.type === 'numbers' || spec.type === 'ints' || spec.type === 'vector') {
-        out[spec.key] = Array.prototype.map.call(box.querySelectorAll('input'), function (i) { return numOf(i.value); });
+        out[spec.key] = Array.prototype.map.call(box.querySelectorAll('input'), numericValue);
       } else if (spec.type === 'matrix') {
-        var vals = Array.prototype.map.call(box.querySelectorAll('input'), function (i) { return numOf(i.value); });
+        var vals = Array.prototype.map.call(box.querySelectorAll('input'), numericValue);
         var rows = [];
         for (var r = 0; r < spec.rows; r++) rows.push(vals.slice(r * spec.cols, (r + 1) * spec.cols));
         out[spec.key] = rows;
       } else if (spec.type === 'vectors') {
         out[spec.key] = Array.prototype.map.call(box.querySelectorAll('.vrow'), function (row) {
-          return Array.prototype.map.call(row.querySelectorAll('input'), function (i) { return numOf(i.value); });
+          return Array.prototype.map.call(row.querySelectorAll('input'), numericValue);
         });
       }
     });
@@ -397,14 +512,14 @@
       if (inp.type === 'text') {
         out[inp.key] = (f.querySelector('textarea').value || '').trim();
       } else if (inp.type === 'matrix') {
-        var vals = Array.prototype.map.call(f.querySelectorAll('input'), function (i) { return numOf(i.value); });
+        var vals = Array.prototype.map.call(f.querySelectorAll('input'), numericValue);
         var rows = [];
         for (var r = 0; r < (inp.rows || 2); r++) rows.push(vals.slice(r * (inp.cols || 2), (r + 1) * (inp.cols || 2)));
         out[inp.key] = rows;
       } else if (inp.type === 'vector' || inp.type === 'numbers' || inp.type === 'ints') {
-        out[inp.key] = Array.prototype.map.call(f.querySelectorAll('input'), function (i) { return numOf(i.value); });
+        out[inp.key] = Array.prototype.map.call(f.querySelectorAll('input'), numericValue);
       } else {
-        out[inp.key] = numOf(f.querySelector('input').value);
+        out[inp.key] = numericValue(f.querySelector('input'));
       }
     });
     return out;
@@ -416,18 +531,23 @@
     var cls = ok === true ? 'ok' : (ok === false ? 'bad' : 'ask');
     var ic = ok === true ? '✓' : (ok === false ? '✗' : '?');
     st.className = 'check-state ' + cls;
-    st.textContent = ic + ' ' + (result.detail || '') + (runs ? '（已试 ' + runs + ' 次）' : '');
+    setSafeMath(st, ic + ' ' + (result.detail || '') + (runs ? '（已试 ' + runs + ' 次）' : ''));
     if (ok !== null && ok !== undefined) box.classList.add('checked');
   }
 
   function runCheck(conf, box) {
     if (!state.attempt) { setState('还没开始作答，刷新页面重试'); return; }
     if (state.locked) return;
+    // Parse this check's inputs and the current anchors before deciding; errors in
+    // other, unused check cards must not block this run.
+    var anchors = collectAnchors();
+    var inputs = collectCheck(box, conf);
+    if (!numericInputsOK([anchorList, box])) return;
     if (state.dirty) save('auto');
     var btn = box.querySelector('.check-row button');
     btn.disabled = true;
     api('/api/attempts/' + state.attempt.id + '/check/' + conf.id,
-        { inputs: collectCheck(box, conf), anchors: collectAnchors() })
+        { inputs: inputs, anchors: anchors })
       .then(function (res) {
         btn.disabled = false;
         if (!res.ok) {
@@ -461,13 +581,13 @@
         substitute: "代入验证", cross_path: "两条路对照", property: "性质核对",
         precondition: "前提检查", counterexample: "反例"
       })[conf.kind] || "";
-      head.innerHTML = '<b>' + (conf.title || conf.id) + '</b>' +
+      head.innerHTML = '<b>' + escHtml(conf.title || conf.id) + '</b>' +
         (kindText ? '<span class="ck-kind">' + kindText + '</span>' : '');
       box.appendChild(head);
       if (conf.prompt) {
         var p = document.createElement('p');
         p.className = 'check-prompt';
-        p.textContent = conf.prompt;
+        setSafeMath(p, conf.prompt);
         box.appendChild(p);
       }
       (conf.inputs || []).forEach(function (inp) { box.appendChild(checkField(inp)); });
@@ -495,7 +615,7 @@
     if (!state.attempt || state.locked) return Promise.resolve();
     setState('保存中…');
     return api('/api/attempts/' + state.attempt.id + '/save', {
-      blocks: serialize(), text: plainText(), kind: kind || 'auto'
+      blocks: serialize(), text: plainText(), anchors: collectAnchors(), kind: kind || 'auto'
     }).then(function (res) {
       if (!res.ok) { setState('保存失败，稍后重试'); return; }
       state.dirty = false;
@@ -507,11 +627,149 @@
     });
   }
 
+  /* ---------------- 批改反馈（AI 异步完成即可看到，不改原稿/不替代标准解答） ---------------- */
+  function fbLabel(name, fallback) {
+    if (!feedbackBox) return fallback || '';
+    return feedbackBox.dataset[name] || fallback || '';
+  }
+
+  function stopFeedbackPoll() {
+    feedbackState.done = true;
+    if (feedbackState.timer) {
+      clearTimeout(feedbackState.timer);
+      feedbackState.timer = null;
+    }
+  }
+
+  function scheduleFeedbackPoll() {
+    if (feedbackState.done || !feedbackState.started || document.hidden) return;
+    if (feedbackState.timer) clearTimeout(feedbackState.timer);
+    feedbackState.timer = setTimeout(loadFeedback, feedbackState.delay);
+  }
+
+  function renderFeedback(fb) {
+    if (!feedbackBox || !fb || !fb.ok) return;
+    var statusMap = {
+      needs_fix: fbLabel('labelNeeds_fix', '待订正'),
+      verify: fbLabel('labelVerify', '待补验证'),
+      needs_review: fbLabel('labelNeeds_review', '待复核'),
+      passed: fbLabel('labelPassed', '已通过'),
+      pending: fbLabel('labelPending', '核验中')
+    };
+    var aiMap = {
+      completed: fbLabel('labelAi_completed', 'AI 初评完成'),
+      pending: fbLabel('labelAi_pending', 'AI 初评中'),
+      running: fbLabel('labelAi_pending', 'AI 初评中'),
+      failed: fbLabel('labelAi_failed', 'AI 初评失败'),
+      needs_review: fbLabel('labelAi_needs_review', 'AI 初评待复核'),
+      '': fbLabel('labelAi_none', 'AI 初评未开始')
+    };
+    var statusText = statusMap[fb.status] || fbLabel('labelNeeds_review', '待复核');
+    var aiText = aiMap[fb.ai_status || ''] || '';
+    var title = document.getElementById('fbTitle');
+    var statusEl = document.getElementById('fbStatus');
+    var scoreEl = document.getElementById('fbScore');
+    var issuesEl = document.getElementById('fbIssues');
+    var unknownEl = document.getElementById('fbUnknown');
+    var linkEl = document.getElementById('fbLink');
+    title.textContent = fbLabel('labelTitle', '批改反馈');
+    statusEl.textContent = statusText + (aiText ? ' · ' + aiText : '');
+    statusEl.className = 'wk-fb-status is-' + (fb.status || 'needs_review');
+    var s = fb.score || {};
+    if (s.complete && s.known != null) {
+      scoreEl.textContent = fbLabel('labelTotal', '总分') + ' ' + s.known + ' / ' + s.possible;
+    } else {
+      scoreEl.textContent = fbLabel('labelMath_score', '数学部分已知分 / 满分') + ' ' +
+        (s.math_known == null ? '—' : s.math_known) + ' / ' +
+        (s.math_possible == null ? '—' : s.math_possible) + ' · ' +
+        fbLabel('labelTotal_pending', '总分待批完，不是最终成绩');
+    }
+    issuesEl.innerHTML = '';
+    var issues = (fb.issues || []).slice(0, 3);
+    issues.forEach(function (it) {
+      var li = document.createElement('li');
+      var srcMap = { machine: fbLabel('labelMachine', '机器'),
+                     teacher: fbLabel('labelTeacher', '教师'),
+                     ai: fbLabel('labelAi', 'AI 初评') };
+      var src = document.createElement('span');
+      src.className = 'wk-fb-source';
+      src.textContent = srcMap[it.source] || srcMap.ai;
+      li.appendChild(src);
+      var b = document.createElement('b');
+      b.textContent = it.label || it.id || '';
+      li.appendChild(b);
+      if (it.reason) li.appendChild(document.createTextNode('：' + it.reason));
+      issuesEl.appendChild(li);
+    });
+    var unknownN = (fb.unknowns || []).length;
+    unknownEl.hidden = !unknownN;
+    unknownEl.textContent = unknownN ? (unknownN + ' ' + fbLabel('labelUnknowns', '项待复核')) : '';
+    if (linkEl) {
+      linkEl.textContent = fbLabel('labelReview', '查看复盘') + ' →';
+      linkEl.href = '/student/review/' + encodeURIComponent(fb.attempt_id || state.attempt.id) + (WORK_LANG === 'zh' ? '?lang=zh' : '');
+    }
+    feedbackBox.hidden = false;
+    renderMathIn(feedbackBox);
+  }
+
+  function loadFeedback() {
+    if (!feedbackBox || !state.attempt) return;
+    fetch('/api/attempts/' + encodeURIComponent(state.attempt.id) + '/feedback')
+      .then(function (r) { return r.json(); })
+      .then(function (fb) {
+        if (!fb || !fb.ok) { stopFeedbackPoll(); return; }
+        // 版本变化：只刷新到最新一次，停掉旧版本的轮询。
+        if (feedbackState.revision && fb.revision_id &&
+            fb.revision_id !== feedbackState.revision) {
+          renderFeedback(fb);
+          stopFeedbackPoll();
+          return;
+        }
+        feedbackState.revision = fb.revision_id || '';
+        feedbackState.status = fb.status || '';
+        renderFeedback(fb);
+        feedbackState.count += 1;
+        var ai = fb.ai_status || '';
+        var waiting = fb.status !== 'passed' && (ai === '' || ai === 'pending' || ai === 'running');
+        if (!waiting || feedbackState.count >= 30) {
+          stopFeedbackPoll();
+          return;
+        }
+        feedbackState.delay = Math.min(5000, feedbackState.delay + 1000);
+        scheduleFeedbackPoll();
+      }).catch(function () {
+        stopFeedbackPoll();
+      });
+  }
+
+  function startFeedback() {
+    if (!feedbackBox) return;
+    stopFeedbackPoll();
+    feedbackState.done = false;
+    feedbackState.started = true;
+    feedbackState.delay = 2000;
+    feedbackState.count = 0;
+    feedbackState.revision = '';
+    loadFeedback();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (feedbackState.timer) { clearTimeout(feedbackState.timer); feedbackState.timer = null; }
+    } else if (!feedbackState.done && feedbackState.started) {
+      scheduleFeedbackPoll();
+    }
+  });
+  window.addEventListener('pagehide', function () {
+    if (feedbackState.timer) { clearTimeout(feedbackState.timer); feedbackState.timer = null; }
+    feedbackState.done = true;
+  });
+
   function renderVerdict(res) {
-    var html = '<h3>本题已提交</h3>';
+    var html = '<h3>' + (state.locked ? '本题已提交' : '本题已提交（测试期可继续修改后再交）') + '</h3>';
     if (res.missing && res.missing.length) {
       html += '<p style="font-size:13px;color:var(--warn);margin:0 0 10px">缺项：' +
-        res.missing.join('、') + '</p>';
+        escHtml(res.missing.join('、')) + '</p>';
     }
     if (res.checks_total && res.checks_ran < res.checks_total) {
       html += '<p style="font-size:13px;color:var(--warn);margin:0 0 10px">' +
@@ -527,12 +785,14 @@
         var ic = it.ok === true ? '✓' : (it.ok === false ? '✗' : '?');
         var lab = '';
         SPEC.forEach(function (s) { if (s.key === k) lab = s.label; });
-        html += '<li><span class="ic ' + cls + '">' + ic + '</span><span><b>' + (lab || k) +
-          '</b>：' + (it.detail || '') + '</span></li>';
+        html += '<li><span class="ic ' + cls + '">' + ic + '</span><span><b>' + escHtml(lab || k) +
+          '</b>：' + escHtml(it.detail || '') + '</span></li>';
       });
       html += '</ul>';
     }
-    html += '<div class="sol"><h4>标准解答</h4>' + (res.solution_html || '') + '</div>';
+    html += '<div class="sol"><h4>标准解答</h4>' +
+      '<p class="sol-scroll-hint">公式较长时，可在公式区域左右滑动查看完整内容。</p>' +
+      (res.solution_html || '') + '</div>';
     resultBox.innerHTML = html;
     resultBox.hidden = false;
     renderMathIn(resultBox);     // 标准解答里的 LaTeX 要排版
@@ -541,6 +801,10 @@
   function submit() {
     if (!state.attempt) { setState('还没开始作答，刷新页面重试'); return; }
     if (state.locked) { setState('本题已经提交过了'); return; }
+    // Only anchors are submitted; parse them now so an invalid number cannot slip
+    // through. Errors in unused check cards are irrelevant here and must not block.
+    collectAnchors();
+    if (!numericInputsOK([anchorList])) return;
     if (state.dirty) save('auto');
     var bar = document.getElementById('confirmBar');
     bar.hidden = false;
@@ -557,10 +821,17 @@
 
   function doSubmit() {
     var bar = document.getElementById('confirmBar');
+    // Collect and parse the exact payload to be sent, then check only those inputs.
+    var anchors = collectAnchors();
+    if (!numericInputsOK([anchorList])) {
+      bar.hidden = true;
+      btnSubmit.disabled = false;
+      return;
+    }
     bar.hidden = true;
     setState('提交中…');
     api('/api/attempts/' + state.attempt.id + '/submit', {
-      blocks: serialize(), text: plainText(), anchors: collectAnchors()
+      blocks: serialize(), text: plainText(), anchors: anchors
     }).then(function (res) {
       if (!res.ok) {
         setState('提交失败：' + (res.error || '未知原因') + '（稿子仍在，可以重试）');
@@ -572,6 +843,7 @@
       if (state.locked) lock();
       else btnSubmit.disabled = false;
       renderVerdict(res);
+      startFeedback();
       var t = new Date();
       var stamp = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
       setState('已提交 ' + stamp + (state.locked ? '' : '（测试期可以接着改，再交一次会覆盖）'), 'saved');
@@ -633,6 +905,14 @@
         ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
       });
     } catch (e) {}
+  }
+
+  // 先把不可信内容放进 textContent，再让 KaTeX 只处理文本里的 $...$；
+  // 这样既渲染数学，也不会把用户/模型内容当 HTML 执行。
+  function setSafeMath(el, text) {
+    if (!el) return;
+    el.textContent = String(text == null ? '' : text);
+    renderMathIn(el);
   }
 
   function isErrText(t) {
@@ -862,7 +1142,8 @@
     askInput.addEventListener('focus', function () { if (state.dirty) save('auto'); });
     window.addEventListener('beforeunload', function () {
       if (state.dirty && state.attempt) {
-        var payload = JSON.stringify({ blocks: serialize(), text: plainText(), kind: 'auto' });
+        var payload = JSON.stringify({ blocks: serialize(), text: plainText(),
+                                       anchors: collectAnchors(), kind: 'auto' });
         navigator.sendBeacon('/api/attempts/' + state.attempt.id + '/save',
           new Blob([payload], { type: 'application/json' }));
       }
@@ -955,14 +1236,18 @@
       if (res.need_login || res.need_student) { showGate(); return; }
       if (!res.ok) { setState('加载失败：' + (res.error || '')); return; }
       state.attempt = res.attempt;
+      state.locked = !!res.attempt.locked;
       if (res.submission) {
         deserialize(res.submission.blocks);
         renderAnchors(res.submission.anchors);
         renderVerdict({ verdict: res.submission.verdict, missing: res.submission.missing,
                         solution_html: res.solution_html || '' });
+        startFeedback();
       } else {
         if (res.draft) deserialize(res.draft.blocks);
-        renderAnchors({});
+        renderAnchors((res.draft && res.draft.anchors) || {});
+        // 恢复后按原文重新识别无效数值：显示原来的 raw，并标红说明，绝不当成 0。
+        collectAnchors();
       }
       renderChecks(res.checks || {});
       renderChat(res.messages || [], res.dispositions || {});

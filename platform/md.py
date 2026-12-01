@@ -15,7 +15,9 @@ def _inline(t: str) -> str:
     keep: list[str] = []
 
     def _hold(m):
-        keep.append(m.group(0))
+        # 数学片段先转义再冻结：浏览器解码实体后 KaTeX 仍看到 $...$，
+        # 但数学里的 < > & 不会变成可执行 HTML。
+        keep.append(html.escape(m.group(0)))
         return "\x00%d\x00" % (len(keep) - 1)
 
     t = MATH_RE.sub(_hold, t)

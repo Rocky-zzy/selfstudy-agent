@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Callable
 
 TOL = 1e-6
@@ -32,7 +33,7 @@ def _num(x: Any) -> float | None:
         v = float(x)
     except (TypeError, ValueError):
         return None
-    return v if v == v else None
+    return v if math.isfinite(v) else None
 
 
 def _vec(v: Any) -> list[float] | None:
@@ -252,35 +253,36 @@ def in_kernel(answer, params: dict, ctx: dict | None = None) -> dict:
 
 
 def orthonormal(answer, params: dict, ctx: dict | None = None) -> dict:
-    """两两正交、每个单位长。params: {count?, dim?}"""
+    """两两正交、每个单位长。params: {count?, dim?, orthogonal_to?, tol?}"""
     vecs = _as_vector_list(answer)
     if not vecs:
         return _bad("没有填向量")
+    tol = float(params.get("tol", TOL))
     if "dim" in params and any(len(v) != int(params["dim"]) for v in vecs):
         return _bad(f"每个向量应当是 {params['dim']} 维")
     if "count" in params and len(vecs) != int(params["count"]):
         return _bad(f"应当填 {params['count']} 个向量")
     for v in vecs:
         n = _norm(v)
-        if not _close(n, 1.0):
+        if not _close(n, 1.0, tol):
             return _bad(f"{v} 的长度是 {n:.4f}，不是 1")
     for i in range(len(vecs)):
         for j in range(i + 1, len(vecs)):
             d = _dot(vecs[i], vecs[j])
-            if abs(d) > 1e-6 * max(1.0, _norm(vecs[i]) * _norm(vecs[j])):
+            if abs(d) > tol * max(1.0, _norm(vecs[i]) * _norm(vecs[j])):
                 return _bad(f"第 {i + 1} 个和第 {j + 1} 个不正交（点积 {d:.4g}）")
     for ti, target in enumerate(params.get("orthogonal_to") or []):
         tv = _vec(target)
         if not tv:
             raise BadParams("orthogonal_to 里的向量不合法")
         for i, v in enumerate(vecs):
-            if abs(_dot(v, tv)) > 1e-6 * max(1.0, _norm(v) * _norm(tv)):
+            if abs(_dot(v, tv)) > tol * max(1.0, _norm(v) * _norm(tv)):
                 return _bad(f"第 {i + 1} 个向量和给定方向 {ti + 1} 不正交")
     return _ok(f"{len(vecs)} 个向量两两正交且单位长")
 
 
 def projection_check(answer, params: dict, ctx: dict | None = None) -> dict:
-    """学生给的 p 是否等于 B(BᵀB)⁻¹Bᵀx。params: {B, x}"""
+    """学生给的 p 是否等于 B(BᵀB)⁻¹Bᵀx。params: {B, x, tol?}"""
     _need(params, "B", "x")
     B, x = _mat(params["B"]), _vec(params["x"])
     if not B or not x:
@@ -295,29 +297,61 @@ def projection_check(answer, params: dict, ctx: dict | None = None) -> dict:
     p_star = _matvec(B, _matvec(inv, _matvec(Bt, x)))
     if len(p) != len(p_star):
         return _bad(f"投影结果应当是 {len(p_star)} 维向量，你填了 {len(p)} 维")
-    if not all(_close(p[i], p_star[i]) for i in range(len(p_star))):
+    tol = float(params.get("tol", TOL))
+    if not all(_close(p[i], p_star[i], tol) for i in range(len(p_star))):
         return _bad(f"期望 {[round(t, 6) for t in p_star]}，你填的是 {p}")
     return _ok("投影算对了")
 
 
 def path_compare(answer, params: dict, ctx: dict | None = None) -> dict:
-    """answer = [z, 路径一结果, 路径二结果]；两条路径都必须等于各自矩阵乘 z。params: {A, A_hat}"""
-    _need(params, "A", "A_hat")
-    A, Ah = _mat(params["A"]), _mat(params["A_hat"])
-    if not A or not Ah:
-        raise BadParams("A / A_hat 不是矩阵")
+    """answer = [z, 路径一结果, 路径二结果]。
+
+    新题用 {A, S, T, A_hat_key}：从 ctx 读学生自己填的 Â，要求
+    ASz 与 TÂz 在原坐标下相等，并分别与两路径一致。
+    旧题仍可用 {A, A_hat}：两条路径各自等于 A z / Â z。
+    """
+    _need(params, "A")
+    A = _mat(params["A"])
+    if not A:
+        raise BadParams("A 不是矩阵")
     vecs = _as_vector_list(answer)
     if len(vecs) != 3:
         return _bad("要依次填：z、路径一的结果、路径二的结果（3 个向量）")
     z, r1, r2 = vecs
-    e1 = _matvec(A, z)
-    e2 = _matvec(Ah, z)
-    if not all(_close(r1[i], e1[i]) for i in range(len(e1))):
-        return _bad(f"路径一应当得到 {[round(t, 6) for t in e1]}")
-    if not all(_close(r2[i], e2[i]) for i in range(len(e2))):
-        return _bad(f"路径二应当得到 {[round(t, 6) for t in e2]}")
+    tol = float(params.get("tol", TOL))
     if params.get("nonzero_z") and _norm(z) < 1e-9:
         return _bad("z 不能是零向量")
+
+    new_style = any(k in params for k in ("S", "T", "A_hat_key"))
+    if new_style:
+        _need(params, "S", "T")
+        S, T = _mat(params["S"]), _mat(params["T"])
+        if S is None or T is None:
+            raise BadParams("S / T 不是矩阵")
+        key = params.get("A_hat_key")
+        Ah = _mat((ctx or {}).get(key)) if key else _mat(params.get("A_hat"))
+        if Ah is None:
+            return _bad("先把你自己算的 Â 填好")
+        old_route = _matvec(_matmul(A, S), z)
+        new_route = _matvec(_matmul(T, Ah), z)
+        if len(r1) != len(old_route) or not all(_close(r1[i], old_route[i], tol) for i in range(len(old_route))):
+            return _bad(f"原坐标路径应得 ASz = {[round(t, 6) for t in old_route]}")
+        if len(r2) != len(new_route) or not all(_close(r2[i], new_route[i], tol) for i in range(len(new_route))):
+            return _bad(f"新坐标路径用你填的 Â 换回原坐标应得 TÂz = {[round(t, 6) for t in new_route]}")
+        if not all(_close(old_route[i], new_route[i], tol) for i in range(len(old_route))):
+            return _bad("两条路径在原坐标下不相等：你填的 Â 或路线的换算不一致")
+        return _ok("两条路径在原坐标下相等，且都用你填的 Â")
+
+    _need(params, "A_hat")
+    Ah = _mat(params["A_hat"])
+    if not Ah:
+        raise BadParams("A_hat 不是矩阵")
+    e1 = _matvec(A, z)
+    e2 = _matvec(Ah, z)
+    if not all(_close(r1[i], e1[i], tol) for i in range(len(e1))):
+        return _bad(f"路径一应当得到 {[round(t, 6) for t in e1]}")
+    if not all(_close(r2[i], e2[i], tol) for i in range(len(e2))):
+        return _bad(f"路径二应当得到 {[round(t, 6) for t in e2]}")
     return _ok("两条路径的结果和矩阵都对得上")
 
 
@@ -487,7 +521,7 @@ def quadratic_form_norm(answer, params: dict, ctx: dict | None = None) -> dict:
 
 
 def residual_check(answer, params: dict, ctx: dict | None = None) -> dict:
-    """r = x − p 且 Bᵀr = 0；p 取同题的上一空。params: {B, x, projection_key}"""
+    """r = x − p 且 Bᵀr = 0；p 取同题的上一空。params: {B, x, projection_key, tol?}"""
     _need(params, "B", "x")
     B, x = _mat(params["B"]), _vec(params["x"])
     if B is None or x is None:
@@ -498,10 +532,11 @@ def residual_check(answer, params: dict, ctx: dict | None = None) -> dict:
     r = _vec(answer)
     if r is None or len(r) != len(x):
         return _bad(f"需要 {len(x)} 维向量")
-    if not all(_close(r[i], x[i] - p[i]) for i in range(len(x))):
+    tol = float(params.get("tol", TOL))
+    if not all(_close(r[i], x[i] - p[i], tol) for i in range(len(x))):
         return _bad("残差不等于 x − p")
     cols = [[B[i][j] for i in range(len(B))] for j in range(len(B[0]))]
-    if not all(abs(_dot(col, r)) < 1e-6 * max(1.0, _norm(r)) for col in cols):
+    if not all(abs(_dot(col, r)) <= tol * max(1.0, _norm(r)) for col in cols):
         return _bad("Bᵀr 不为零")
     return _ok("r = x − p 且 Bᵀr = 0")
 
@@ -955,12 +990,207 @@ def joint_cov_check(answer, params: dict | None = None, ctx: dict | None = None)
                f" != p_X*p_Y={_fmt(px[i0] * py[j0])}，所以不独立")
 
 
+def vector_nonzero(answer, params: dict, ctx: dict | None = None) -> dict:
+    """非零向量（可指定维数）。params: {dim?}"""
+    v = _vec(answer) or (_as_vector_list(answer) or [None])[0]
+    if v is None:
+        return _bad("要填一个向量")
+    if "dim" in params and len(v) != int(params["dim"]):
+        return _bad(f"应当是 {params['dim']} 维向量")
+    if _norm(v) < 1e-9:
+        return _bad("零向量不算：要给一个非零的")
+    return _ok(f"{v} 是非零向量")
+
+
+def closer_point_witness(answer, params: dict, ctx: dict | None = None) -> dict:
+    """在 U=col(B) 中取 q，验证 ||x-q|| < ||x-BBᵀx||。
+
+    用于反驳把 BBᵀx 当投影的实现；不要求 q 等于最优投影。
+    params: {B, x, tol?}
+    """
+    _need(params, "B", "x")
+    B, x = _mat(params["B"]), _vec(params["x"])
+    if B is None or x is None:
+        raise BadParams("B / x 形状不对")
+    q = _vec(answer)
+    if q is None or len(q) != len(x):
+        return _bad(f"需要 {len(x)} 维向量")
+    tol = float(params.get("tol", 1e-6))
+    Bt = _transpose(B)
+    inv = _inv(_matmul(Bt, B))
+    if inv is None:
+        raise BadParams("BᵀB 不可逆，这组 B 不能直接用该检验")
+    q_in = _matvec(B, _matvec(inv, _matvec(Bt, q)))
+    off = _norm([q[i] - q_in[i] for i in range(len(q))])
+    if off > tol * max(1.0, _norm(q)):
+        return _bad(f"{_fmt(q)} 不在 B 的张成空间里")
+    tilde = _matvec(B, _matvec(Bt, x))
+    dq = _norm([x[i] - q[i] for i in range(len(x))])
+    dt = _norm([x[i] - tilde[i] for i in range(len(x))])
+    if dq >= dt - 1e-9:
+        return _bad(f"q 距 x 为 {dq:.4f}，没有比 BBᵀx 的 {dt:.4f} 更近")
+    return _ok(f"q 距 x 为 {dq:.4f}，确实比 BBᵀx 的 {dt:.4f} 更近")
+
+
+def interval_pair(answer, params: dict, ctx: dict | None = None) -> dict:
+    """两个数作为开/闭区间的端点。params: {expected: [lo, hi], open?, tol?}"""
+    exp = params.get("expected")
+    if not isinstance(exp, (list, tuple)) or len(exp) != 2:
+        raise BadParams("expected 必须是两个端点")
+    lo, hi = float(exp[0]), float(exp[1])
+    vals = _vec(answer)
+    if vals is None or len(vals) != 2:
+        return _bad("需要两个数（下端点、上端点）")
+    tol = float(params.get("tol", 1e-6))
+    if abs(vals[0] - lo) > tol * max(1.0, abs(lo)) or abs(vals[1] - hi) > tol * max(1.0, abs(hi)):
+        return _bad(f"区间端点应为 {_fmt(lo)} 与 {_fmt(hi)}")
+    if vals[0] >= vals[1]:
+        return _bad("下端点必须小于上端点")
+    shape = "开" if params.get("open") else "闭"
+    return _ok(f"端点正确（{shape}区间），端点本身不满足严格不等式")
+
+
+def number_pair(answer, params: dict, ctx: dict | None = None) -> dict:
+    """一对数逐项匹配。params: {expected: [a, b], tol?}"""
+    exp = params.get("expected")
+    if not isinstance(exp, (list, tuple)) or len(exp) != 2:
+        raise BadParams("expected 必须是两个数")
+    vals = _vec(answer)
+    if vals is None or len(vals) != 2:
+        return _bad("需要两个数")
+    tol = float(params.get("tol", 1e-3))
+    for i in range(2):
+        e = float(exp[i])
+        if abs(vals[i] - e) > tol * max(1.0, abs(e)):
+            return _bad(f"第 {i + 1} 个应当是 {_fmt(e)}")
+    return _ok(f"和期望值 {_fmt([float(x) for x in exp])} 一致")
+
+
+def dual_certificate_gap(answer, params: dict, ctx: dict | None = None) -> dict:
+    """从学生填的 λ 计算原−对偶证书差距，并核验对偶可行与原问题可行。
+
+    params: {A, b, c, x, lambda_key, tol?}
+    """
+    _need(params, "A", "b", "c", "x")
+    A, b, c = _mat(params["A"]), _vec(params["b"]), _vec(params["c"])
+    x = _vec(params["x"])
+    if A is None or b is None or c is None or x is None:
+        raise BadParams("A / b / c / x 形状不对")
+    lam = _vec((ctx or {}).get(params.get("lambda_key") or "k1"))
+    if lam is None:
+        return _bad("先在上面填对偶乘子 λ")
+    if len(lam) != len(b):
+        return _bad(f"λ 应当是 {len(b)} 维")
+    tol = float(params.get("tol", 1e-6))
+    if any(v < -tol for v in lam):
+        return _bad("λ 有负分量，不满足 λ≥0")
+    At = _transpose(A)
+    station = [c[i] + _dot(At[i], lam) for i in range(len(c))]
+    if _norm(station) > tol * max(1.0, _norm(c), _norm(lam)):
+        return _bad(f"c+Aᵀλ = {_fmt([round(v, 6) for v in station])}，不是零向量")
+    Ax = _matvec(A, x)
+    if any(Ax[i] > b[i] + tol * max(1.0, abs(b[i])) for i in range(len(b))):
+        return _bad("原问题的 x 不可行（Ax≤b 不成立）")
+    primal = _dot(c, x)
+    dual = -_dot(b, lam)
+    gap = primal - dual
+    got = _num(answer)
+    if got is None:
+        return _bad("需要填证书差距")
+    if abs(got - gap) > tol * max(1.0, abs(gap), abs(primal)):
+        return _bad(f"由你的 λ 算出的差距是 {_fmt(gap)}，不是你填的 {_fmt(got)}")
+    if abs(gap) > tol * max(1.0, abs(primal)):
+        return _bad(f"证书差距为 {_fmt(gap)}，不为零：这个 λ 还不能证明最优")
+    return _ok(f"差距为 0：对偶目标 {_fmt(dual)} 与原目标 {_fmt(primal)} 相遇")
+
+
+HESSIAN_FORMULAS = {"x2_plus_y2_plus_x2y2"}
+
+
+def _hessian_2d(formula: str, x: float, y: float):
+    if formula not in HESSIAN_FORMULAS:
+        raise BadParams(f"未知 Hessian 公式 {formula!r}")
+    # f = x^2 + y^2 + x^2 y^2
+    return [[2.0 + 2.0 * y * y, 4.0 * x * y],
+            [4.0 * x * y, 2.0 + 2.0 * x * x]]
+
+
+def nonpsd_hessian_point(answer, params: dict, ctx: dict | None = None) -> dict:
+    """学生选的二维点处 Hessian 不是半正定。params: {formula, tol?}"""
+    p = _vec(answer)
+    if p is None or len(p) != 2:
+        return _bad("要填一个二维点 (x0, y0)")
+    H = _hessian_2d(str(params.get("formula") or ""), p[0], p[1])
+    det = H[0][0] * H[1][1] - H[0][1] * H[1][0]
+    tol = float(params.get("tol", 1e-9))
+    if det >= -tol:
+        return _bad(f"该点 det H = {_fmt(det)}，不是负的，Hessian 仍半正定")
+    return _ok(f"该点 det H = {_fmt(det)} < 0，Hessian 不是半正定")
+
+
+def negative_quadratic_at_point(answer, params: dict, ctx: dict | None = None) -> dict:
+    """q 使学生所选点处的 Hessian 二次型为负。params: {point_key, formula, tol?}"""
+    point = _vec((ctx or {}).get(params.get("point_key") or "k1"))
+    if point is None or len(point) != 2:
+        return _bad("先把上面的点 (x0, y0) 填好")
+    q = _vec(answer)
+    if q is None or len(q) != 2:
+        return _bad("要填一个二维方向 q")
+    if _norm(q) < 1e-9:
+        return _bad("零向量不能当负曲率方向")
+    H = _hessian_2d(str(params.get("formula") or ""), point[0], point[1])
+    val = sum(q[i] * H[i][j] * q[j] for i in range(2) for j in range(2))
+    tol = float(params.get("tol", 1e-9))
+    if val >= -tol:
+        return _bad(f"在你所选点，qᵀHq = {_fmt(val)}，不是负数")
+    return _ok(f"在你所选点，qᵀHq = {_fmt(val)} < 0")
+
+
+def spd_det_consistency(answer, params: dict, ctx: dict | None = None) -> dict:
+    """读学生 k2 矩阵：对称、正定、行列式匹配，并与传播结果一致。
+
+    params: {matrix_key, expected, det, tol?}
+    """
+    M = _mat((ctx or {}).get(params.get("matrix_key") or "k2"))
+    if M is None:
+        return _bad("先把协方差矩阵填好")
+    n = len(M)
+    if n == 0 or any(len(r) != n for r in M):
+        return _bad("协方差应当是方阵")
+    tol = float(params.get("tol", 1e-6))
+    for i in range(n):
+        for j in range(n):
+            if abs(M[i][j] - M[j][i]) > tol * max(1.0, abs(M[i][j])):
+                return _bad("协方差矩阵不对称")
+    det = _det(M)
+    if det is None or det <= 0:
+        return _bad(f"det = {_fmt(det)}，不是正定矩阵")
+    exp = _mat(params.get("expected"))
+    if exp is None:
+        raise BadParams("expected 不是矩阵")
+    if len(exp) != n or any(len(exp[i]) != n for i in range(n)):
+        raise BadParams("expected 形状不对")
+    for i in range(n):
+        for j in range(n):
+            if abs(M[i][j] - exp[i][j]) > tol * max(1.0, abs(exp[i][j])):
+                return _bad("矩阵与传播得到的协方差 AΣAᵀ 不一致")
+    want = float(params.get("det"))
+    if abs(det - want) > tol * max(1.0, abs(want)):
+        return _bad(f"det = {_fmt(det)}，不是 {_fmt(want)}")
+    got = _num(answer)
+    if got is None:
+        return _bad("需要填行列式")
+    if abs(got - det) > tol * max(1.0, abs(det)):
+        return _bad(f"你填的 det 与你矩阵的行列式 {_fmt(det)} 不一致")
+    return _ok(f"矩阵对称正定，det = {_fmt(det)}，与传播结果一致")
+
+
 REGISTRY: dict[str, dict] = {
     "matvec": {"fn": matvec, "params": ["W", "y"], "doc": "代入 Wx，和题目给的 y 比对"},
     "in_kernel": {"fn": in_kernel, "params": ["W"], "doc": "每个向量都在 W 的核里，且线性无关"},
     "orthonormal": {"fn": orthonormal, "params": [], "doc": "两两正交、单位长"},
     "projection_check": {"fn": projection_check, "params": ["B", "x"], "doc": "p 是否等于 B(BᵀB)⁻¹Bᵀx"},
-    "path_compare": {"fn": path_compare, "params": ["A", "A_hat"], "doc": "两条路径算出来的结果是否一致"},
+    "path_compare": {"fn": path_compare, "params": ["A"], "doc": "两条路径算出来的结果是否一致（可读学生 Â）"},
     "number_in_range": {"fn": number_in_range, "params": [], "doc": "一个数是否落在给定区间"},
     "matrix_equal": {"fn": matrix_equal, "params": ["expected"], "doc": "矩阵与期望值逐项相等"},
     "determinant": {"fn": determinant, "params": [], "doc": "方阵行列式是否等于期望值（可只报值）"},
@@ -994,6 +1224,23 @@ REGISTRY: dict[str, dict] = {
     "manual": {"fn": manual, "params": [], "doc": "只存档，教师复核"},
     "joint_cov_check": {"fn": joint_cov_check, "params": [],
                         "doc": "联合分布表是否给出 Cov=0 但不独立的反例"},
+    "vector_nonzero": {"fn": vector_nonzero, "params": [], "doc": "非零向量（可指定维数）"},
+    "closer_point_witness": {"fn": closer_point_witness, "params": ["B", "x"],
+                             "doc": "在 col(B) 中取点，反驳 BBᵀx 是最接近点"},
+    "interval_pair": {"fn": interval_pair, "params": ["expected"],
+                      "doc": "一对数作为区间端点（可标开区间）"},
+    "number_pair": {"fn": number_pair, "params": ["expected"], "doc": "一对数逐项匹配"},
+    "dual_certificate_gap": {"fn": dual_certificate_gap,
+                             "params": ["A", "b", "c", "x", "lambda_key"],
+                             "doc": "从学生 λ 核验对偶可行并算证书差距", "context": True},
+    "nonpsd_hessian_point": {"fn": nonpsd_hessian_point, "params": ["formula"],
+                             "doc": "所选点处 Hessian 不是半正定"},
+    "negative_quadratic_at_point": {"fn": negative_quadratic_at_point,
+                                    "params": ["point_key", "formula"],
+                                    "doc": "在学生所选点求负曲率方向", "context": True},
+    "spd_det_consistency": {"fn": spd_det_consistency,
+                            "params": ["matrix_key", "expected", "det"],
+                            "doc": "读取学生矩阵，核验对称正定、行列式与传播结果", "context": True},
 }
 
 

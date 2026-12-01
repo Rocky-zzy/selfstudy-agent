@@ -4,7 +4,7 @@
 <section class="gen-head">
   <p class="eyebrow">AI 出题</p>
   <h1>先说清要考什么，<br>再一步一步出。</h1>
-  <p class="lede">题面、锚点、校验分三步：每一步看着行，才往下走一步；保存入库后，可以接着为它生成一道纸面小测 Follow-up，父子题直接绑定。</p>
+  <p class="lede">{% if EN %}Three steps: statement → anchors → checks. Review each step before moving on. After saving to the bank, generate a paper Follow-up bound to the parent.{% else %}题面、锚点、校验分三步：每一步看着行，才往下走一步；保存入库后，可以接着为它生成一道纸面小测 Follow-up，父子题直接绑定。{% endif %}</p>
 </section>
 
 <div class="gen-model-bar">
@@ -126,6 +126,7 @@
   </form>
 
   <section class="gen-steps">
+    <p class="gen-status" id="gen-status" hidden><span class="step" id="gen-status-step"></span><span id="gen-status-issues"></span></p>
     <p class="gate-bad" id="gen-error" hidden></p>
     <div class="card step" id="step-draft" hidden></div>
     <div class="card step" id="step-anchors" hidden></div>

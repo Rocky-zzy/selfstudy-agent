@@ -21,9 +21,11 @@
   {% if not rows %}
     <p class="muted">还没有人作答。</p>
   {% else %}
+  <div class="table-scroll">
   <table class="rv-table" style="width:100%;border-collapse:collapse">
     <tr>
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">学号</th>
+      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">答案摘要</th>
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">来源</th>
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">状态</th>
       <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">锚点</th>
@@ -36,23 +38,27 @@
     {% set fin = r.final or {} %}
     <tr>
       <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.external_id }}</td>
+      <td style="padding:8px;border-bottom:1px solid var(--line);max-width:280px">
+        {% if r.answer_summary %}<span class="muted small">{{ r.answer_summary }}</span>
+        {% else %}<span class="muted">—</span>{% endif %}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
         {% if r.assignment_id %}<span class="muted small">作业</span>{% else %}<span class="muted small">练习</span>{% endif %}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
-        {{ '已提交' if r.sub_ts else '未提交' }}</td>
+        {{ '已提交' if r.is_submitted else '未提交' }}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
-        {% if r.sub_ts %}✓ {{ r.n_ok }} · ✗ {{ r.n_bad }} · ? {{ r.n_manual }} · 缺 {{ r.missing_n }}{% else %}—{% endif %}</td>
+        {% if r.is_submitted %}✓ {{ r.n_ok }} · ✗ {{ r.n_bad }} · ? {{ r.n_manual }} · 缺 {{ r.missing_n }}{% else %}—{% endif %}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)" class="muted small">{{ r.submitted_fmt }}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.status_label or (fin.status or '—') }}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
         {% if fin.complete %}{{ "%.1f"|format(fin.total or 0) }}
-        {% elif r.sub_ts %}已知 {{ "%.1f"|format(fin.known or 0) }}<div class="muted small">待处理</div>
+        {% elif r.is_submitted %}已知 {{ "%.1f"|format(fin.known or 0) }}<div class="muted small">待处理</div>
         {% else %}—{% endif %}</td>
       <td style="padding:8px;border-bottom:1px solid var(--line)">
         <a href="{{ url_for('submission_detail', aid=r.attempt_id) }}">批改</a></td>
     </tr>
     {% endfor %}
   </table>
+  </div>
   {% endif %}
 </div>
 {% endblock %}

@@ -168,9 +168,56 @@
         issues.map(function (x) { return "<li>" + escapeHtml(x) + "</li>"; }).join("") + "</ul></div>";
     }
 
+    function refreshStepGates(root, issues) {
+      if (!root) return;
+      var old = q(".gate-ok, .gate-bad", root);
+      if (!old) return;
+      var tmp = document.createElement("div");
+      tmp.innerHTML = gates(issues || [], IS_EN ? "All checks on this step passed" : "这一步的检查都过了");
+      var next = tmp.firstElementChild;
+      if (next) old.replaceWith(next);
+    }
+
     function head(n, text) {
       return "<div class='step-head'><span class='step-no'>" + n + "</span><h2>" +
         escapeHtml(text) + "</h2></div>";
+    }
+
+    function setEmptyLayout(on) {
+      var layout = q(".gen-layout");
+      if (layout) layout.classList.toggle("gen-empty", !!on);
+    }
+
+    function updateStatus(step, issues) {
+      var box = q("#gen-status");
+      if (!box) return;
+      if (!step) { box.hidden = true; return; }
+      var names = { draft: "A", anchors: "B", checks: "C", saved: "D" };
+      var n = (issues || []).length;
+      box.hidden = false;
+      var stepEl = q("#gen-status-step");
+      var issueEl = q("#gen-status-issues");
+      if (stepEl) {
+        stepEl.textContent = step === "saved"
+          ? (IS_EN ? "Current step: saved to bank" : "当前步骤：已入库")
+          : (IS_EN ? "Current step " : "当前步骤 ") +
+            (names[step] || step) + " · " + (STAGE_TEXT[names[step]] || step);
+      }
+      if (issueEl) {
+        if (step === "saved" && !n) {
+          issueEl.textContent = IS_EN ? "Saved to the question bank as a draft."
+                                      : "已保存进题库，状态为 draft。";
+          issueEl.className = "";
+        } else if (n) {
+          issueEl.textContent = IS_EN ? ("Whole draft: " + n + " issue(s) to fix.")
+                                      : ("整题还有 " + n + " 条要处理。");
+          issueEl.className = "bad";
+        } else {
+          issueEl.textContent = IS_EN ? "Whole draft checks passed."
+                                      : "整题检查通过。";
+          issueEl.className = "";
+        }
+      }
     }
 
     function textRows(s, min, max) {
@@ -348,6 +395,7 @@
       stepDraft.hidden = false;
       var empty = q("#step-empty");
       if (empty) empty.hidden = true;
+      setEmptyLayout(false);
       stepDraft.innerHTML = head(1, "Question statement") + extra +
         "<p class='edit-note'>Double-click a rendered block to edit it; click elsewhere to render it again.</p>" +
         "<div class='edit-block'>" +
@@ -359,8 +407,9 @@
         previewField("Deliverable", qq.delivery || "", "id='edit-delivery'", 3) +
         "</div>" +
         alignmentHtml(qq, j) + briefHtml(qq) +
-        gates(j.issues, "All checks on this step passed" +
-          (nClaims ? " (" + nClaims + " numeric claims in the solution)" : "")) +
+        gates(j.issues, IS_EN
+          ? "All checks on this step passed" + (nClaims ? " (" + nClaims + " numeric claims in the solution)" : "")
+          : "这一步的检查都过了" + (nClaims ? "（解答里 " + nClaims + " 个数值断言）" : "")) +
         "<div class='preview-actions'>" +
         "<button class='btn primary' id='go-anchors'></button>" +
         "<button class='btn ghost' id='redo-draft'>Regenerate statement</button></div>";
@@ -381,6 +430,7 @@
         run(this, "Regenerating…", api("/api/gen/draft/" + state.id + "/restate", {}), showDraft);
       });
       syncBar("draft");
+      updateStatus("draft", j.issues || []);
       var gbtn = q("#gen-btn");
       if (gbtn) gbtn.textContent = "Regenerate with current choices";
       if (hint) hint.textContent = "Edit any box directly; one Save button is at the bottom. Then move to anchors.";
@@ -407,7 +457,7 @@
         "<p class='edit-note'>One box per anchor. First line = anchor name; following lines = what to fill. " +
         "Clear a box to remove it; keep at least one.</p>" +
         (rows ? "<div class='edit-list'>" + rows + "</div>" : "<p class='muted'>No anchors yet.</p>") +
-        gates(j.issues) +
+        gates(j.step_issues || j.issues) +
         "<div class='preview-actions'><button class='btn primary' id='go-checks'></button></div>";
       var hasChecks = !!(state.last && Object.prototype.hasOwnProperty.call(state.last, "checks"));
       q("#go-checks").textContent = hasChecks
@@ -421,6 +471,8 @@
         run(this, "Designing checks…", api("/api/gen/draft/" + state.id + "/checks", {}), showChecks);
       });
       syncBar("anchors");
+      updateStatus("anchors", j.issues || []);
+      refreshStepGates(stepDraft, j.issues || []);
       mathIn(stepAnchors);
       stepAnchors.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -443,12 +495,15 @@
         "Clear a box to remove that check.</p>" +
         (rows ? "<div class='edit-list'>" + rows + "</div>" :
           "<p class='muted'>No checks for this question — that is allowed; the anchors still count.</p>") +
-        gates(j.issues) +
+        gates(j.step_issues || j.issues) +
         "<div class='preview-actions'><button class='btn primary' id='go-save'>Save to question bank</button></div>";
       q("#go-save").addEventListener("click", function () {
         run(this, "Generating rubric and saving…", api("/api/gen/draft/" + state.id + "/save", {}), showSaved);
       });
       syncBar("checks");
+      updateStatus("checks", j.issues || []);
+      refreshStepGates(stepDraft, j.issues || []);
+      refreshStepGates(stepAnchors, j.issues || []);
       mathIn(stepChecks);
       stepChecks.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -456,6 +511,8 @@
     function showSaved(j3) {
       if (!stepFollowup) return;
       stepFollowup.hidden = false;
+      setEmptyLayout(false);
+      updateStatus("saved", []);
       stepFollowup.innerHTML = head(4, "Follow-up (paper exam)") +
         "<p class='edit-note'>题目已保存进题库。现在可以接着为它生成一道纸面小测 Follow-up；" +
         "新题会独立入库、绑定父题，状态是 draft，仍需要教师审核。</p>" +
@@ -890,6 +947,8 @@
       if (stepFollowup) { stepFollowup.hidden = true; stepFollowup.innerHTML = ""; }
       var empty = q("#step-empty");
       if (empty) empty.hidden = false;
+      setEmptyLayout(true);
+      updateStatus(null);
       var bar = q("#gen-ai-bar");
       if (bar) bar.hidden = true;
       setDraftUrl(null);
@@ -956,6 +1015,7 @@
     try { initialDraft = new URLSearchParams(window.location.search).get("draft") || ""; } catch (e) {}
     loadDraftList();
     if (initialDraft) resumeDraft(initialDraft);
+    else setEmptyLayout(true);
   }
 
   // ---------- 题目页操作 ----------

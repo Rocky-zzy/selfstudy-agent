@@ -95,18 +95,18 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
   border:1px solid var(--line-2);border-radius:7px;background:#fff}
 .anchor textarea{min-height:56px;resize:vertical}
 .vrow{display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap}
-.anchor .vrow input[type=text]{width:52px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
+.anchor .vrow input[type=text]{width:84px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
 .vrow .idx{font-size:12px;color:var(--muted);width:34px}
 .mgrid{display:inline-grid;gap:4px;margin:4px 0}
-.anchor .mgrid input[type=text]{width:48px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
+.anchor .mgrid input[type=text]{width:68px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
 .linkbtn{font:inherit;font-size:12px;color:var(--accent);background:none;border:none;
   cursor:pointer;padding:2px 0}
 .fieldrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0}
 .anchor-note{font-size:12.5px;color:var(--muted);margin:-4px 0 14px;line-height:1.6}
-.anchor .fieldrow input[type=text]{width:72px;flex:none;text-align:center}
-.check-field .ckrow{display:flex;gap:6px;align-items:center}
+.anchor .fieldrow input[type=text]{width:92px;flex:none;text-align:center}
+.check-field .ckrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .check-field .ckrow em{font-style:normal;font-size:12px;color:var(--muted)}
-.check-field input[type=text]{width:56px;font:inherit;font-size:13px;text-align:center;
+.check-field input[type=text]{width:84px;font:inherit;font-size:13px;text-align:center;
   padding:4px 6px;border:1px solid var(--line-2);border-radius:6px;background:#fff}
 .check-field textarea{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line-2);
   border-radius:6px;background:#fff;width:100%;max-width:420px;min-height:44px;resize:vertical}
@@ -120,14 +120,18 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .wk-submit .state{font-size:12.5px;color:var(--muted)}
 
 .wk-result{margin:0 32px 28px;padding:16px 18px;border:1px solid var(--line-2);
-  border-radius:12px;background:var(--paper-2)}
+  border-radius:12px;background:var(--paper-2);min-width:0}
 .wk-result h3{margin:0 0 10px;font-family:var(--serif);font-size:17px}
 .verdict{list-style:none;padding:0;margin:0 0 14px}
 .verdict li{display:flex;gap:9px;padding:5px 0;font-size:14px;border-bottom:1px dotted var(--line)}
 .verdict .ic{width:18px;flex:none;font-weight:700}
 .ic.ok{color:var(--ok)} .ic.bad{color:var(--danger)} .ic.ask{color:var(--warn)} .ic.none{color:var(--muted)}
-.wk-result .sol{font-size:14.5px;line-height:1.9}
+.wk-result .sol{font-size:14.5px;line-height:1.9;min-width:0}
 .wk-result .sol h4{font-family:var(--serif);font-size:15px;margin:14px 0 6px}
+/* 390px 下标准解答的长公式必须能横滑，不能被 .wk-answer 的 overflow-x:hidden 裁掉 */
+.wk-result .sol .katex-display{max-width:100%;overflow-x:auto;overflow-y:hidden;
+  padding:2px 0;-webkit-overflow-scrolling:touch}
+.sol-scroll-hint{font-size:11.5px;color:var(--muted);margin:0 0 6px}
 
 /* ---------- 右：助教 ---------- */
 .wk-ai{display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--paper-2);min-height:0}
@@ -238,3 +242,28 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .wk-tryout b{color:var(--amber);font-weight:700}
 .wk-tryout a{color:var(--accent);font-weight:600;white-space:nowrap}
 .wk-tryout a:hover{text-decoration:underline}
+/* ---------- 受限数值输入 ---------- */
+input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
+  border-color:var(--danger,#b42318);background:#b4231808}
+.field-error{display:block;margin-top:4px;color:var(--danger,#b42318);font-size:12px;line-height:1.45}
+.field-error[hidden]{display:none}
+
+/* 批改反馈：只读面板，位于原结果/标准解答之后，不改编辑器内容 */
+.wk-feedback{margin:14px 0 0;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--paper-2);box-shadow:var(--shadow)}
+.wk-feedback header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.wk-feedback header b{font-family:var(--serif);font-size:18px}
+.wk-fb-status{font-size:11.5px;padding:1px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.wk-fb-status.is-needs_fix{color:var(--danger);border-color:#b91c1c33;background:#b91c1c08}
+.wk-fb-status.is-verify{color:var(--warn);border-color:#a1620733;background:#a1620708}
+.wk-fb-status.is-needs_review{color:var(--indigo);border-color:#4338ca33;background:#4338ca08}
+.wk-fb-status.is-passed{color:var(--ok);border-color:#15803d33;background:#15803d08}
+.wk-fb-status.is-pending{color:var(--accent);border-color:#0f766e33;background:#0f766e08}
+.wk-feedback p{margin:0 0 8px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.wk-feedback ul{list-style:none;padding:0;margin:0 0 8px;display:flex;flex-direction:column;gap:5px;font-size:13px}
+.wk-feedback li{color:var(--ink-2);overflow-wrap:anywhere}
+.wk-feedback li b{font-weight:600;color:var(--ink)}
+.wk-fb-source{display:inline-block;margin-right:6px;font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 6px}
+.wk-feedback a{color:var(--accent);font-size:13.5px;font-weight:600}
+@media (max-width:640px){
+  .wk-feedback{padding:13px 14px}
+}

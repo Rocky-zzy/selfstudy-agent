@@ -26,7 +26,8 @@ import store
 import validators
 
 ROOT = Path(__file__).resolve().parent.parent
-DRAFT_DIR = ROOT / "data" / "gen_drafts"
+# 与 store.DATA 保持一致：MATH_DATA 隔离测试时出题草稿也不写正式 data/。
+DRAFT_DIR = store.DATA / "gen_drafts"
 # 教师端出题用的模型配置（base_url/api_key/model）；空 = 用平台自己的
 _AI_CFG: contextvars.ContextVar = contextvars.ContextVar("gen_ai_cfg", default=None)
 _LANG: contextvars.ContextVar = contextvars.ContextVar("gen_lang", default=None)

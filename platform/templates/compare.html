@@ -41,14 +41,14 @@
     {% if q.requirements %}
     <h3>评分依据</h3>
     <ol class="req-list">
-      {% for r in q.requirements %}<li>{{ r }}</li>{% endfor %}
+      {% for r in q.requirements %}<li class="math-text">{{ r }}</li>{% endfor %}
     </ol>
     {% if q.design and q.design.scoring %}
     <div class="score-suggest">
       <b>建议分值</b>
       <span class="muted small">{% if EN %}Total {{ q.design.scoring | sum(attribute='points') }} pts (reference only; adjust per student){% else %}合计 {{ q.design.scoring | sum(attribute='points') }} 分（仅供参考，可按学生表现调整）{% endif %}</span>
       <table><thead><tr><th>交付物</th><th>建议</th></tr></thead><tbody>
-      {% for s in q.design.scoring %}<tr><td>{{ s.text }}</td><td>{% if EN %}{{ s.points }} pts{% else %}{{ s.points }} 分{% endif %}</td></tr>{% endfor %}
+      {% for s in q.design.scoring %}<tr><td class="math-text">{{ s.text }}</td><td>{% if EN %}{{ s.points }} pts{% else %}{{ s.points }} 分{% endif %}</td></tr>{% endfor %}
       </tbody></table>
     </div>
     {% elif q.requirements %}
@@ -66,6 +66,7 @@
     {% if q.solution %}
     <details class="solution" open>
       <summary>标准解答</summary>
+      <p class="formula-hint">公式较长时，可在公式区域内左右滑动查看完整内容。</p>
       <div class="md">{{ q.solution_html | safe }}</div>
     </details>
     {% endif %}

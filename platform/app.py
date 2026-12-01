@@ -37,6 +37,9 @@ import work_zh         # noqa: E402
 import grading as grading_mod  # noqa: E402
 import grading_queue   # noqa: E402
 import rubrics         # noqa: E402
+import student_review  # noqa: E402
+import review_store    # noqa: E402
+import review_queue    # noqa: E402
 from jinja2 import FileSystemLoader  # noqa: E402
 
 app = Flask(__name__, template_folder=str(APP_DIR / "templates"),
@@ -182,7 +185,7 @@ def _ensure_grading_worker():
 @app.before_request
 def _gen_ai_cfg():
     """出题相关 API 用教师配置的模型（没有配置就退回平台模型）。"""
-    if request.path.startswith("/api/gen/"):
+    if request.path.startswith("/api/gen/") or request.endpoint == "api_question_followup":
         try:
             pipeline.set_ai_cfg(work_store.get_teacher_ai())
         except Exception:
@@ -231,13 +234,15 @@ app.jinja_env.filters["fmt"] = _fmt_num
 
 
 @app.template_global()
-def asset_url(name: str) -> str:
+def asset_url(name: str, lang: str | None = None) -> str:
     """带文件修改时间的静态资源 URL，避免浏览器拿着旧 JS 点击无反应。"""
     p = APP_DIR / "static" / name
     try:
         v = int(p.stat().st_mtime)
     except OSError:
         v = 0
+    if lang:
+        return url_for("assets", name=name, lang=lang, v=v)
     return url_for("assets", name=name, v=v)
 
 
@@ -509,10 +514,317 @@ def _student_home():
     total_done = sum(1 for q in all_questions if (states.get(q["id"]) or {}).get("status") == "submitted")
     total_started = sum(1 for q in all_questions
                         if states.get(q["id"]) and (states.get(q["id"]) or {}).get("status") != "submitted")
+    # 错题与复盘：读时派生，不在首页写任何错题记录。
+    review_counts = {"open": 0, "review": 0, "passed": 0, "bookmark": 0, "all": 0}
+    try:
+        review_counts = student_review.list_rows(stu["id"], "open").get("counts") or review_counts
+    except Exception:
+        pass
+    review_todo = int(review_counts.get("open") or 0) + int(review_counts.get("review") or 0)
     return render_template("student_home.html", next_step=next_step, assignments=assigns,
                            chapter_cards=chapter_cards, empty_chapters=empty_chapters, stu=stu,
                            total_done=total_done, total_started=total_started,
-                           total_questions=len(all_questions))
+                           total_questions=len(all_questions),
+                           review_todo=review_todo, review_counts=review_counts)
+
+
+# ============================================================ 错题与复盘（学生）
+REVIEW_STATUSES = ("open", "all", "passed", "bookmark", "review")
+
+
+def _review_lang_override() -> str:
+    if i18n.EN and (request.args.get("lang") or "").lower() == "zh":
+        return "zh"
+    return ""
+
+
+def _review_display_zh() -> bool:
+    return (not i18n.EN) or _review_lang_override() == "zh"
+
+
+def _review_lang_switch() -> tuple[str, str]:
+    if not i18n.EN:
+        return "", ""
+    args = request.args.to_dict()
+    if args.get("lang") == "zh":
+        args.pop("lang", None)
+        label = "English"
+    else:
+        args["lang"] = "zh"
+        label = "中文"
+    args.update(request.view_args or {})
+    return url_for(request.endpoint, **args), label
+
+
+def _render_review_template(name: str, **ctx):
+    """英文平台支持 ?lang=zh 只看复盘页；模板仍用原始中文源，不翻译内容。"""
+    lang = _review_lang_override()
+    ctx["lang_override"] = lang
+    if not lang:
+        return render_template(name, **ctx)
+    app.update_template_context(ctx)
+    ctx["EN"] = False
+    ctx["LANG"] = "zh"
+    env = app.jinja_env.overlay(loader=FileSystemLoader(str(APP_DIR / "templates")))
+    return env.get_template(name).render(**ctx)
+
+
+def _review_owned(aid: str):
+    """页面入口：学生只能看自己的已交 attempt；教师试做/他人/未交一律 404。"""
+    stu = _student()
+    if not stu:
+        abort(404)
+    a = work_store.get_attempt(aid)
+    if not a or a.get("student_id") != stu["id"] or _is_tryout_attempt(a):
+        abort(404)
+    return stu, a
+
+
+def _review_owned_api(aid: str):
+    stu = _student()
+    if not stu:
+        return None, None, (jsonify({"ok": False, "error": i18n.t("没有访问权限")}), 403)
+    a = work_store.get_attempt(aid)
+    if not a or a.get("student_id") != stu["id"] or _is_tryout_attempt(a):
+        return None, None, (jsonify({"ok": False, "error": i18n.t("没有这份作答")}), 404)
+    return stu, a, None
+
+
+def _review_draft_payload(body: dict) -> dict:
+    anchors = body.get("anchors") if isinstance(body.get("anchors"), dict) else {}
+    checks = body.get("checks") if isinstance(body.get("checks"), dict) else {}
+    reason = body.get("reason")
+    reason = reason if isinstance(reason, str) else ""
+    return {"anchors": anchors, "checks": checks, "reason": reason}
+
+
+def _review_save_draft(stu: dict, aid: str, body: dict) -> bool:
+    payload = _review_draft_payload(body)
+    # 不截断用户输入：超限就明确拒绝，旧草稿原样保留。
+    if len(payload["reason"]) > student_review.MAX_REASON:
+        return False
+    raw = json.dumps(payload, ensure_ascii=False)
+    if len(raw) > student_review.MAX_PAYLOAD:
+        return False
+    rev = work_store.latest_revision(aid) or {}
+    try:
+        ahash = student_review.assessment_hash(aid)
+        review_store.save_draft(stu["id"], aid, payload, rev.get("id") or "", ahash)
+    except Exception:
+        return False
+    return True
+
+
+def _public_correction(corr: dict, fb: dict) -> dict:
+    result = student_review._json(corr.get("result_json"), {})
+    current = (corr.get("base_revision_id") == fb.get("revision_id")
+               and corr.get("base_assessment_hash") == fb.get("assessment_hash")
+               and corr.get("status") not in ("stale",))
+    status = corr.get("status") if current else "stale"
+    return {"id": corr.get("id"), "status": status, "raw_status": corr.get("status"),
+            "current": current, "created_at": corr.get("created_at") or 0,
+            "finished_at": corr.get("finished_at") or 0,
+            "summary": student_review._short(result.get("summary") or "", 160),
+            "result": student_review._safe_result(result)}
+
+
+@app.get("/student/review")
+def student_review_list():
+    stu = _student()
+    if not stu:
+        abort(404)
+    status = (request.args.get("status") or "open").strip().lower()
+    if status not in REVIEW_STATUSES:
+        status = "open"
+    source = (request.args.get("source") or "").strip().lower()
+    if source not in ("", "assignment", "practice"):
+        source = ""
+    chapter = (request.args.get("chapter") or "").strip()
+    data = student_review.list_rows(stu["id"], status, source, chapter,
+                                    display_zh=_review_display_zh())
+    for row in data["rows"]:
+        row["submitted_fmt"] = _fmt_ts(row.get("submitted_at"))
+    switch_url, switch_label = _review_lang_switch()
+    return _render_review_template("review_list.html", data=data, rows=data["rows"],
+                                   counts=data["counts"], status=status, source=source,
+                                   chapter=chapter, labels=student_review.LABELS,
+                                   source_labels=student_review.SOURCE_LABELS,
+                                   site_chapters=chapters.SITE_CHAPTERS,
+                                   switch_url=switch_url, switch_label=switch_label)
+
+
+@app.get("/student/review/<aid>")
+def student_review_detail(aid: str):
+    stu, a = _review_owned(aid)
+    fb = student_review.assessment(aid, stu["id"], display_zh=_review_display_zh())
+    if not fb:
+        abort(404)
+    fb["submitted_fmt"] = _fmt_ts(fb.get("submitted_at"))
+    fb["form"] = student_review.correction_form(fb)
+    switch_url, switch_label = _review_lang_switch()
+    return _render_review_template("review_detail.html", fb=fb, labels=student_review.LABELS,
+                                   source_labels=student_review.SOURCE_LABELS,
+                                   ai_labels=student_review.AI_LABELS,
+                                   switch_url=switch_url, switch_label=switch_label)
+
+
+@app.get("/api/student/review/<aid>")
+def api_student_review(aid: str):
+    stu, a, err = _review_owned_api(aid)
+    if err:
+        return err
+    fb = student_review.assessment(aid, stu["id"])
+    if not fb:
+        return jsonify({"ok": False, "error": i18n.t("没有这份复盘")}), 404
+    return jsonify(student_review.public_feedback(fb, include_detail=True))
+
+
+@app.get("/api/attempts/<aid>/feedback")
+def api_attempt_feedback(aid: str):
+    """做题页入口：只回已交提交的安全反馈；教师试做不进入错题。"""
+    a = work_store.get_attempt(aid)
+    if not a or _is_tryout_attempt(a):
+        return jsonify({"ok": False, "error": i18n.t("没有这份作答")}), 404
+    stu = _student()
+    if not stu or a.get("student_id") != stu["id"]:
+        return jsonify({"ok": False, "error": i18n.t("没有访问权限")}), 403
+    if not work_store.get_submission(aid):
+        return jsonify({"ok": False, "error": i18n.t("还没有提交")}), 404
+    fb = student_review.assessment(aid, stu["id"])
+    if not fb:
+        return jsonify({"ok": False, "error": i18n.t("没有这份复盘")}), 404
+    return jsonify(student_review.public_feedback(fb, include_detail=False))
+
+
+@app.post("/api/student/review/<aid>/bookmark")
+def api_student_review_bookmark(aid: str):
+    stu, a, err = _review_owned_api(aid)
+    if err:
+        return err
+    if not work_store.get_submission(aid):
+        return jsonify({"ok": False, "error": i18n.t("还没有提交")}), 400
+    body = request.get_json(silent=True) or {}
+    val = body.get("bookmark")
+    flag = val is True or val == 1 or str(val).lower() in ("1", "true", "yes", "on")
+    mark = review_store.set_bookmark(stu["id"], aid, flag)
+    return jsonify({"ok": True, "bookmark": bool(mark.get("bookmark"))})
+
+
+@app.post("/api/student/review/<aid>/note")
+def api_student_review_note(aid: str):
+    stu, a, err = _review_owned_api(aid)
+    if err:
+        return err
+    if not work_store.get_submission(aid):
+        return jsonify({"ok": False, "error": i18n.t("还没有提交")}), 400
+    body = request.get_json(silent=True) or {}
+    note = body.get("note")
+    if note is None:
+        note = ""
+    if not isinstance(note, str):
+        return jsonify({"ok": False, "error": i18n.t("笔记应为文本")}), 400
+    if len(note) > student_review.MAX_NOTE:
+        return jsonify({"ok": False, "error": i18n.t("笔记最多 1000 字")}), 400
+    mark = review_store.set_note(stu["id"], aid, note)
+    return jsonify({"ok": True, "note": mark.get("note") or ""})
+
+
+@app.post("/api/student/review/<aid>/draft")
+def api_student_review_draft(aid: str):
+    stu, a, err = _review_owned_api(aid)
+    if err:
+        return err
+    if not work_store.get_submission(aid):
+        return jsonify({"ok": False, "error": i18n.t("还没有提交")}), 400
+    body = request.get_json(silent=True) or {}
+    if not _review_save_draft(stu, aid, body):
+        return jsonify({"ok": False,
+                        "error": i18n.t("草稿超过长度限制，未保存；原草稿保留")}), 400
+    rev = work_store.latest_revision(aid) or {}
+    return jsonify({"ok": True, "revision_id": rev.get("id") or "",
+                    "assessment_hash": student_review.assessment_hash(aid)})
+
+
+@app.post("/api/student/review/<aid>/corrections")
+def api_student_review_correction(aid: str):
+    stu, a, err = _review_owned_api(aid)
+    if err:
+        return err
+    body = request.get_json(silent=True) or {}
+    fb = student_review.assessment(aid, stu["id"])
+    if not fb:
+        return jsonify({"ok": False, "error": i18n.t("没有这份复盘")}), 404
+    # 旧 tab 防串：必须携带提交时看到的 base revision + 有效判定 hash。
+    base_rev = str(body.get("base_revision_id") or "").strip()
+    base_hash = str(body.get("assessment_hash") or "").strip()
+    if not base_rev or not base_hash:
+        _review_save_draft(stu, aid, body)
+        return jsonify({"ok": False, "error": i18n.t("缺少提交版本，请刷新后重试"),
+                        "code": "revision_mismatch"}), 409
+    if base_rev != (fb.get("revision_id") or "") or base_hash != (fb.get("assessment_hash") or ""):
+        _review_save_draft(stu, aid, body)
+        return jsonify({"ok": False, "error": i18n.t("原提交或有效判定已更新，请刷新后重试"),
+                        "code": "revision_mismatch",
+                        "revision_id": fb.get("revision_id") or "",
+                        "assessment_hash": fb.get("assessment_hash") or ""}), 409
+    prepared, bad = student_review.prepare_correction(stu["id"], aid, body)
+    if bad:
+        _review_save_draft(stu, aid, body)
+        return bad
+    # 从准备到创建之间 teacher/AI 可能已改有效判定；旧 tab 不能被新 hash 放行。
+    if (prepared.get("base_revision_id") != base_rev
+            or prepared.get("base_assessment_hash") != base_hash):
+        _review_save_draft(stu, aid, body)
+        return jsonify({"ok": False, "error": i18n.t("原提交或有效判定已更新，请刷新后重试"),
+                        "code": "revision_mismatch",
+                        "revision_id": prepared.get("base_revision_id") or "",
+                        "assessment_hash": prepared.get("base_assessment_hash") or ""}), 409
+    initial_status = "needs_review" if prepared.get("too_long") else "pending"
+    initial_result = ({"summary": "",
+                       "message": "原文加本次补充理由超过 %d 字，系统不截断判分，需人工复核。"
+                                  % student_review.MAX_COMBINED}
+                      if prepared.get("too_long") else None)
+    try:
+        outcome = review_store.create_correction_idempotent(
+            stu["id"], aid, prepared["base_revision_id"], prepared["base_assessment_hash"],
+            prepared["payload"], prepared["input_hash"],
+            max_attempts=review_queue.MAX_ATTEMPTS, status=initial_status,
+            result=initial_result, failed_limit=2)
+    except ValueError as exc:
+        _review_save_draft(stu, aid, body)
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    if not outcome.get("ok"):
+        if outcome.get("conflict"):
+            _review_save_draft(stu, aid, body)
+            return jsonify({"ok": False, "error": i18n.t("原提交或有效判定已更新，请刷新后重试"),
+                            "code": "revision_mismatch",
+                            "revision_id": outcome.get("revision_id") or "",
+                            "assessment_hash": outcome.get("assessment_hash") or ""}), 409
+        if outcome.get("retry_limit"):
+            return jsonify({"ok": False,
+                            "error": i18n.t("这次订正核验已连续失败，请检查内容后再试。")}), 429
+        return jsonify({"ok": False, "error": i18n.t("这次订正暂时无法创建")}), 500
+    corr = outcome.get("correction") or {}
+    if not outcome.get("existing") and corr.get("status") == "pending":
+        grading_queue.ensure_worker()
+    return jsonify({"ok": True, "correction_id": corr.get("id"),
+                    "status": corr.get("status") or "pending",
+                    "revision_id": prepared["base_revision_id"],
+                    "assessment_hash": prepared["base_assessment_hash"]}), 202
+
+
+@app.get("/api/student/review/<aid>/corrections/<cid>")
+def api_student_review_correction_status(aid: str, cid: str):
+    stu, a, err = _review_owned_api(aid)
+    if err:
+        return err
+    corr = review_store.get_correction_for_owner(cid, stu["id"], aid)
+    if not corr:
+        return jsonify({"ok": False, "error": i18n.t("没有这次订正")}), 404
+    fb = student_review.assessment(aid, stu["id"])
+    if not fb:
+        return jsonify({"ok": False, "error": i18n.t("没有这份复盘")}), 404
+    return jsonify({"ok": True, **_public_correction(corr, fb)})
 
 
 @app.get("/grading")
@@ -597,9 +909,20 @@ def question_submissions_page(qid: str):
         r["missing_n"] = len(r.get("missing") or [])
         r["started_fmt"] = _fmt_ts(r.get("started_at"))
         r["submitted_fmt"] = _fmt_ts(r.get("sub_ts"))
+        r["is_submitted"] = bool(r.get("sub_ts") or r.get("submitted_at")
+                                 or r.get("status") == "submitted")
+        r["answer_summary"] = _answer_summary(r.get("sub_text") or "")
         r["final"] = grading_mod.compute_final(r["attempt_id"], q, include_items=False)
         r["status_label"] = _grade_status_label(r["final"])
     return render_template("question_submissions.html", q=_qs(q), rows=rows)
+
+
+def _answer_summary(text: str, limit: int = 90) -> str:
+    """列表用的安全摘要：只取纯文本，模板负责转义，不渲染 HTML。"""
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(s) <= limit:
+        return s
+    return s[: limit - 1].rstrip() + "…"
 
 
 @app.get("/assignments/<aid>")
@@ -691,8 +1014,16 @@ _CHECK_PUBLIC = ("id", "kind", "title", "prompt", "inputs")
 
 
 def _public_anchor(a: dict) -> dict:
-    """作答页只需要画输入框的字段；reference / validator 留在服务端。"""
-    return {k: a.get(k) for k in _ANCHOR_PUBLIC if k in a}
+    """作答页只需要画输入框的字段；reference / validator 留在服务端。
+
+    min/max 只对 vectors 开放（控件行数上下限）；number 的判分区间绝不能公开。
+    """
+    out = {k: a.get(k) for k in _ANCHOR_PUBLIC if k in a and k not in ("min", "max")}
+    if a.get("type") == "vectors":
+        for k in ("min", "max"):
+            if k in a:
+                out[k] = a[k]
+    return out
 
 
 def _public_check(c: dict) -> dict:
@@ -748,16 +1079,32 @@ def _work_page_ctx(assignment, q: dict, tryout: bool = False,
     return ctx
 
 
+_ZH_IDENTITY_KEYS = ("id", "code", "status", "chapter", "points", "anchor_points",
+                     "answer_points", "interaction_points", "missing_penalty")
+
+
+def _zh_display(q: dict) -> dict | None:
+    """中文覆盖只做内容层；运行身份（id/code/status/章节/分值）始终取真实 q。"""
+    zh = work_zh.get(q)
+    if not zh:
+        return None
+    out = dict(zh)
+    for key in _ZH_IDENTITY_KEYS:
+        if key in q:
+            out[key] = q[key]
+    return out
+
+
 def _work_display_q(q: dict, lang: str) -> dict:
     if (lang or "").strip().lower() == "zh":
-        return work_zh.get(q.get("id") or "", q.get("code") or "") or q
+        return _zh_display(q) or q
     return q
 
 
 def _render_work_zh(assignment, q: dict, tryout: bool = False,
                     teacher: str = ""):
     """用不翻译的原始模板渲染中文做题页；英文主库不动。"""
-    zh = work_zh.get(q.get("id") or "", q.get("code") or "")
+    zh = _zh_display(q)
     if not zh:
         return None
     ctx = _work_ctx(assignment, zh)
@@ -1054,7 +1401,8 @@ def api_save(aid: str):
     body = request.get_json(force=True, silent=True) or {}
     first = work_store.snapshot_count(aid) == 0
     snid = work_store.add_snapshot(aid, body.get("kind") or "auto",
-                                   body.get("blocks") or {}, body.get("text") or "")
+                                   body.get("blocks") or {}, body.get("text") or "",
+                                   anchors=body.get("anchors") or {})
     if snid is not None:
         work_store.log_event(aid, "MAKE_ATTEMPT" if first else "REVISE_ANSWER",
                              {"chars": len(body.get("text") or "")})
@@ -1111,7 +1459,8 @@ def api_ask(aid: str):
                         "asked": asked, "ask_limit": ASK_LIMIT, "remaining": 0}), 429
     round_no = asked + 1
     if not any(m["role"] == "assistant" for m in msgs):
-        work_store.add_snapshot(aid, "before_ai", body.get("blocks") or {}, text, force=True)
+        work_store.add_snapshot(aid, "before_ai", body.get("blocks") or {}, text,
+                                anchors=body.get("anchors") or {}, force=True)
     work_store.log_event(aid, "ASK_AI", {"chars": len(message), "round": round_no})
     work_store.add_message(aid, "user", message)
 
@@ -1145,6 +1494,48 @@ def api_ask(aid: str):
                     "limit_reached": remaining <= 0})
 
 
+def _revalidated_checks(attempt_id: str, q: dict, anchors: dict) -> dict:
+    """Freeze checks after deterministic re-evaluation at submit time.
+
+    Re-run the latest real ``check_runs`` inputs against the *current* anchors and
+    current check config. This keeps a pass from surviving an anchor edit (e.g.
+    lambda changed after c2 passed) without creating a fake run or calling a model.
+    The real run count/timestamp stay untouched.
+    """
+    runs = work_store.check_runs(attempt_id)
+    summary = work_store.check_summary(attempt_id)
+    latest: dict[str, dict] = {}
+    counts: dict[str, int] = {}
+    for r in runs:
+        cid = r.get("check_id") or ""
+        latest[cid] = r
+        counts[cid] = counts.get(cid, 0) + 1
+    out: dict[str, dict] = {}
+    for conf in q.get("checks") or []:
+        if not isinstance(conf, dict):
+            continue
+        cid = conf.get("id") or ""
+        run = latest.get(cid)
+        if not run:
+            continue
+        inputs = run.get("inputs") or {}
+        fields = conf.get("inputs") or []
+        key = conf.get("answer_key") or (fields[0].get("key") if fields else None)
+        answer = inputs.get(key) if key else inputs
+        try:
+            res = validators.check(conf.get("evaluator") or {}, answer, anchors)
+            ok, detail = res.get("ok"), res.get("detail") or ""
+        except validators.BadParams as exc:
+            ok, detail = False, "提交时无法按当前配置重核验：" + str(exc)
+        except Exception as exc:
+            ok, detail = False, "提交时重核验失败：" + str(exc)
+        prev = summary.get(cid) or {}
+        out[cid] = {"ok": ok, "detail": detail,
+                    "ts": prev.get("ts") or run.get("ts") or 0,
+                    "n": prev.get("n") or counts.get(cid, 0)}
+    return out
+
+
 @app.post("/api/attempts/<aid>/submit")
 def api_submit(aid: str):
     a = work_store.get_attempt(aid)
@@ -1176,8 +1567,8 @@ def api_submit(aid: str):
     rubric_ver = (binding.get("version") or "") if binding.get("ok") else ""
     rubric_hash = (binding.get("hash") or "") if binding.get("ok") else ""
     rubric_policy = (binding.get("policy") or {}) if binding.get("ok") else {}
-    checks = work_store.check_summary(aid)
-    work_store.add_snapshot(aid, "final", blocks, text, force=True)
+    checks = _revalidated_checks(aid, q, values)
+    work_store.add_snapshot(aid, "final", blocks, text, anchors=values, force=True)
     rev_id = work_store.save_submission(
         aid, blocks, values, text, verdict, missing, auto_score,
         lock=LOCK_AFTER_SUBMIT, question=q, rubric=frozen_rubric,
@@ -1697,8 +2088,12 @@ def submission_detail(aid: str):
     for r_ in c_runs:
         r_["t_fmt"] = _fmt_ts(r_["ts"])
         r_["title"] = (check_conf.get(r_["check_id"]) or {}).get("title", r_["check_id"])
+    # 提交状态看提交记录/版本，不看 locked：测试期允许提交后继续修改。
+    submitted = bool(sub or work_store.latest_revision(aid) or a.get("submitted_at")
+                     or a.get("status") == "submitted")
     return render_template(
         "submission_detail.html", a=a, q=_qs(q),
+        submitted=submitted,
         check_conf=check_conf, check_runs=c_runs,
         check_sum=check_sum,
         pre=pre, diff=diff, diff_changed=diff_changed, pre_line=pre_line,
@@ -1953,8 +2348,10 @@ def api_gen_draft():
             "cognitive": (body.get("cognitive") or "").strip(),
             "model": pipeline.current_model(), "lang": lang,
             "question": q})
+        draft = pipeline.load_draft(did) or {"question": q, "mode": "composite"}
         return jsonify({"ok": True, "id": did, "mode": "composite", "question": q,
-                        "issues": issues, "unmet": pipeline.check_rules(q, rules),
+                        "issues": _issues_full(draft, q, issues),
+                        "unmet": pipeline.check_rules(q, rules),
                         "theme": {"id": theme_id,
                                                    "title": t.get("title"), "goal": t.get("goal")},
                         "statement_html": md.render(q.get("statement") or ""),
@@ -1985,7 +2382,9 @@ def api_gen_draft():
         "cognitive": (body.get("cognitive") or "").strip(),
         "model": pipeline.current_model(), "lang": lang,
         "question": q})
-    return jsonify({"ok": True, "id": did, "mode": "single", "question": q, "issues": issues,
+    draft = pipeline.load_draft(did) or {"question": q, "mode": "single"}
+    return jsonify({"ok": True, "id": did, "mode": "single", "question": q,
+                    "issues": _issues_full(draft, q, issues),
                     "unmet": pipeline.check_rules(q, rules),
                     "statement_html": md.render(q.get("statement") or ""),
                     "solution_html": md.render(q.get("solution") or "")})
@@ -2091,7 +2490,8 @@ def _redraft_response(did: str, brief: dict):
     issues = list(issues or []) + list(step_issues or [])
     d["question"] = q
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "id": did, "question": q, "issues": issues,
+    return jsonify({"ok": True, "id": did, "question": q,
+                    "issues": _issues_full(d, q, issues),
                     "anchors": q.get("anchors") or [],
                     "checks": q.get("checks") or [],
                     "steps": steps_state,
@@ -2161,7 +2561,8 @@ def api_gen_revise(did: str):
     d["question"] = q
     d["revisions"] = (d.get("revisions") or []) + [instruction[:200]]
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "id": did, "question": q, "issues": issues, **_draft_extra(d),
+    return jsonify({"ok": True, "id": did, "question": q,
+                    "issues": _issues_full(d, q, issues), **_draft_extra(d),
                     "statement_html": md.render(q.get("statement") or ""),
                     "solution_html": md.render(q.get("solution") or "")})
 
@@ -2188,6 +2589,16 @@ def _draft_issues(d: dict, q: dict) -> list[str]:
         except Exception as exc:
             issues.append("综合题检查跑不通：" + str(exc)[:120])
     return issues
+
+
+def _issues_full(d: dict, q: dict, extra: list[str] | None = None) -> list[str]:
+    """整题检查：每一步生成/编辑后都按当前完整草稿重算，避免残留旧警告。"""
+    out = list(extra or [])
+    try:
+        out += _draft_issues(d, q)
+    except Exception as exc:
+        out.append("整题检查跑不通：" + str(exc)[:120])
+    return list(dict.fromkeys(out))
 
 
 def _manual_changes(old_q: dict, new_q: dict, old_anchors: list, old_checks: list) -> list[dict]:
@@ -2345,7 +2756,8 @@ def api_gen_anchors(did: str):
     q.pop("checks", None)
     d["question"] = q
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "anchors": anchors, "issues": issues})
+    return jsonify({"ok": True, "anchors": anchors, "step_issues": issues,
+                    "issues": _issues_full(d, q)})
 
 
 @app.post("/api/gen/draft/<did>/revise-anchors")
@@ -2372,7 +2784,8 @@ def api_gen_revise_anchors(did: str):
     d["question"] = q
     d["revisions"] = (d.get("revisions") or []) + ["锚点：" + instruction[:160]]
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "anchors": anchors, "issues": issues})
+    return jsonify({"ok": True, "anchors": anchors, "step_issues": issues,
+                    "issues": _issues_full(d, q)})
 
 
 @app.post("/api/gen/draft/<did>/revise-checks")
@@ -2400,7 +2813,8 @@ def api_gen_revise_checks(did: str):
     d["question"] = q
     d["revisions"] = (d.get("revisions") or []) + ["校验：" + instruction[:160]]
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "checks": checks, "issues": issues})
+    return jsonify({"ok": True, "checks": checks, "step_issues": issues,
+                    "issues": _issues_full(d, q)})
 
 
 @app.post("/api/gen/draft/<did>/checks")
@@ -2419,7 +2833,8 @@ def api_gen_checks(did: str):
     q["checks"] = checks
     d["question"] = q
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "checks": checks, "issues": issues})
+    return jsonify({"ok": True, "checks": checks, "step_issues": issues,
+                    "issues": _issues_full(d, q)})
 
 
 @app.post("/api/gen/draft/<did>/anchor/<key>/revise")
@@ -2455,7 +2870,8 @@ def api_gen_anchor_revise(did: str, key: str):
     d["revisions"] = (d.get("revisions") or []) + ["锚点 %s：%s" % (key, instruction[:160])]
     pipeline.save_draft(did, d)
     return jsonify({"ok": True, "anchors": got, "checks": q.get("checks") or [],
-                    "dropped_checks": dropped, "issues": []})
+                    "dropped_checks": dropped, "step_issues": [],
+                    "issues": _issues_full(d, q)})
 
 
 @app.post("/api/gen/draft/<did>/anchor/<key>/drop")
@@ -2477,7 +2893,8 @@ def api_gen_anchor_drop(did: str, key: str):
     d["question"] = q
     d["revisions"] = (d.get("revisions") or []) + ["删掉锚点 " + key]
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "anchors": got, "checks": checks, "issues": []})
+    return jsonify({"ok": True, "anchors": got, "checks": checks,
+                    "issues": _issues_full(d, q)})
 
 
 @app.post("/api/gen/draft/<did>/check/<cid>/revise")
@@ -2504,7 +2921,8 @@ def api_gen_check_revise(did: str, cid: str):
     d["question"] = q
     d["revisions"] = (d.get("revisions") or []) + ["校验 %s：%s" % (cid, instruction[:160])]
     pipeline.save_draft(did, d)
-    return jsonify({"ok": True, "checks": got, "issues": []})
+    return jsonify({"ok": True, "checks": got, "step_issues": [],
+                    "issues": _issues_full(d, q)})
 
 
 @app.post("/api/gen/draft/<did>/drop-check")
@@ -2531,6 +2949,95 @@ def _draft_lock(did: str) -> threading.Lock:
         return _DRAFT_LOCKS.setdefault(did, threading.Lock())
 
 
+def _followup_language(value: str, fallback: str = "") -> str:
+    lang = (value or fallback or ("en" if i18n.EN else "zh")).strip().lower()
+    return lang if lang in ("en", "zh") else ("en" if i18n.EN else "zh")
+
+
+def _create_followup(parent: dict, relation: str, focus: str, lang: str) -> dict:
+    """父题上下文 → 现有 Follow-up 生成逻辑 → 独立 draft。两个入口共用。"""
+    relation = (relation or "follow_up").strip().lower()
+    if relation not in ("follow_up", "similar"):
+        raise ValueError("关系只能是 follow_up 或 similar")
+    pipeline.set_lang(_followup_language(lang))
+    parent_qid = parent.get("id") or ""
+    try:
+        data = pipeline.stage_followup(parent, relation=relation, focus=(focus or "").strip())
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise RuntimeError("Follow-up 生成失败：" + str(exc)[:200]) from exc
+    design = dict(data.get("design") or {})
+    design.update({
+        "parent_code": parent.get("code") or "",
+        "parent_question_id": parent_qid,
+        "relation_type": relation,
+        "paper_format": True,
+        "ai_interaction": False,
+        "original_visible": False,
+        "prompt_version": pipeline.FOLLOWUP_PROMPT_VERSION,
+    })
+    fid = store.create_followup(
+        parent_question_id=parent_qid,
+        parent_code=parent.get("code") or "",
+        relation_type=relation,
+        chapter=parent.get("chapter") or "",
+        title=(data.get("title") or "(无标题)").strip(),
+        statement=(data.get("statement") or "").strip(),
+        delivery=(data.get("delivery") or "").strip(),
+        solution=(data.get("solution") or "").strip(),
+        rubric=data.get("rubric") or [],
+        design=design,
+        source="followup_pipeline",
+        model=pipeline.current_model(),
+        status="draft",
+    )
+    return store.get_followup(fid) or {}
+
+
+def _followup_response(fid: str, parent: dict) -> dict:
+    f = store.get_followup(fid) or {}
+    return {
+        "ok": True,
+        "followup": f,
+        "statement_html": md.render(f.get("statement") or ""),
+        "solution_html": md.render(f.get("solution") or ""),
+        "parent_url": url_for("question", qid=parent["id"]),
+        "detail_url": url_for("followup_detail", fid=fid),
+    }
+
+
+@app.post("/api/questions/<qid>/followup")
+def api_question_followup(qid: str):
+    """教师题目详情直接生成/继续生成 Follow-up，使用父题上下文。"""
+    parent = store.get(qid)
+    if not parent:
+        return jsonify({"error": i18n.t("父题不存在或已删除")}), 404
+    body = request.get_json(silent=True) or {}
+    relation = (body.get("relation") or "follow_up").strip().lower()
+    if relation not in ("follow_up", "similar"):
+        return jsonify({"error": i18n.t("关系只能是 follow_up 或 similar")}), 400
+    raw_lang = (body.get("lang") or "").strip().lower()
+    if raw_lang and raw_lang not in ("en", "zh"):
+        return jsonify({"error": i18n.t("语言只能是 en 或 zh")}), 400
+    lang = _followup_language(raw_lang, "en" if i18n.EN else "zh")
+    lock = _draft_lock("q:" + qid + ":followup")
+    if not lock.acquire(timeout=40):
+        return jsonify({"error": i18n.t("上一份 Follow-up 还在生成，等几秒再试")}), 409
+    try:
+        try:
+            f = _create_followup(parent, relation, body.get("focus") or "", lang)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 500
+        except Exception as exc:
+            return _fail(exc)
+        return jsonify(_followup_response(f.get("id") or "", parent))
+    finally:
+        lock.release()
+
+
 @app.post("/api/gen/draft/<did>/followup")
 def api_gen_followup(did: str):
     """为已入库的出题草稿生成一道独立纸面 Follow-up，并绑定父题。"""
@@ -2547,52 +3054,23 @@ def api_gen_followup(did: str):
     relation = (body.get("relation") or "follow_up").strip().lower()
     if relation not in ("follow_up", "similar"):
         return jsonify({"error": i18n.t("关系只能是 follow_up 或 similar")}), 400
-    lang = (body.get("lang") or d.get("lang") or ("en" if i18n.EN else "zh")).strip().lower()
-    if lang not in ("en", "zh"):
-        lang = "en" if i18n.EN else "zh"
-    pipeline.set_lang(lang)
+    raw_lang = (body.get("lang") or d.get("lang") or "").strip().lower()
+    if raw_lang and raw_lang not in ("en", "zh"):
+        return jsonify({"error": i18n.t("语言只能是 en 或 zh")}), 400
+    lang = _followup_language(raw_lang, "en" if i18n.EN else "zh")
     lock = _draft_lock(did + ":followup")
     if not lock.acquire(timeout=40):
         return jsonify({"error": i18n.t("上一份 Follow-up 还在生成，等几秒再试")}), 409
     try:
         try:
-            data = pipeline.stage_followup(parent, relation=relation,
-                                           focus=(body.get("focus") or "").strip())
+            f = _create_followup(parent, relation, body.get("focus") or "", lang)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 500
         except Exception as exc:
             return _fail(exc)
-        design = dict(data.get("design") or {})
-        design.update({
-            "parent_code": parent.get("code") or "",
-            "parent_question_id": parent_qid,
-            "relation_type": relation,
-            "paper_format": True,
-            "ai_interaction": False,
-            "original_visible": False,
-            "prompt_version": pipeline.FOLLOWUP_PROMPT_VERSION,
-        })
-        fid = store.create_followup(
-            parent_question_id=parent_qid,
-            parent_code=parent.get("code") or "",
-            relation_type=relation,
-            chapter=parent.get("chapter") or "",
-            title=(data.get("title") or "(无标题)").strip(),
-            statement=(data.get("statement") or "").strip(),
-            delivery=(data.get("delivery") or "").strip(),
-            solution=(data.get("solution") or "").strip(),
-            rubric=data.get("rubric") or [],
-            design=design,
-            source="followup_pipeline",
-            model=pipeline.current_model(),
-            status="draft",
-        )
-        f = store.get_followup(fid) or {}
-        return jsonify({
-            "ok": True,
-            "followup": f,
-            "statement_html": md.render(f.get("statement") or ""),
-            "solution_html": md.render(f.get("solution") or ""),
-            "parent_url": url_for("question", qid=parent_qid),
-        })
+        return jsonify(_followup_response(f.get("id") or "", parent))
     finally:
         lock.release()
 
@@ -2844,3 +3322,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

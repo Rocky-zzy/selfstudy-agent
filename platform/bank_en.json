@@ -2,396 +2,421 @@
  "questions": {
   "P1": {
    "title": "Same output: can the input be recovered?",
-   "statement": "A compression system uses the linear map $y = Wx$ to squeeze a 3-D input into 2-D:\n\n$$W = \\begin{bmatrix} 1 & 2 & 3 \\\\ 2 & 4 & 6 \\end{bmatrix}$$\n\nThe developers want to add a \"recovery\" feature: given an output $y$, find every input that could have produced it. They make two claims:\n\nClaim 1: since $W$ is linear, all the inputs that produce the same $y$ form a subspace.\nClaim 2: one extra linear equation (say $x_1 = 0$) is enough to recover the input uniquely.\n\nAudit both claims and explain: for the given $y = (1,2)$, what are all the inputs that produce it, and is that set a subspace; can one extra linear equation make the recovery unique; if not, exhibit a scheme that does make it unique and explain why. You may test your reasoning on special or extreme values.",
-   "delivery": "Submit a complete, self-consistent written solution; a conclusion without justification or verification counts as incomplete.",
+   "statement": "A compression system uses the linear map $y = Wx$ to squeeze a 3-D input into 2-D:\n$$W = \\begin{bmatrix} 1 & 2 & 3 \\\\ 2 & 4 & 6 \\end{bmatrix}$$\nGiven $y=(1,2)$, the developers make two claims:\n\nClaim 1: since $W$ is linear, all inputs that produce this $y$ form a subspace.\nClaim 2: one extra linear equation (say $x_1=0$) is enough to recover the input uniquely.\n\nDeliver two parts. (1) Describe all preimages of $y=(1,2)$ with a parameter, decide whether the set is a subspace and why, and explain why one compatible extra linear equation still leaves freedom. (2) Give a concrete scheme that makes the recovery unique, and explain why uniqueness under an added prior does not mean the unknown original input has been recovered.",
+   "delivery": "Anchors: two concrete preimage vectors and a short uniqueness scheme. In the text, give the general preimage form, the subspace judgment and the one-constraint limitation; do not repeat the numerical preimages.",
    "grading": [
-    "Claim 1: give a basis of the kernel and explain that the preimage is x0 + ker(W), an affine subspace, and not a subspace (except when y = 0)",
-    "For y=(1,2), write down all inputs (with a parameter) and give two different concrete input vectors",
-    "Claim 2: explain why one linear condition cannot cut a 2-D kernel down to {0}; using x1=0, show that infinitely many solutions remain",
-    "Give a scheme that makes the recovery unique (e.g. require the input to lie in the row space, or add two independent conditions) and justify it"
+    "Give the general preimage x0+ker(W) with a parameter and two different concrete preimages, and explain that y=(1,2)≠0 means 0 is not in the set, so it is an affine coset rather than a subspace.",
+    "Explain why one compatible linear equation leaves at least one free parameter (possibly two if redundant); x1=0 is a concrete illustration.",
+    "Give a valid uniqueness scheme (e.g. intersect with the row space, minimum-norm selection, or two independent compatible constraints) and explain why it selects one representative without recovering the unknown original input."
    ],
-   "solution": "**Conclusion**: both claims fail. The inputs that produce a given y form the **affine coset** x_0 + ker(W), not a subspace; and adding **one** linear condition still does not make the recovery unique.\n\n**Derivation**\n\n**Step 1 · Rank and image**\n\nThe two rows of W are proportional (row 2 = 2 × row 1), so rank(W) = 1 and the image is span{(1, 2)}. Since y = (1, 2) lies in the image, solutions exist.\n\n**Step 2 · Kernel**\n\nSolve x_1 + 2x_2 + 3x_3 = 0. Take x_2 = s, x_3 = t, then x_1 = -2s - 3t. Hence\n\n   ker(W) = span{(-2, 1, 0), (-3, 0, 1)}, dim = 2.\n\n**Step 3 · All preimages of y = (1, 2)**\n\nOne particular solution is x_0 = (1, 0, 0), so\n\n   x = (1, 0, 0) + s(-2, 1, 0) + t(-3, 0, 1) = (1 - 2s - 3t, s, t).\n\n   With (s, t) = (0, 0) we get (1, 0, 0); with (s, t) = (1, 0) we get (-1, 1, 0). Both inputs map to (1, 2).\n\n**Step 4 · Why it is not a subspace**\n\nA subspace must contain the zero vector, but W·0 = (0, 0) ≠ (1, 2), so 0 is not in this set. It is an affine subspace \"through x_0 with direction ker(W)\". Only when y = 0 does the preimage equal ker(W) and become a subspace.\n\n**Step 5 · Why one linear condition is not enough**\n\nker(W) is 2-dimensional, so its intersection with any single linear condition is at least 1-dimensional. Take x_1 = 0:\n\n   1 - 2s - 3t = 0  ⇒  2s + 3t = 1.\n\n   This is still a whole line of solutions: (s, t) = (1/2, 0) and (-1, 1) both work, giving (0, 1/2, 0) and (0, -1, 1), both mapping to (1, 2).\n\n**Step 6 · A scheme that does make it unique**\n\n- **Require the input to lie in the row space** span{(1, 2, 3)}: write x = c(1, 2, 3), then Wx = 14c(1, 2) = (1, 2), so c = 1/14 and x = (1, 2, 3)/14, which is unique. The row space is orthogonal to the kernel, so their intersection is {0}.\n   - Or **add two independent conditions**, e.g. x_2 = 0 and x_3 = 0, which gives x = (1, 0, 0) directly.\n\n**Checks**\n- rank + nullity = 1 + 2 = 3, consistent with the rank–nullity theorem.\n- Both examples satisfy W x = (1, 2): W(1,0,0) = (1,2), W(-1,1,0) = (-1+2, -2+4) = (1,2).\n- Row-space scheme: W(1,2,3)/14 = (14,28)/14 = (1,2).\n\n**Common mistakes**\n- Calling the preimage a subspace (forgetting that it does not contain 0).\n- Believing one linear condition is enough (ignoring the dimension of the kernel).\n- Forgetting to check first that y lies in the image (e.g. y = (1, 3) has no solution).",
+   "solution": "**Conclusion**: the preimage is the affine coset $x_0+\\ker W$, not a subspace, and one additional linear equation still leaves freedom. A uniqueness scheme selects one representative under an added prior; it does not recover the unknown original input.\n\n**Rank and kernel.** The two rows of $W$ are proportional, so $\\operatorname{rank}W=1$ and $\\operatorname{im}W=\\operatorname{span}\\{(1,2)\\}$. Since $y=(1,2)$ is in the image, solutions exist. Solving $x_1+2x_2+3x_3=0$ gives\n$$\\ker W=\\operatorname{span}\\{(-2,1,0),(-3,0,1)\\},\\qquad \\dim\\ker W=2.$$\n\n**All preimages.** One particular solution is $x_0=(1,0,0)$, so\n$$x=(1,0,0)+s(-2,1,0)+t(-3,0,1)=(1-2s-3t,\\ s,\\ t).$$\nFor example $(1,0,0)$ and $(-1,1,0)$ both map to $(1,2)$.\n\n**Not a subspace.** $W0=(0,0)\\ne(1,2)$, so $0$ is not in the preimage. A subspace must contain $0$; hence the preimage is an affine plane through $x_0$ with direction $\\ker W$. Only $y=0$ gives the subspace $\\ker W$.\n\n**One equation is not enough.** A single compatible linear equation leaves at least one dimension of freedom; if the constraint is redundant, it can leave two. With $x_1=0$,\n$$1-2s-3t=0\\ \\Rightarrow\\ 2s+3t=1,$$\nwhich still has infinitely many solutions, e.g. $(s,t)=(1/2,0)$ and $(-1,1)$.\n\n**A scheme that makes it unique.** Require $x\\in\\operatorname{row}W=\\operatorname{span}\\{(1,2,3)\\}$ and write $x=c(1,2,3)$. Then $Wx=14c(1,2)=(1,2)$, so $c=1/14$ and $x=(1,2,3)/14$ is the only representative in the row space. Alternatively, add the two independent compatible constraints $x_2=0$ and $x_3=0$, giving $x=(1,0,0)$.\n\n**Caveat.** These schemes impose a prior (minimum norm, row-space membership, or fixed coordinates). They pick one preimage; the compression discarded the kernel component, so the unknown original input is not recoverable from $y$ alone.",
    "design": {
     "capability": "C2 + C3",
     "cognitive": "Analysis + evaluation",
     "knowledge_type": "Conceptual + procedural",
     "judgment": "Interpretation judgment + result judgment",
-    "ai_help": "An AI can compute the kernel and the rank, but it often calls the preimage a subspace, or assumes one linear condition is enough. The student has to use the dimension of the kernel to decide.",
-    "student_judgment": "The preimage is an affine coset; one condition cannot make it unique; produce a workable scheme for uniqueness.",
+    "ai_help": "An AI can compute a kernel and a parametrisation, but often calls the preimage a subspace or assumes one equation makes it unique. The student must use the kernel dimension and separate selecting a representative from recovering the unknown input.",
+    "student_judgment": "The preimage is an affine coset; one compatible equation leaves a free parameter; any uniqueness scheme adds a prior.",
     "risks": "Treating the preimage as a subspace; assuming x1=0 gives uniqueness; forgetting that y must lie in the image.",
     "shortcut_audit": "Kernel, two concrete preimages, failure of a single condition, and a workable scheme are four independent items; copying the conclusion does not survive the concrete constructions.",
-    "hidden_test": "What is the preimage when y=(0,0)? Does y=(1,3) have a solution?"
+    "hidden_test": "What is the preimage when y=(0,0)? Does y=(1,3) have a solution? Does x1=0 combined with x2=0 still leave a free parameter?",
+    "maps_to": [
+     [
+      "Give the general preimage x0+ker(W) with a parameter and two different concrete preimages, and explain that y=(1,2)≠0 means 0 is not in the set, so it is an affine coset rather than a subspace.",
+      "k1"
+     ],
+     [
+      "Explain why one compatible linear equation leaves at least one free parameter (possibly two if redundant); x1=0 is a concrete illustration.",
+      "k2"
+     ],
+     [
+      "Give a valid uniqueness scheme (e.g. intersect with the row space, minimum-norm selection, or two independent compatible constraints) and explain why it selects one representative without recovering the unknown original input.",
+      "k2"
+     ]
+    ]
    },
    "anchors": [
     {
      "key": "k1",
-     "label": "Inputs that produce y = (1, 2)",
-     "hint": "Fill in two different concrete vectors; both must really map to (1, 2)"
+     "label": "Two different inputs that produce y = (1, 2)",
+     "hint": "Give two different concrete vectors; both must really map to (1, 2). Fractions and sqrt() are accepted."
     },
     {
      "key": "k2",
      "label": "A scheme that makes the recovery unique",
-     "hint": "What extra condition leaves exactly one input?"
+     "hint": "State the extra condition and why it leaves exactly one representative."
     }
    ],
    "checks": []
   },
   "P2": {
    "title": "Can affine objects be used as linear objects?",
-   "statement": "A data-calibration system has to handle two kinds of object:\n\n- a map $f(x) = Ax + b$, where $A$ is a matrix and $b$ is a fixed vector;\n- a set $L = x_0 + U$, where $U$ is a vector subspace.\n\nThe developers make two claims:\n\nClaim 1: since $Ax$ is linear, $Ax + b$ is linear as well.\nClaim 2: since $U$ is a subspace, translating it to $x_0 + U$ still gives a subspace.\n\nThe system decides whether to apply the usual linear-algebra tools according to whether the object really is a linear map or a subspace.\nAudit both claims: state the exact condition under which each one holds; when the condition fails, give a concrete counterexample, explain what goes wrong mathematically if the object is misclassified, and give a sensible correction.",
-   "delivery": "Submit a complete, self-consistent written solution; a conclusion without justification or verification counts as incomplete.",
+   "statement": "A calibration system handles two kinds of object: a map $f(x)=Ax+b$ with a fixed vector $b$, and a set $L=x_0+U$ with $U$ a vector subspace. The developers claim:\n\nClaim 1: since $Ax$ is linear, $Ax+b$ is linear as well.\nClaim 2: since $U$ is a subspace, its translate $x_0+U$ is still a subspace.\n\nState the exact condition for each claim, give one structured witness for each failure, name the axiom that fails, and give the correction. Take $U$ to be the $x$-axis when you give the witness $x_0$.",
+   "delivery": "Two condition statements, a nonzero vector $b$ witnessing failure of linearity, a vector $x_0$ outside the $x$-axis witnessing failure of the subspace claim, and a short explanation of the failing axiom and the correction.",
    "grading": [
-    "Claim 1: state the exact condition for it to hold and explain the role of f(0)",
-    "Claim 2: state the exact condition for it to hold and explain whether the zero vector belongs to L",
-    "Give one concrete counterexample for each claim (the student chooses the example; it is checked against that choice)",
-    "Explain the mathematical damage of misclassification and give the correction"
+    "State that Claim 1 holds exactly when b=0, using f(0)=b and the failure of additivity or homogeneity when b≠0.",
+    "State that Claim 2 holds exactly when x0∈U, using the zero-vector test (or closure under addition) when x0∉U.",
+    "Supply a nonzero b and an x0 outside the x-axis as witnesses; explain the affine correction (affine combinations, or the homogeneous lift), not only a rename."
    ],
-   "solution": "**Conclusion**: claim 1 fails unless b = 0; claim 2 fails unless x_0 ∈ U.\n\n**Claim 1: is Ax + b linear?**\n\n**Step 1 · Definition**\n\nA linear map must satisfy f(0) = 0 and preserve addition and scalar multiplication.\n**Step 2 · Substitute**\n\nf(0) = A·0 + b = b. So f is linear ⇔ b = 0.\n**Step 3 · Counterexample**\n\nTake b = (1, 0); then f(0) = (1, 0) ≠ 0. Addition tells the same story: f(x + y) = A(x + y) + b while f(x) + f(y) = A(x + y) + 2b, and the two differ by b.\n**Step 4 · What misclassification costs**\n\nTreating an affine map as linear wrongly invokes f(0) = 0, f(x + y) = f(x) + f(y), and superposition.\n**Step 5 · Correction**\n\nTreat f as an **affine map**, not a linear one.\n\n- What an affine map preserves is **affine combinations** (coefficients summing to 1):\n\n  f(λx + (1-λ)y) = λf(x) + (1-λ)f(y).\n\n  Check: the left side is A(λx+(1-λ)y) + b = λAx + (1-λ)Ay + b; the right side is λ(Ax+b) + (1-λ)(Ay+b) = λAx + (1-λ)Ay + b. They agree, and the key is λ + (1-λ) = 1.\n\n- It does **not** preserve general linear combinations: f(αx+βy) = αAx + βAy + b, while αf(x)+βf(y) = αAx + βAy + (α+β)b; the difference is (α+β-1)b. They agree only when α+β=1.\n\n- If downstream tools accept only linear maps, **linearise by adding a dimension**: append a coordinate 1 to the input, x̃ = [x; 1], and take\n\n  H = [[A, b], [0, 1]].\n\n  Then H x̃ = [Ax+b; 1] = [f(x); 1]. H is a linear map on (n+1) dimensions, and composing affine maps corresponds to multiplying the H matrices. With the A of this question being 2×2 and b being 2×1, H is 3×3:\n\n  H = [[A11, A12, b1], [A21, A22, b2], [0, 0, 1]].\n\n  Intuition: the translation b is absorbed into the last column, so \"affine = linear one dimension up\".\n\n**Claim 2: is x_0 + U a subspace?**\n\n**Step 1 · Definition**\n\nA subspace must contain the zero vector and be closed under addition and scalar multiplication.\n**Step 2 · Condition**\n\nx_0 + U is a subspace ⇔ x_0 ∈ U.\n   - If x_0 ∈ U then x_0 + U = U (because U is closed under addition).\n   - If x_0 ∉ U then 0 ∉ x_0 + U (if 0 = x_0 + u then x_0 = -u ∈ U, a contradiction).\n**Step 3 · Counterexample**\n\nU = span{(0, 1)}, x_0 = (1, 0), so L = {(1, t) : t ∈ R}, a line that misses the origin. 0 ∉ L; and (1,0) + (1,1) = (2,1) ∉ L, so it is not closed under addition.\n**Step 4 · What misclassification costs**\n\nIt wrongly invokes \"contains the zero vector\", \"closed under addition and scalar multiplication\", and the dimension formula for subspaces.\n**Step 5 · Correction**\n\nTreat it as an affine subspace — write it as x_0 + U, keep the support point x_0 apart from the direction space U, and for operations such as projection subtract x_0 first and add it back afterwards.\n\n**Checks**\n- Claim 1: with b = 0, f(x) = Ax is indeed linear; with b ≠ 0, f(0) ≠ 0.\n- Claim 2: with x_0 ∈ U, L = U; with x_0 ∉ U, 0 ∉ L.\n\n**Common mistakes**\n- Reciting the definitions without substituting the concrete object.\n- Counterexamples that give only a point and say nothing about the set or about closure.\n- Corrections that say \"make it affine\" without saying how.",
-   "design": {
-    "capability": "C1 + C3",
-    "cognitive": "Analysis + evaluation",
-    "knowledge_type": "Conceptual",
-    "judgment": "Interpretation judgment",
-    "ai_help": "An AI can recite the definitions but often never checks the two conditions f(0) and x_0 ∈ U; the student must apply the conditions to the concrete objects.",
-    "student_judgment": "Decide whether each defining condition holds for the object, and use a counterexample to show the cost of misclassification.",
-    "risks": "Quoting definitions without checking conditions; counterexamples that give a point but not a set; corrections that say 'make it affine' without saying how.",
-    "shortcut_audit": "Each claim needs a condition, a counterexample, a consequence and a correction; reciting definitions does not get there.",
-    "hidden_test": "If x_0 ∈ U, what is the relation between x_0 + U and U?"
-   },
-   "anchors": [
-    {
-     "key": "k1",
-     "label": "Condition for claim 1 to hold",
-     "hint": "Write it as an equation or one sentence",
-     "validator_params": {
-      "ignore_case": true,
-      "any_of": [
-       [
-        "b=0"
-       ],
-       [
-        "b",
-        "=0"
-       ],
-       [
-        "b",
-        "zero"
-       ],
-       [
-        "b",
-        "vanish"
-       ],
-       [
-        "b为零"
-       ],
-       [
-        "零向量",
-        "b"
-       ],
-       [
-        "b是零"
-       ]
-      ],
-      "missing": "The condition is b = 0: b must be the zero vector, otherwise f(0) = b ≠ 0.",
-      "not_any": [
-       [
-        "nonzero"
-       ],
-       [
-        "notzero"
-       ],
-       [
-        "非零"
-       ]
-      ]
-     }
-    },
-    {
-     "key": "k2",
-     "label": "Condition for claim 2 to hold",
-     "hint": "Write it as an equation or one sentence",
-     "validator_params": {
-      "ignore_case": true,
-      "any_of": [
-       [
-        "x0",
-        "∈u"
-       ],
-       [
-        "x_0",
-        "∈u"
-       ],
-       [
-        "x₀",
-        "∈u"
-       ],
-       [
-        "x0",
-        "inu"
-       ],
-       [
-        "x_0",
-        "inu"
-       ],
-       [
-        "x0",
-        "belongstou"
-       ],
-       [
-        "x_0",
-        "belongstou"
-       ],
-       [
-        "x0",
-        "在u中"
-       ],
-       [
-        "x0",
-        "属于u"
-       ],
-       [
-        "在u中"
-       ],
-       [
-        "属于u"
-       ]
-      ],
-      "missing": "The condition is x₀ ∈ U: the shift must itself be a vector of U.",
-      "not_any": [
-       [
-        "notinu"
-       ],
-       [
-        "≠u"
-       ],
-       [
-        "不在u中"
-       ],
-       [
-        "不属于u"
-       ]
-      ]
-     }
-    }
-   ],
-   "checks": [
-    {
-     "id": "c1",
-     "title": "Does translation keep it a subspace?",
-     "prompt": "Take U to be the x-axis (all vectors of the form (t, 0)). Give a translation x₀ such that the set x₀ + U does not contain the origin.",
-     "input_labels": {
-      "x0": "x₀"
-     }
-    }
-   ]
-  },
-  "P3": {
-   "title": "A general rule for changing coordinates",
-   "statement": "Let the input and the output both live in $\\mathbb{R}^2$, with coordinates written as column vectors. In the original coordinates (the standard basis) the linear map has matrix\n\n$$A = \\begin{bmatrix} 2 & 1 \\\\ 1 & 1 \\end{bmatrix}$$\n\nNow the input space is given a new basis: $B = (b_1, b_2) = ((1,0),(1,1))$; and so is the output space: $C = (c_1, c_2) = ((1,1),(0,1))$. Write\n\n$$S = \\begin{bmatrix} 1 & 1 \\\\ 0 & 1 \\end{bmatrix}, \\qquad T = \\begin{bmatrix} 1 & 0 \\\\ 1 & 1 \\end{bmatrix}$$\n\n- if $z$ are the coordinates of some input in the new basis $B$, then $Sz$ are the coordinates of that same input in the original basis;\n- likewise on the output side: $T$ converts coordinates in the new basis $C$ to the original coordinates.\n\nThe developer proposes that whenever a basis changes one can simply use the familiar formula $\\widehat{A} = S^{-1}AS$. But the software must handle inputs and outputs expressed in *different* new bases, and must not happen to work only for one particular pair of matrices.\n\nDesign a rule for the software that covers a general invertible change of basis: given $A$, $S$ and $T$, find the matrix $\\widehat{A}$ that represents the same map in the new bases; compute $\\widehat{A}$ for the given $A$, $S$, $T$; pick an input and verify that the original-coordinate route and the new-coordinate route agree; and explain under what condition $\\widehat{A} = S^{-1}AS$ holds.",
-   "delivery": "Submit a complete, self-consistent written solution; a conclusion without justification or verification counts as incomplete.",
-   "grading": [
-    "The general formula Â = T⁻¹AS, with an explanation of which side S and which side T act on",
-    "Compute Â from the given A, S, T, in a way that can be checked step by step",
-    "Pick an input and evaluate it along both the original-coordinate and the new-coordinate route, getting the same answer",
-    "State exactly when Â = S⁻¹AS applies"
-   ],
-   "solution": "**Conclusion**: the general rule is Â = T⁻¹ A S; the developer's Â = S⁻¹ A S holds only when input and output use the same change of basis (S = T).\n\n**Derivation**\n\n**Step 1 · Notation**\n\nIf z are the new input coordinates, the original input coordinates are Sz; A sends the original input to the original output; T⁻¹ converts the original output coordinates back to the new ones.\n**Step 2 · Formula**\n\nÂ z = T⁻¹ A (S z)  ⇒  Â = T⁻¹ A S.\n\n   S acts on the right (it changes the input basis), T⁻¹ acts on the left (it changes the output basis).\n**Step 3 · Substitute the given data**\n\nA = [[2, 1], [1, 1]], S = [[1, 1], [0, 1]], T = [[1, 0], [1, 1]], T⁻¹ = [[1, 0], [-1, 1]].\n\n   A S = [[2, 3], [1, 2]], so\n\n   Â = T⁻¹ A S = [[2, 3], [-1, -1]].\n\n**Step 4 · Independent check**\n\nTake z = (1, 0).\n   - New-coordinate route: Â z = (2, -1).\n   - Original-coordinate route: S z = (1, 0), A S z = (2, 1), T⁻¹ A S z = (2, -1).\n   The two routes agree.\n\n**Checks**\n- T Â = A S: T Â = [[1,0],[1,1]]·[[2,3],[-1,-1]] = [[2,3],[1,2]] = A S. ✓\n- Dimensions: S and T are both invertible (det S = 1, det T = 1), so Â is well defined.\n\n**When does it reduce to S⁻¹AS**\n- When input and output are the same vector space and the same change of basis is used on both sides (S = T), Â = S⁻¹ A S, which is a **similarity transformation**.\n- In general (S ≠ T) it is only an **equivalence**: the eigenvalues need not be preserved.\n\n**Common mistakes**\n- Writing Â = S⁻¹ A T or A S T⁻¹ (with the left and right factors swapped).\n- Computing T⁻¹ incorrectly.\n- Giving only the matrix and skipping the independent route check.",
+   "solution": "**Conclusion**: Claim 1 holds iff $b=0$; Claim 2 holds iff $x_0\\in U$.\n\n**Claim 1.** A linear map must send $0$ to $0$. Here $f(0)=b$, so $b\\ne0$ immediately breaks linearity. Additivity fails the same way: $f(x+y)=A(x+y)+b$ while $f(x)+f(y)=A(x+y)+2b$, a difference of $b$. Any nonzero $b$ is a witness.\n\n**Correction.** Treat $f$ as affine. It preserves affine combinations with coefficients summing to 1:\n$$f(\\lambda x+(1-\\lambda)y)=\\lambda f(x)+(1-\\lambda)f(y).$$\nGeneral linear combinations fail by $(\\alpha+\\beta-1)b$. If a downstream tool requires a linear map, use the homogeneous lift $\\tilde x=(x,1)$ and $H=\\begin{bmatrix}A&b\\\\0&1\\end{bmatrix}$, so $H\\tilde x=(Ax+b,1)$.\n\n**Claim 2.** A subspace must contain $0$. If $x_0\\notin U$, then $0\\notin x_0+U$: writing $0=x_0+u$ gives $x_0=-u\\in U$, a contradiction. If $x_0\\in U$, then $x_0+U=U$ because $U$ is closed under addition. With $U$ the $x$-axis, any $x_0=(a_1,a_2)$ with $a_2\\ne0$ is a witness; $(0,1)$ is one choice.\n\n**Correction.** Keep the support point and the direction apart: write the object as $x_0+U$, subtract $x_0$ before applying subspace operations, and add it back afterwards. Calling it affine is not enough; the operations must change.\n\n**Damage from misclassification.** Treating $f$ as linear wrongly invokes $f(0)=0$, superposition and $f(-x)=-f(x)$; treating $x_0+U$ as a subspace wrongly invokes the zero vector, closure, and the subspace dimension formula.",
    "design": {
     "capability": "C2 + C3",
     "cognitive": "Analysis + evaluation",
-    "knowledge_type": "Procedural + conceptual",
-    "judgment": "Process judgment + result judgment",
-    "ai_help": "An AI produces the formula but often applies S⁻¹AS without conditions; the student must check that the new matrix really represents the original map and state when the formula applies.",
-    "student_judgment": "Which side S and T act on; verify by an independent route; tell similarity apart from equivalence.",
-    "risks": "Writing Â = S⁻¹AT; computing T⁻¹ wrongly; asserting without verification.",
-    "shortcut_audit": "Formula, numbers, verification and condition are four independent items; copying the formula does not pass the verification or the condition.",
-    "hidden_test": "If S = T, what is the relation between Â and A?"
+    "knowledge_type": "Conceptual",
+    "judgment": "Interpretation judgment",
+    "ai_help": "An AI can recite the definitions; the student must test the concrete object and find the failing axiom, not just a keyword.",
+    "student_judgment": "b=0 and x0∈U are the exact conditions; both failures are witnessed by explicit vectors.",
+    "risks": "Quoting definitions without checking conditions; counterexamples that give a point but not a set; corrections that say 'make it affine' without saying how.",
+    "shortcut_audit": "Each claim needs a condition, a counterexample, a consequence and a correction; reciting definitions does not get there.",
+    "hidden_test": "Does a nonzero b always destroy linearity? If x0∈U, is x0+U equal to U? What operation changes when passing to the affine object?",
+    "maps_to": [
+     [
+      "State that Claim 1 holds exactly when b=0, using f(0)=b and the failure of additivity or homogeneity when b≠0.",
+      "k1"
+     ],
+     [
+      "State that Claim 2 holds exactly when x0∈U, using the zero-vector test (or closure under addition) when x0∉U.",
+      "k2"
+     ],
+     [
+      "Supply a nonzero b and an x0 outside the x-axis as witnesses; explain the affine correction (affine combinations, or the homogeneous lift), not only a rename.",
+      "k3"
+     ],
+     [
+      "Supply a nonzero b and an x0 outside the x-axis as witnesses.",
+      "k4"
+     ]
+    ]
    },
    "anchors": [
     {
      "key": "k1",
-     "label": "Â",
-     "hint": "Enter the numbers"
+     "label": "Exact condition for Claim 1",
+     "hint": "An equation or one short sentence."
     },
     {
      "key": "k2",
-     "label": "The z used for checking, plus the results of both routes",
-     "hint": "Fill in z, the original-coordinate result and the new-coordinate result — 3 vectors in total"
+     "label": "Exact condition for Claim 2",
+     "hint": "An equation or one short sentence."
+    },
+    {
+     "key": "k3",
+     "label": "A nonzero b that makes f nonlinear",
+     "hint": "Any nonzero two-component vector."
+    },
+    {
+     "key": "k4",
+     "label": "An x0 outside U (U is the x-axis)",
+     "hint": "Give a concrete 2-D counterexample point."
+    }
+   ],
+   "checks": []
+  },
+  "P3": {
+   "title": "A general rule for changing coordinates",
+   "statement": "Let input and output both live in $\\mathbb{R}^2$. In the standard basis a linear map has\n$$A=\\begin{bmatrix}2&1\\\\1&1\\end{bmatrix}.$$\nThe new input basis has change-of-basis matrix $S=\\begin{bmatrix}1&1\\\\0&1\\end{bmatrix}$: if $z$ are new input coordinates, $Sz$ are the original coordinates of the same input. The output side uses $T=\\begin{bmatrix}1&0\\\\1&1\\end{bmatrix}$: $T$ converts new output coordinates to original coordinates.\n\nDesign the general rule for the matrix $\\widehat A$ of the same map in the new bases. Compute $\\widehat A$ for this $A,S,T$. Choose a nonzero $z$, compute both routes in original coordinates, and verify they agree with $A S z$. Finally explain when $\\widehat A=S^{-1}AS$ holds, including the case where $A$ is singular.",
+   "delivery": "The general formula with the roles of S and T, the numerical 2×2 matrix A-hat, a nonzero z with the original-coordinate and new-coordinate routes (all three in original coordinates), and the condition for A-hat = S^-1 A S.",
+   "grading": [
+    "Derive A-hat = T^-1 A S, stating that S changes input coordinates on the right and T^-1 changes output coordinates on the left.",
+    "Compute A-hat = [[2,3],[-1,-1]] for the given data.",
+    "Choose a nonzero z and show both routes give the same original-coordinate vector A S z; a route that silently uses the wrong A-hat is not accepted.",
+    "State that A-hat=S^-1 A S holds when input and output use the same change of basis (S=T); this similarity remains valid for a singular fixed A, and an accidental equality for one special singular A does not replace the general condition."
+   ],
+   "solution": "**General rule.** If $z$ are new input coordinates, the original input is $Sz$. Apply $A$, then convert the original output back with $T^{-1}$:\n$$\\widehat A z=T^{-1}A(Sz)\\quad\\Longrightarrow\\quad \\widehat A=T^{-1}AS.$$\n$S$ acts on the right (input basis); $T^{-1}$ acts on the left (output basis).\n\n**Given data.** $T^{-1}=\\begin{bmatrix}1&0\\\\-1&1\\end{bmatrix}$ and $AS=\\begin{bmatrix}2&3\\\\1&2\\end{bmatrix}$, so\n$$\\widehat A=T^{-1}AS=\\begin{bmatrix}2&3\\\\-1&-1\\end{bmatrix}.$$\n\n**Path check.** Take $z=(1,0)$. Original route: $Sz=(1,0)$, then $ASz=(2,1)$. New route: $\\widehat A z=(2,-1)$ in new output coordinates, and $T(2,-1)=(2,1)$ in original coordinates. Both routes give the same original-coordinate vector $ASz=(2,1)$. A correct check compares the two routes in the same coordinate system; comparing a new-coordinate result with an original-coordinate result is a mismatch.\n\n**When the familiar formula holds.** When input and output use the same change of basis, $S=T$, the rule becomes $\\widehat A=S^{-1}AS$, a similarity transformation. This remains valid for a singular fixed $A$; invertibility is required of $S$ and $T$, not of $A$. In general $S\\ne T$ gives an equivalence, and eigenvalues need not be preserved.",
+   "design": {
+    "capability": "C3 + C4",
+    "cognitive": "Analysis + evaluation",
+    "knowledge_type": "Procedural + conceptual",
+    "judgment": "Process judgment + result judgment",
+    "ai_help": "An AI can produce the formula T^-1 A S but often compares a new-coordinate result with an original-coordinate one, or drops the S=T condition.",
+    "student_judgment": "The student must use their own A-hat, compare both routes in the same coordinates, and explain the similarity condition.",
+    "risks": "Writing Â = S⁻¹AT; computing T⁻¹ wrongly; asserting without verification.",
+    "shortcut_audit": "Formula, numbers, verification and condition are four independent items; copying the formula does not pass the verification or the condition.",
+    "hidden_test": "What changes when S≠T? Does a singular A break the similarity formula when S=T? What if the chosen z makes a wrong A-hat accidentally agree on one component?",
+    "maps_to": [
+     [
+      "Derive A-hat = T^-1 A S, stating that S changes input coordinates on the right and T^-1 changes output coordinates on the left.",
+      "k1"
+     ],
+     [
+      "Compute A-hat = [[2,3],[-1,-1]] for the given data.",
+      "k1"
+     ],
+     [
+      "Choose a nonzero z and show both routes give the same original-coordinate vector A S z; a route that silently uses the wrong A-hat is not accepted.",
+      "k2"
+     ],
+     [
+      "State that A-hat=S^-1 A S holds when input and output use the same change of basis (S=T); this similarity remains valid for a singular fixed A, and an accidental equality for one special singular A does not replace the general condition.",
+      "k2"
+     ]
+    ]
+   },
+   "anchors": [
+    {
+     "key": "k1",
+     "label": "A-hat",
+     "hint": "Enter the 2×2 matrix; fractions are accepted."
+    },
+    {
+     "key": "k2",
+     "label": "z and the two routes, all in original coordinates",
+     "hint": "Fill z, then the original-coordinate result of A S z, then the result of T A-hat z. All three are 2-D vectors."
     }
    ],
    "checks": []
   },
   "P4": {
    "title": "Can an error score define a genuine geometry?",
-   "statement": "A prediction system wants to measure how well a model performs with a two-dimensional error $e=(e_1,e_2)$. The two error components are correlated, so the team tries a quadratic score\n\n$$s_\\rho(e) = \\sqrt{e^{T} M_\\rho e}, \\qquad M_\\rho = \\begin{bmatrix} 1 & \\rho \\\\ \\rho & 1 \\end{bmatrix}$$\n\nThe team sets three requirements:\n\n- when the absolute components are equal, errors whose components have the same sign should be punished more than errors whose components have opposite signs;\n- the scores of different models must come from a legitimate mathematical norm, so that they define consistent distances and angles;\n- the scoring rule must apply to every two-dimensional error, not only to the test samples.\n\nThe team currently takes $\\rho=1$, arguing that \"the stronger the correlation, the better it reflects the relation between the two components\". Separately, a business requirement states that the $\\rho$ finally adopted must lie in $[0.5, 0.8]$.\nThe errors of two candidate models are $e_A=(1,1)$ and $e_B=(1.5,0)$.\n\nProduce a mathematical scheme that the system can adopt for real use: decide whether the current scheme meets all the requirements and justify your verdict; determine the condition under which the score becomes a legitimate norm, and choose a workable value from the business range; compare the two models under the new score and under the ordinary Euclidean norm; and explain the mathematical reason why the new score changes the ranking, plus what still has to be settled before deploying it.",
-   "delivery": "Submit a complete, self-consistent written solution; a conclusion without justification or verification counts as incomplete.",
+   "statement": "A prediction system scores a 2-D error $e=(e_1,e_2)$ by\n$$s_\\rho(e)=\\sqrt{e^TM_\\rho e},\\qquad M_\\rho=\\begin{bmatrix}1&\\rho\\\\\\rho&1\\end{bmatrix}.$$\nThe score must be a genuine norm on every 2-D error, and the adopted $\\rho$ must lie in the business range $[0.5,0.8]$. The current choice is $\\rho=1$, justified by \"stronger correlation is better\". Two models have errors $e_A=(1,1)$ and $e_B=(1.5,0)$.\n\nDecide whether $\\rho=1$ is valid and give a witness; choose a workable $\\rho$ from the range; compute both scores and compare with the Euclidean ranking; explain the mathematical cause of the ranking change; and name one concrete unit or business penalty factor that must be settled before deployment.",
+   "delivery": "The invalidity witness for rho=1, a chosen rho in [0.5,0.8], the two scores computed from that rho, the Euclidean comparison, the cross-term explanation, and one concrete deployment premise.",
    "grading": [
-    "Decide that ρ=1 fails positive definiteness, and give a non-zero vector e with eᵀM_1e=0 (the student chooses e; it is checked against that choice)",
-    "Give the positive definiteness condition |ρ|<1 and choose a workable ρ in [0.5,0.8] (the student chooses ρ; it is checked against that choice)",
-    "Compute both models under the new score and under the Euclidean norm, and show that the rankings are opposite",
-    "Explain why the ranking changes (the cross term) and what has to be settled before use"
+    "Show that rho=1 fails positive definiteness with a nonzero e satisfying e^T M_1 e=0.",
+    "Give the condition |rho|<1 and choose a rho in [0.5,0.8].",
+    "Compute the two scores from the chosen rho, compare with the Euclidean ranking, and explain the reversal through the cross term.",
+    "Name one concrete unit, scaling, or business penalty factor that must be fixed before deployment."
    ],
-   "solution": "**Conclusion**: ρ = 1 is invalid (the matrix is positive semidefinite but not positive definite); the validity condition is |ρ| < 1; inside the business range [0.5, 0.8] one may take ρ = 0.6. Under the new score B is better, under the Euclidean norm A is better. The first requirement (\"same sign punished harder\") does hold for ρ > 0, but it cannot replace positive definiteness.\n\n**Derivation**\n\n**Step 1 · Complete the square**\n\neᵀ M_ρ e = e_1² + 2ρ e_1 e_2 + e_2² = (e_1 + ρ e_2)² + (1 - ρ²) e_2².\n\n**Step 2 · Positive definiteness**\n\nM_ρ is positive definite ⇔ 1 > 0 and det(M_ρ) = 1 - ρ² > 0 ⇔ **|ρ| < 1**.\n\n**Step 3 · Why ρ = 1 fails**\n\nHere eᵀ M_1 e = (e_1 + e_2)². Take e = (1, -1) ≠ 0 and the value is 0, violating positive definiteness. It is only positive semidefinite and cannot induce a norm.\n\n**Step 4 · A workable choice**\n\nTake ρ = 0.6 (inside [0.5, 0.8]),\n\n   M = [[1, 0.6], [0.6, 1]].\n\n**Step 5 · Compare the two models**\n\n- e_A = (1, 1): e_Aᵀ M e_A = 1 + 1.2 + 1 = 3.2, s(e_A) = √3.2 ≈ 1.789.\n   - e_B = (1.5, 0): e_Bᵀ M e_B = 2.25, s(e_B) = 1.5.\n   Under the new score **B is better** (1.5 < 1.789).\n   - Euclidean norm: ‖e_A‖ = √2 ≈ 1.414, ‖e_B‖ = 1.5, so **A is better**.\n\n**Step 6 · Why the ranking changes**\n\nThe new score contains the cross term 2ρ e_1 e_2, so the two components are no longer punished as independent squares; the eigen-directions of M differ from the coordinate axes, the \"punishment\" is direction-dependent, and the relative sizes of the two error vectors change.\n\n**Checks**\n- det(M_0.6) = 1 - 0.36 = 0.64 > 0 and the diagonal entry 1 > 0, so it is positive definite. ✓\n- Both norms are non-negative; the ranking of e_A and e_B reverses between the two metrics.\n\n**Still to be settled before use**\n- What ρ means for the business (strength of correlation? direction of punishment?); one cannot take 1 just because \"bigger is more correlated\".\n- Whether the score should be aligned with the task's own goal (e.g. which component matters more).\n- Whether the errors should be normalised so that units do not distort the score.\n\n**Common mistakes**\n- Treating positive semidefinite as positive definite and calling ρ = 1 \"almost a norm\".\n- Computing numbers without checking validity.\n- Choosing ρ outside the business range [0.5, 0.8].",
+   "solution": "**Validity.** Complete the square:\n$$e^TM_\\rho e=e_1^2+2\\rho e_1e_2+e_2^2=(e_1+\\rho e_2)^2+(1-\\rho^2)e_2^2.$$\n$M_\\rho$ is positive definite iff $1-\\rho^2>0$, i.e. $|\\rho|<1$. At $\\rho=1$, $e^TM_1e=(e_1+e_2)^2$, and $e=(1,-1)\\ne0$ gives $0$; the form is only positive semidefinite and does not define a norm.\n\n**A workable choice.** Any $\\rho\\in[0.5,0.8]$ works, for example $\\rho=0.7$. The argument below is general, so the grade does not depend on a particular value.\n\n**Scores.** For $\\rho\\in(0,1)$,\n$$s(e_A)=\\sqrt{2+2\\rho},\\qquad s(e_B)=1.5.$$\nSince $\\rho\\ge0.5$ gives $2+2\\rho\\ge3>2.25$, model B has the smaller new score. Under the Euclidean norm, $\\|e_A\\|=\\sqrt2\\approx1.414<1.5=\\|e_B\\|$, so A is better. The rankings are opposite.\n\n**Why the ranking changes.** The cross term $2\\rho e_1e_2$ rewards opposite-sign errors and penalizes same-sign errors; $M_\\rho$ has eigen-directions along $(1,1)$ and $(1,-1)$ with eigenvalues $1+\\rho$ and $1-\\rho$. The score is direction-dependent, so two errors that compare one way in independent squares can compare the other way here.\n\n**Deployment premise.** Fix the physical unit and scale of $e_1$ and $e_2$ (or the business penalty ratio between them). The cross term mixes the two components; if their units differ, the numerical score is not meaningful and $\\rho$ cannot be interpreted as a pure correlation strength.",
    "design": {
-    "capability": "C1 + C5",
+    "capability": "C2 + C4",
     "cognitive": "Evaluation + creation",
     "knowledge_type": "Conceptual + procedural",
     "judgment": "Method judgment + result judgment",
-    "ai_help": "An AI can complete the square and test positive definiteness, and it can compute the numbers; but it often calls ρ=1 'almost a norm' or simply ignores positive definiteness.",
-    "student_judgment": "What to do when a business requirement conflicts with mathematical validity; which condition decides validity; what a change of ranking means.",
+    "ai_help": "An AI can compute scores but often treats positive semidefinite as a norm, or reports a ranking without checking the validity condition.",
+    "student_judgment": "rho=1 is only semidefinite; the chosen rho must be valid; the cross term explains the ranking reversal; a unit/penalty premise remains.",
     "risks": "Computing numbers without checking validity; treating positive semidefinite as positive definite; choosing ρ outside the range.",
     "shortcut_audit": "Verdict, condition, comparison and explanation are four independent items; copying numbers does not pass the verdict or the explanation.",
-    "hidden_test": "With ρ=-0.6, does the ranking of e_A and e_B change?"
+    "hidden_test": "What if rho is negative? Does the ranking reversal depend on rho=0.6? What if e1 and e2 have different units?",
+    "maps_to": [
+     [
+      "Show that rho=1 fails positive definiteness with a nonzero e satisfying e^T M_1 e=0.",
+      "k1"
+     ],
+     [
+      "Give the condition |rho|<1 and choose a rho in [0.5,0.8].",
+      "k2"
+     ],
+     [
+      "Compute the two scores from the chosen rho, compare with the Euclidean ranking, and explain the reversal through the cross term.",
+      "k3"
+     ],
+     [
+      "Name one concrete unit, scaling, or business penalty factor that must be fixed before deployment.",
+      "k3"
+     ]
+    ]
    },
    "anchors": [
     {
      "key": "k1",
-     "label": "Your reason for rejecting ρ=1 (one concrete e)",
-     "hint": "Give a non-zero error vector"
+     "label": "A nonzero e showing rho=1 is not positive definite",
+     "hint": "Any nonzero vector with zero score at rho=1."
     },
     {
      "key": "k2",
-     "label": "The ρ you choose",
-     "hint": "Pick one inside the business range"
+     "label": "Your chosen rho",
+     "hint": "Choose one value in the business range [0.5, 0.8]."
     },
     {
      "key": "k3",
      "label": "Scores of the two models",
-     "hint": "Compute them with the ρ you chose"
+     "hint": "Compute both with the rho you chose; sqrt() and fractions are accepted.",
+     "labels": [
+      "s(eA)",
+      "s(eB)"
+     ]
     }
    ],
    "checks": []
   },
   "P5": {
    "title": "Design a closest-point projection module that really works",
-   "statement": "A data system has to map 3-D vectors into the subspace spanned by two feature directions. The goal is not to output any vector of that subspace, but the one closest to the input vector.\n\nThe feature directions form the matrix\n\n$$B = \\begin{bmatrix} 1 & 1 \\\\ 0 & 1 \\\\ 1 & 0 \\end{bmatrix}, \\qquad U = \\operatorname{span}\\{b_1, b_2\\}$$\n\nand the input vector is $x = (1,2,0)$.\n\nAn existing implementation uses $BB^{T}x$ directly as the projection, but the system has not verified that this formula works for arbitrary feature directions.\nDesign a reusable mathematical scheme for the module and use the given data to show: how to compute the closest point for a general full-column-rank matrix $B$; what the result and the residual are; why it really is the closest point; when $BB^{T}$ can serve as the projection matrix, and how the implementation must change in general. State the conditions under which your formula holds, and say what you rely on to decide that the projection meets the task's requirements.",
-   "delivery": "Submit a complete, self-consistent written solution; a conclusion without justification or verification counts as incomplete.",
+   "statement": "A data system maps 3-D vectors into $U=\\operatorname{span}\\{b_1,b_2\\}$ with\n$$B=\\begin{bmatrix}1&1\\\\0&1\\\\1&0\\end{bmatrix},\\qquad x=(1,2,0).$$\nThe goal is the closest point in $U$, not just any vector of $U$. An existing implementation returns $BB^Tx$ directly.\n\nDesign a reusable scheme for a general full-column-rank $B$: give the projection formula and its conditions; compute $p$ and the residual $r$ for the given data; prove that $p$ is really the closest point; explain when $BB^T$ is the projection matrix and how a general implementation must change. State what you rely on to decide that the finite numerical check does not by itself prove the general claim.",
+   "delivery": "The general formula with its conditions, p and r for the given data (4 decimals or fractions), a minimality argument, the condition on BB^T, and the general implementation change. Use the validation card to refute the BB^T answer with a point in U.",
    "grading": [
-    "The projection formula for general full-column-rank B, P=B(BᵀB)⁻¹Bᵀ, and its conditions",
-    "p and the residual r for the given data",
-    "A proof of closest-point minimality (the residual is orthogonal to the whole subspace)",
-    "When BBᵀ applies, and how a general implementation must change (may be illustrated with any example that does or does not satisfy the condition)"
+    "State P=B(B^T B)^{-1}B^T for full-column-rank B, with the orthogonality condition B^T(x-p)=0.",
+    "Compute p=(4/3,5/3,-1/3) and r=(-1/3,1/3,1/3), keeping at least 4 decimals or exact fractions.",
+    "Prove minimality for every y in U, not only for a few sampled points.",
+    "Explain that $BB^T$ is the projection matrix only when $B^TB=I$ (orthonormal columns); a general full-column-rank implementation needs $(B^TB)^{-1}$ or prior orthogonalization."
    ],
-   "solution": "**Conclusion**: the general formula is P = B(BᵀB)⁻¹Bᵀ (B of full column rank); here p = (4/3, 5/3, -1/3), r = (-1/3, 1/3, 1/3) and Bᵀr = 0; BBᵀ is a projection matrix only when the columns of B are orthonormal.\n\n**Derivation**\n\n**Step 1 · Parametrise the projection**\n\np = Bλ ∈ U and the residual is r = x - Bλ.\n**Step 2 · Closest-point condition**\n\nr must be orthogonal to all of U, i.e. Bᵀ(x - Bλ) = 0.\n**Step 3 · Solve for λ**\n\nBᵀBλ = Bᵀx. Since B has full column rank, BᵀB is invertible, so λ = (BᵀB)⁻¹Bᵀx.\n**Step 4 · Projection matrix**\n\np = B(BᵀB)⁻¹Bᵀ x  ⇒  P = B(BᵀB)⁻¹Bᵀ.\n\n**Step 5 · Substitute the data**\n\nB = [[1, 1], [0, 1], [1, 0]], BᵀB = [[2, 1], [1, 2]], inverse = (1/3)[[2, -1], [-1, 2]], Bᵀx = (1, 3).\n\n   λ = (1/3)(2·1 - 1·3, -1·1 + 2·3) = (-1/3, 5/3).\n\n   p = Bλ = (4/3, 5/3, -1/3), r = x - p = (-1/3, 1/3, 1/3).\n\n**Step 6 · Proof of minimality**\n\nFor any y = Bμ ∈ U,\n\n   ‖x - y‖² = ‖(x - p) + (p - y)‖² = ‖x - p‖² + ‖p - y‖² + 2⟨x - p, p - y⟩.\n\n   Since x - p ⊥ U and p - y ∈ U, the cross term vanishes, so ‖x - y‖² ≥ ‖x - p‖², with equality only for y = p.\n\n**Checks**\n- Bᵀr = (1·(-1/3) + 0 + 1·(1/3), 1·(-1/3) + 1·(1/3) + 0) = (0, 0). ✓\n- Pythagoras: ‖x‖² = 5, ‖p‖² = 14/3, ‖r‖² = 1/3, and 14/3 + 1/3 = 5. ✓\n- P² = P and Pᵀ = P (check by direct substitution).\n\n**When BBᵀ can be used**\n- Only when the columns of B are **orthonormal** (BᵀB = I) is P = B Bᵀ.\n- Orthogonal but not unit columns: P = B diag(1/‖b_i‖²) Bᵀ.\n- Non-orthogonal columns: you must use B(BᵀB)⁻¹Bᵀ; in general BBᵀ is not a projection matrix (it fails the idempotence and symmetry properties of a projection).\n\n**Common mistakes**\n- Dropping (BᵀB)⁻¹ and writing BBᵀx directly.\n- Computing p but never checking that the residual is orthogonal.\n- Losing the full-column-rank condition.",
+   "solution": "**Formula and conditions.** For $B$ of full column rank, $B^TB$ is invertible. The closest point is\n$$p=B(B^TB)^{-1}B^Tx,\\qquad P=B(B^TB)^{-1}B^T.$$\nThe condition is $B^T(x-p)=0$: the residual is orthogonal to every column of $B$.\n\n**Given data.** $B^TB=\\begin{bmatrix}2&1\\\\1&2\\end{bmatrix}$, $(B^TB)^{-1}=\\frac13\\begin{bmatrix}2&-1\\\\-1&2\\end{bmatrix}$, $B^Tx=(1,3)$, so $\\lambda=(-1/3,5/3)$ and\n$$p=(4/3,\\ 5/3,\\ -1/3),\\qquad r=x-p=(-1/3,\\ 1/3,\\ 1/3).$$\nCheck: $B^Tr=(0,0)$, and $\\|x\\|^2=5=\\|p\\|^2+\\|r\\|^2=14/3+1/3$.\n\n**Minimality.** For any $y=B\\mu\\in U$,\n$$\\|x-y\\|^2=\\|(x-p)+(p-y)\\|^2=\\|x-p\\|^2+\\|p-y\\|^2+2\\langle x-p,p-y\\rangle.$$\nThe cross term vanishes because $x-p\\perp U$ and $p-y\\in U$. Hence $\\|x-y\\|^2\\ge\\|x-p\\|^2$, with equality only at $y=p$. This is a proof for the whole subspace, not a finite sample.\n\n**When BB^T works.** $BB^T$ is a projection matrix only when $B^TB=I$ (orthonormal columns); in that case $(BB^T)^2=BB^T$. With orthogonal but non-unit columns use $B\\operatorname{diag}(1/\\|b_i\\|^2)B^T$; with non-orthogonal columns use the full formula. For the given $B$, the implementation's $\\tilde p=BB^Tx=(4,3,1)$ lies in $U$ (it equals $b_1+3b_2$), but its residual $x-\\tilde p=(-3,-1,-1)$ is not orthogonal to $U$: $B^T(x-\\tilde p)=(-4,-4)\\ne0$. The point $q=(1,1,0)\\in U$ has squared distance $1$ from $x$, while $\\tilde p$ has squared distance $11$. A single point already refutes the implementation, but the general proof above is what establishes the formula.",
    "design": {
-    "capability": "C3 + C5",
+    "capability": "C2 + C4",
     "cognitive": "Analysis + creation",
     "knowledge_type": "Procedural + conceptual",
     "judgment": "Process judgment + result judgment",
-    "ai_help": "An AI can give the projection formula, but it often treats BBᵀ as a universal projection matrix and never checks that the residual is orthogonal; the student must use the conditions and verify.",
-    "student_judgment": "The conditions under which the formula holds; use orthogonality of the residual to prove minimality; recognise the limits of BBᵀ.",
+    "ai_help": "An AI can write the projection formula but often omits (B^T B)^{-1} or claims BB^T is a projection because it looks symmetric.",
+    "student_judgment": "The student must prove minimality for the whole subspace and give a genuine counterexample to the BB^T implementation.",
     "risks": "Dropping (BᵀB)⁻¹; computing p without checking the residual; treating BBᵀx as a general formula.",
     "shortcut_audit": "Formula, numbers, proof and conditions are four independent items; copying the result does not pass the proof or the conditions.",
-    "hidden_test": "If the columns of B are orthogonal but not unit length, is BBᵀ still a projection matrix?"
+    "hidden_test": "What changes if B has orthonormal columns? If B is rank-deficient? Does a point q closer than BB^T x prove the general formula?",
+    "maps_to": [
+     [
+      "State P=B(B^T B)^{-1}B^T for full-column-rank B, with the orthogonality condition B^T(x-p)=0.",
+      "k1"
+     ],
+     [
+      "Compute p=(4/3,5/3,-1/3) and r=(-1/3,1/3,1/3), keeping at least 4 decimals or exact fractions.",
+      "k2"
+     ],
+     [
+      "Prove minimality for every y in U, not only for a few sampled points.",
+      "c1"
+     ],
+     [
+      "Explain that $BB^T$ is the projection matrix only when $B^TB=I$ (orthonormal columns); a general full-column-rank implementation needs $(B^TB)^{-1}$ or prior orthogonalization.",
+      "c1"
+     ]
+    ]
    },
    "anchors": [
     {
      "key": "k1",
      "label": "Projection p",
-     "hint": "Give the result"
+     "hint": "At least 4 decimals or an exact fraction; sqrt() and fractions are accepted."
     },
     {
      "key": "k2",
      "label": "Residual r",
-     "hint": "Give the result"
+     "hint": "r = x - p; at least 4 decimals or an exact fraction."
     }
    ],
    "checks": [
     {
      "id": "c1",
-     "title": "Take another point in the plane and see which is closer to x",
-     "prompt": "Take another point q in the plane spanned by B (not p) and enter it.",
+     "title": "A point in U closer than BB^T x",
+     "prompt": "The implementation returns $\\tilde p=BB^Tx$. Give a point $q\\in U$ with $\\|x-q\\|<\\|x-\\tilde p\\|$, thereby refuting the implementation. You choose q; it does not have to be the optimal p.",
      "input_labels": {
-      "q": "q"
+      "q": "A point q in U"
      }
     }
    ]
   },
   "P6": {
    "title": "What happens to orthogonalisation when directions are redundant?",
-   "statement": "A feature-processing module receives a number of vectors and uses the Gram–Schmidt method to build an orthonormal basis of the space they span.\n\nOn one run the system receives\n\n$$b_1 = (1,1,0), \\qquad b_2 = (1,0,1), \\qquad b_3 = (2,1,1)$$\n\nThe developers notice that while processing the third vector, after subtracting the projections onto the first two directions the remaining vector becomes the zero vector; the program then tries to normalise it, and fails.\nDesign an orthogonalisation procedure that copes with redundant input directions and use this input to show: which step goes wrong, and what an orthonormal basis of the space spanned by the original vectors is. Then explain what a zero residual means and why normalising must not continue. Finally replace $b_3$ by $b_3' = (2,2,1)$ and say whether the original procedure still applies, and what happens to the dimension of the spanned space.",
-   "delivery": "Submit a complete, self-consistent written solution; a conclusion without justification or verification counts as incomplete.",
+   "statement": "A feature module receives\n$$b_1=(1,1,0),\\qquad b_2=(1,0,1),\\qquad b_3=(2,1,1)$$\nand runs Gram–Schmidt. While processing the third vector the program tries to normalise a vector and fails, because it attempts to divide by zero.\n\nDiagnose which step fails and why; give an orthonormal basis of the space spanned by the original vectors (a sign flip is allowed); explain what the failed normalisation means and how the procedure must handle it. Then replace $b_3$ by $b_3'=(2,2,1)$ and give the new orthonormal basis and the new dimension.",
+   "delivery": "The Gram–Schmidt values, the orthonormal basis of the original span, the meaning of the failed normalisation and its handling, and the new basis and dimension after replacing b3.",
    "grading": [
-    "The Gram–Schmidt process, identifying at which step the zero residual appears",
-    "An orthonormal basis of the space spanned by the original vectors",
-    "The meaning of a zero residual (a redundant direction, which cannot be normalised) and how to handle it",
-    "The orthogonalisation result for b_3' and the change of dimension (2 → 3)"
+    "Carry out Gram–Schmidt and locate the failing step; the residual there is zero because the third direction is redundant.",
+    "Give an orthonormal basis of the original span of dimension 2, with at least 4 decimals or exact sqrt() expressions.",
+    "Explain that a zero residual means a redundant direction: the zero vector cannot be normalised and must be skipped, not put into the basis.",
+    "For b3'=(2,2,1), give e3'=(-1,1,1)/sqrt3 and the dimension change 2→3."
    ],
-   "solution": "**Conclusion**: b_3 = b_1 + b_2 is a redundant direction, its Gram–Schmidt residual is 0, and it cannot be normalised; the original vectors have an orthonormal basis of only two vectors. With b_3' = (2, 2, 1) the residual is non-zero and the dimension rises from 2 to 3.\n\n**Derivation**\n\n**Step 1 · First direction**\n\nu_1 = b_1 = (1, 1, 0), e_1 = (1, 1, 0)/√2.\n\n**Step 2 · Second direction**\n\n⟨b_2, e_1⟩ = (1·1 + 0·1 + 1·0)/√2 = 1/√2, projection = (1/2)(1, 1, 0) = (1/2, 1/2, 0).\n\n   u_2 = b_2 - projection = (1/2, -1/2, 1), ‖u_2‖ = √6/2, e_2 = (1, -1, 2)/√6.\n\n**Step 3 · Third direction**\n\nb_3 = (2, 1, 1) = b_1 + b_2 already lies in span{b_1, b_2}, so the residual is\n\n   u_3 = b_3 - proj_{span{e_1,e_2}}(b_3) = 0.\n\n**Step 4 · What a zero residual means**\n\nb_3 is linearly dependent on the earlier vectors — a redundant direction. Normalising the zero vector is undefined (0/0), so the program must **skip** it rather than continue.\n\n**Step 5 · An orthonormal basis of the original vectors**\n\n{ (1, 1, 0)/√2, (1, -1, 2)/√6 }, spanning a space of dimension **2**.\n\n**Step 6 · Replacing b_3 by b_3' = (2, 2, 1)**\n\nIt is not in span{b_1, b_2}.\n\n   ⟨b_3', e_1⟩ = 4/√2 = 2√2, projection = (2, 2, 0).\n   ⟨b_3', e_2⟩ = (2 - 2 + 2)/√6 = 2/√6, projection = (1/3, -1/3, 2/3).\n   u_3' = (2, 2, 1) - (2, 2, 0) - (1/3, -1/3, 2/3) = (-1/3, 1/3, 1/3).\n   ‖u_3'‖ = 1/√3, e_3' = (-1, 1, 1)/√3.\n\n   The new orthonormal basis is {e_1, e_2, e_3'}, spanning a space of dimension **3** (an orthonormal basis of R³).\n\n**Checks**\n- e_1 ⊥ e_2: 1·1 + 1·(-1) + 0·2 = 0. ✓\n- Residual of b_3': check that (-1/3, 1/3, 1/3) is orthogonal to both e_1 and e_2.\n- Dimension: the original vectors have rank 2; after the replacement the rank is 3.\n\n**Common mistakes**\n- Continuing to normalise a zero residual (division by zero).\n- Putting the zero vector into the orthonormal basis.\n- Keeping the conclusion \"dimension 2\" after replacing b_3.",
+   "solution": "**Step 1.** $u_1=b_1=(1,1,0)$, $e_1=(1,1,0)/\\sqrt2$.\n\n**Step 2.** $\\langle b_2,e_1\\rangle=1/\\sqrt2$, projection $(1/2,1/2,0)$, so $u_2=(1/2,-1/2,1)$ and $e_2=(1,-1,2)/\\sqrt6$.\n\n**Step 3.** $b_3=(2,1,1)=b_1+b_2$ is already in the span of $b_1,b_2$. Subtracting its projections gives the zero vector, so normalising it would divide by zero. The correct procedure skips a zero residual and does not add a zero vector to the basis; a redundant direction changes neither the span nor the dimension.\n\n**Orthonormal basis.** $\\{(1,1,0)/\\sqrt2,\\ (1,-1,2)/\\sqrt6\\}$, spanning a 2-D space.\n\n**Replacement.** $b_3'=(2,2,1)$ is not in the span. Its projections are $(2,2,0)$ and $(1/3,-1/3,2/3)$, so\n$$u_3'=b_3'-(2,2,0)-(1/3,-1/3,2/3)=(-1/3,1/3,1/3),$$\nand $e_3'=(-1,1,1)/\\sqrt3$. The new basis $\\{e_1,e_2,e_3'\\}$ spans $\\mathbb{R}^3$, so the dimension rises from 2 to 3.\n\n**Checks.** $e_1\\perp e_2$ and $e_3'$ is orthogonal to both; the original rank is 2 and the new rank is 3.",
    "design": {
-    "capability": "C3 + C4",
+    "capability": "C2 + C3",
     "cognitive": "Application + analysis",
     "knowledge_type": "Procedural + conceptual",
     "judgment": "Process judgment",
-    "ai_help": "An AI can run Gram–Schmidt, but it often errors out on a zero residual or keeps normalising; the student must recognise the redundant direction and explain the dimension.",
-    "student_judgment": "A zero residual means linear dependence; take only non-zero residuals into the orthonormal basis; re-judge the dimension after the replacement.",
+    "ai_help": "An AI can run Gram–Schmidt but often normalises the zero residual or keeps a zero vector in the basis.",
+    "student_judgment": "The zero residual marks a redundant direction; the basis has only two vectors; replacing b3 raises the dimension to 3.",
     "risks": "Normalising the zero vector; letting the zero vector into the basis; getting the dimension wrong.",
     "shortcut_audit": "Process, basis, meaning and replacement are four independent items; copying the result does not pass the explanation.",
-    "hidden_test": "If b_3 were a multiple of b_1, what would the dimension be?"
+    "hidden_test": "What if the zero vector is included in the basis? What if b3' is a multiple of b1+b2? Does a sign flip of a basis vector matter?",
+    "maps_to": [
+     [
+      "Carry out Gram–Schmidt and locate the failing step; the residual there is zero because the third direction is redundant.",
+      "c1"
+     ],
+     [
+      "Give an orthonormal basis of the original span of dimension 2, with at least 4 decimals or exact sqrt() expressions.",
+      "k1"
+     ],
+     [
+      "Explain that a zero residual means a redundant direction: the zero vector cannot be normalised and must be skipped, not put into the basis.",
+      "k1"
+     ],
+     [
+      "For b3'=(2,2,1), give e3'=(-1,1,1)/sqrt3 and the dimension change 2→3.",
+      "k2"
+     ],
+     [
+      "For b3'=(2,2,1), give the dimension change 2→3.",
+      "k3"
+     ]
+    ]
    },
    "anchors": [
     {
      "key": "k1",
      "label": "An orthonormal basis of the original vectors",
-     "hint": "Enter one basis vector per column (a sign flip is allowed)"
+     "hint": "Exactly two vectors, one per row; a sign flip is allowed. Use 4 decimals or sqrt()."
     },
     {
      "key": "k2",
-     "label": "The basis vector added after the replacement",
-     "hint": "Enter only the new one"
+     "label": "The new basis vector added after the replacement",
+     "hint": "Only the new vector; a sign flip is allowed. Use 4 decimals or sqrt()."
     },
     {
      "key": "k3",
      "label": "How the dimension changes",
-     "hint": "Two integers"
+     "hint": "Two integers.",
+     "labels": [
+      "original dimension",
+      "new dimension"
+     ]
     }
    ],
    "checks": [
     {
      "id": "c1",
-     "title": "b₃ is a combination of the first two directions",
-     "prompt": "Write b₃ as a combination of b₁ and b₂ and enter the two coefficients (λ₁, λ₂ in b₃ = λ₁b₁ + λ₂b₂).",
+     "title": "b3 as a combination of the first two directions",
+     "prompt": "Write $b_3$ as $\\lambda_1 b_1+\\lambda_2 b_2$ and enter the two coefficients.",
      "input_labels": {
-      "lam": "λ₁, λ₂"
+      "lam": "lambda1, lambda2"
      }
     }
    ]
   },
   "P7": {
    "title": "Does the affine map used for image registration change distances?",
-   "statement": "An image-registration module aligns one image to another with the affine map $f(x) = Ax + b$, where\n\n$$A = \\begin{bmatrix} 1 & 1 \\\\ 0 & 1 \\end{bmatrix}, \\qquad b = (0, 1).$$\n\nDownstream the alignment is judged by \"the distance between two points before and after registration\", so the software must first know whether $f$ changes distances between points.\n\nAnswer three things:\n\n1. give two different points $x$, $y$ whose distance after registration differs from the distance before;\n2. state exactly what $f$ requires of $A$ in order to preserve distances, and say whether $b$ plays any part;\n3. give one matrix $A$ ($2\\times 2$) that meets the requirement, and explain why it preserves distances.",
-   "delivery": "Fill the three boxes with: a pair of points, one sentence, and a 2×2 matrix. Item 2 must state the condition on A precisely.",
+   "statement": "An image-registration module uses $f(x)=Ax+b$ with\n$$A=\\begin{bmatrix}1&1\\\\0&1\\end{bmatrix},\\qquad b=(0,1).$$\nThe downstream check asks whether registration changes distances between points. Give two different points $x,y$ whose distance changes, with a one-sentence explanation of what that shows; state exactly what $A$ must satisfy for $f$ to preserve all distances and what role $b$ plays; give one $2\\times2$ matrix $A$ that preserves distances and say why. Any rotation, reflection or the identity is acceptable.",
+   "delivery": "Fill the pair of points, the condition sentence, and the 2×2 preserving matrix; a short reason for the distance change and the isometry is enough. No need to rewrite a full numerical solution.",
    "grading": [
-    "A pair of points whose distance really does change",
-    "The condition on A, plus the statement that b only translates and does not affect distance",
-    "One matrix A that preserves distances"
+    "Give two different points whose distance really changes under this f, and explain that this one counterexample disproves universal distance preservation.",
+    "State that A^T A = I (orthogonal columns of unit length), and that b translates only and cancels in differences.",
+    "Give one 2×2 matrix satisfying A^T A = I and explain why it preserves distances."
    ],
-   "solution": "**Conclusion**: this $f$ does not preserve distances. To preserve them, the columns of $A$ must be orthogonal and of unit length ($A^{T}A = I$); $b$ only translates and does not affect the distance between two points.\n\n**Step 1 · Why b disappears**\n\n$$f(x) - f(y) = (Ax + b) - (Ay + b) = A(x - y).$$\n\nSo the distance after registration is $\\|A(x-y)\\|$, and $b$ is gone.\n\n**Step 2 · Find a counterexample**\n\nTake $x = (0,0)$, $y = (0,1)$:\n\n- before: $\\|x - y\\| = 1$;\n- after: $A(x-y) = A(0,-1) = (-1,-1)$, of length $\\sqrt{2} \\approx 1.414$.\n\n$1 \\ne 1.414$, so the distance changed.\n\n**Step 3 · The condition for preserving distance**\n\nRequiring $\\|Ad\\| = \\|d\\|$ for all $d$ is equivalent to $A^{T}A = I$: the columns of $A$ are pairwise orthogonal and all of length 1. Such an $A$ is an orthogonal matrix (a rotation or a reflection).\n\n**Step 4 · A matrix that works**\n\nTake $A = \\begin{bmatrix} 1 & 0 \\\\ 0 & 1 \\end{bmatrix}$: the two columns $(1,0)$ and $(0,1)$ are orthogonal and of unit length, and here $f$ is only a translation, so distances are certainly preserved. A 90° rotation $\\begin{bmatrix} 0 & -1 \\\\ 1 & 0 \\end{bmatrix}$ also works: its columns $(0,1)$ and $(-1,0)$ are likewise orthogonal and of unit length.\n\n**Common mistakes**\n\n- Comparing $Ax$ with $Ay$ directly instead of looking at $x - y$ first;\n- including $b$ in the distance (it always cancels);\n- assuming that an invertible $A$ preserves distances — the $A$ in this question has determinant 1 and still does not.",
+   "solution": "**Conclusion.** This $f$ does not preserve distances. The condition is $A^TA=I$; $b$ translates and does not affect distances.\n\n**Why b disappears.** $f(x)-f(y)=A(x-y)$, so the new distance is $\\|A(x-y)\\|$ and $b$ cancels.\n\n**Counterexample.** Take $x=(0,0)$, $y=(0,1)$. Before, the distance is $1$; after, $A(x-y)=(-1,-1)$ has length $\\sqrt2\\approx1.414$. One pair with different distances already refutes the universal claim that this map preserves all distances.\n\n**Condition.** $\\|Ad\\|=\\|d\\|$ for every $d$ iff $A^TA=I$: the columns are pairwise orthogonal and have unit length. Such an $A$ is orthogonal (rotation or reflection).\n\n**A preserving matrix.** The identity $A=I$ works; $f$ is then a translation. A quarter-turn rotation $\\begin{bmatrix}0&-1\\\\1&0\\end{bmatrix}$ and a reflection $\\begin{bmatrix}1&0\\\\0&-1\\end{bmatrix}$ also satisfy $A^TA=I$.\n\n**Common mistake.** Invertibility is not enough: the given $A$ has determinant 1 and still stretches $(0,1)$ to length $\\sqrt2$.",
    "design": {
-    "capability": "Split the affine map into a linear part plus a translation, then use norms to decide whether it preserves distance",
+    "capability": "C2 + C3",
     "knowledge_type": "Conceptual",
-    "ai_help": "Asking an AI readily yields the wrong answer 'invertible A preserves distances'; the student has to check it personally",
-    "student_judgment": "The distance difference is decided by A alone; distance-preserving ⟺ AᵀA = I",
+    "ai_help": "An AI can state A^T A=I; the student must produce a genuine counterexample and separate the translation from the linear part.",
+    "student_judgment": "One changed-distance pair refutes universal preservation; A^T A=I is the exact condition; b only translates.",
     "evidence": "A pair of counterexample points + a statement of the condition + one orthogonal matrix",
     "risks": "Reciting AᵀA=I without being able to say why b disappears",
     "shortcut_audit": "Reciting the conclusion gets past k3, but k1 requires a genuine pair of points",
-    "hidden_test": "Replace A by a shear matrix with determinant 1 and see whether the student misjudges it as distance-preserving"
+    "hidden_test": "Does a determinant-1 matrix always preserve distances? Is a reflection allowed? What happens to the condition if b is huge?",
+    "maps_to": [
+     [
+      "Give two different points whose distance really changes under this f, and explain that this one counterexample disproves universal distance preservation.",
+      "k1"
+     ],
+     [
+      "State that A^T A = I (orthogonal columns of unit length), and that b translates only and cancels in differences.",
+      "k2"
+     ],
+     [
+      "Give one 2×2 matrix satisfying A^T A = I and explain why it preserves distances.",
+      "k3"
+     ]
+    ]
    },
    "anchors": [
     {
      "key": "k1",
-     "label": "A pair of points x, y whose distance changes",
-     "hint": "Enter the two 2-D points x and y in that order"
+     "label": "A pair x, y whose distance changes",
+     "hint": "Give the two points in order; fractions are accepted."
     },
     {
      "key": "k2",
-     "label": "What A must satisfy for f to preserve distances",
-     "hint": "Write it as a condition and say what b does"
+     "label": "What A must satisfy, and what b does",
+     "hint": "Write the condition and say what happens to b in a difference."
     },
     {
      "key": "k3",
-     "label": "A matrix A that preserves distances",
-     "hint": "Enter a 2×2 matrix of numbers"
+     "label": "A 2×2 matrix A that preserves distances",
+     "hint": "Any orthogonal 2×2 matrix; fractions and sqrt() are accepted."
     }
    ],
    "checks": []
