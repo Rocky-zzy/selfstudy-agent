@@ -31,6 +31,13 @@ DRAFT_DIR = store.DATA / "gen_drafts"
 # 教师端出题用的模型配置（base_url/api_key/model）；空 = 用平台自己的
 _AI_CFG: contextvars.ContextVar = contextvars.ContextVar("gen_ai_cfg", default=None)
 _LANG: contextvars.ContextVar = contextvars.ContextVar("gen_lang", default=None)
+PROGRESS = contextvars.ContextVar("gen_progress", default=None)
+
+
+def report_progress(stage: str, percentage: int) -> None:
+    callback = PROGRESS.get()
+    if callback:
+        callback(stage, percentage)
 
 
 def set_ai_cfg(cfg: dict | None) -> None:
@@ -58,7 +65,7 @@ def _len_rule(long: bool = False) -> str:
     if current_lang() == "en":
         return "80–280 words" if long else "60–230 words"
     return "120–800 字" if long else "80–600 字"
-PROMPT_VERSION = "gen-v4"   # v4：L04–L06 支持（特征值/奇异值/向量比对/Cholesky 校验器）
+PROMPT_VERSION = "gen-v5"
 # v3：同一轮里按新要求重出（带上一版 + 改动），做不到就明说；v2：综合题模式；v1：初版。
 # 改了提示词就把这个号加一。
 
@@ -75,7 +82,7 @@ RULES = {
     "numbers": ("题面必须含具体数值或矩阵",
                 "题面里必须出现具体数值或矩阵，不能只有符号"),
     "counterexample": ("结论是否定的，且给出具体反例",
-                       "这道题的正确答案必须是「不成立 / 不是」，标准解答里要给出一个具体的反例"),
+                       "题目的正确结论必须是否定的。标准解答给出具体反例；至少一条可机器验证的断言须说明该反例验证了什么，并明确标注「反例」或 counterexample。expect 由校验判定语义决定，可以是 true 或 false。"),
     "no_recipe": ("题面不得出现解法步骤词（先求 / 先算 / 第一步）",
                   "题面里不能出现先求 / 先算 / 第一步 这类解法提示"),
 }
@@ -84,6 +91,43 @@ RULES_EN = {
     "counterexample": "The correct answer must be negative, with a concrete counterexample",
     "no_recipe": "The statement must not contain solution-step phrases (first find / first compute / step 1)",
 }
+STUDENT_ACTIONS = {
+    "choose_method": ("选择方法并说明适用条件", "Choose a method and justify its conditions",
+                      "提交所选方法、适用条件，以及这些条件在本题中成立的依据。"),
+    "verify_claim": ("审查结论并给出核验依据", "Audit a claim and provide verification",
+                     "提交对具体结论的判断，并用计算或推理说明依据。"),
+    "counterexample": ("反驳结论并提交反例", "Refute a claim with a counterexample",
+                       "提交反例，说明它满足原命题的前提，并核验它如何推翻结论。"),
+    "construct_check": ("构造对象并验证性质", "Construct an object and verify its properties",
+                        "提交构造结果，并用可检查的量或推理核验指定性质。"),
+}
+
+
+def _authoring_requirements(action: str, rules: list[str] | tuple[str, ...], *, review: bool = False) -> str:
+    lines = []
+    if action in STUDENT_ACTIONS:
+        zh, _, evidence = STUDENT_ACTIONS[action]
+        lines.append(f"学生主要任务（action:{action}）：{zh}。作答证据：{evidence}")
+        if review:
+            lines.append("根据题面和公开交付要求，指出学生实际需要提交哪项证据。"
+                         "若任务未要求该证据，将缺失项写入 problems。把证据或缺失项摘要写入 action_evidence。")
+    if "counterexample" in rules:
+        lines.append(RULES["counterexample"][1])
+        if review:
+            lines.append("核对反例满足原命题前提且推翻结论，并核对标注的断言确实检验该反例或对应结论。有问题写入 problems。")
+    return "\n" + "\n".join(lines) + "\n" if lines else ""
+
+
+def _draft_options(rules: list[str] | tuple[str, ...], judgment: str, cognitive: str, action: str) -> str:
+    extra = _authoring_requirements(action, rules)
+    for key in ("numbers", "no_recipe"):
+        if key in rules:
+            extra += "\n必须满足：" + RULES[key][1]
+    if judgment:
+        extra += "\n老师选的学生判断类型：" + judgment
+    if cognitive:
+        extra += "\n老师选的目标认知活动：" + cognitive
+    return extra
 
 # 锚点类型和校验器必须对得上：number_in_range 不能拿来判向量
 NUMERIC_VALIDATORS = {"number_in_range", "int_list_equal", "quadratic_form",
@@ -329,10 +373,29 @@ def cross_brief(pairs: list[list[str]]) -> str:
         if a in want and b in want:
             kind = EDGE_CN.get(e["type"], e["type"])
             lines.append(f"- {qkey(a)} → {qkey(b)}（{kind}）：{e.get('why')}")
+    for a, b in selection_links(pairs):
+        if a[0] == b[0]:
+            lines.append(f"- {qkey(a)} ↔ {qkey(b)}（讲内图关系）")
     return "\n".join(lines)
 
 
-def _check_theme_selection(theme_id: str, pairs: list[list[str]]) -> list[str]:
+def selection_links(pairs=None) -> list[tuple]:
+    """出题用的节点邻接，亦提供给教师选点界面。"""
+    links = [(tuple(e["from"]), tuple(e["to"])) for e in cross_graph()["edges"]]
+    for chapter in chapters.CHAPTERS:
+        lec = chapter["code"]
+        for node in chapter["nodes"]:
+            for other in [*node["prerequisites"], *node["contrast"], node["broader"]]:
+                if other:
+                    links.append(((lec, node["id"]), (lec, other)))
+    if pairs is None:
+        return links
+    selected = {tuple(p) for p in pairs}
+    return [(a, b) for a, b in links if a in selected and b in selected]
+
+
+def _check_theme_selection(theme_id: str, pairs: list[list[str]], *,
+                           require_connected: bool = True) -> list[str]:
     bad = []
     is_custom = (theme_id or "").strip() == "custom"
     t = theme(theme_id)
@@ -352,31 +415,32 @@ def _check_theme_selection(theme_id: str, pairs: list[list[str]]) -> list[str]:
     if len(set(tuple(p) for p in pairs)) != len(pairs):
         bad.append("节点重复选了")
     # 必须有至少一条跨讲边把两讲接上（否则「综合」没有依据）
-    cross = cross_graph().get("edges") or []
+    links = selection_links(pairs)
     want = {tuple(p) for p in pairs}
-    if not any(tuple(e["from"]) in want and tuple(e["to"]) in want
-               and e["from"][0] != e["to"][0] for e in cross):
+    if not any(a[0] != b[0] for a, b in links):
         bad.append("所选节点之间没有跨讲边：换一条主线，或换成有真实跨讲关系的节点")
+    elif require_connected:
+        reached = {tuple(pairs[0])}
+        for _ in range(len(want) - 1):
+            for a, b in links:
+                if a in reached or b in reached:
+                    reached.update((a, b))
+        if reached != want:
+            bad.append("所选节点未连为同一组，请调整：" + "、".join(map(qkey, sorted(want - reached))))
     return bad
 
 
 def stage_draft_composite(theme_id: str, pairs: list[list[str]], intent: str,
                           rules: list[str] | None = None, ref: str = "",
                           prev: dict | None = None, history: list[str] | None = None,
-                          note: str = "", judgment: str = "", cognitive: str = "") -> dict:
+                          note: str = "", judgment: str = "", cognitive: str = "",
+                          action: str = "") -> dict:
     rules = rules or []
     t = theme(theme_id)
     bad = _check_theme_selection(theme_id, pairs)
     if bad:
         raise ValueError("；".join(bad))
-    extra = ""
-    if rules:
-        extra = "\n另外这几条约束必须同时满足（不满足就算没过）：\n" + "\n".join(
-            "- " + RULES[r][1] for r in rules if r in RULES)
-    if judgment:
-        extra += ("\n老师选的学生判断类型（题目必须真的要求这种判断，不能只当标签）：" + judgment)
-    if cognitive:
-        extra += ("\n老师选的目标认知活动（题目要落在这一层，不能只当标签）：" + cognitive)
+    extra = _draft_options(rules, judgment, cognitive, action)
     is_custom = (theme_id or "").strip() == "custom"
     path_pairs = pairs if is_custom else (t.get("path") or [])
     path_txt = "\n".join(
@@ -390,8 +454,8 @@ def stage_draft_composite(theme_id: str, pairs: list[list[str]], intent: str,
             f"{path_intro}\n{path_txt}\n\n"
             f"老师勾中的节点（必须全部用上，跨 {len({p[0] for p in pairs})} 讲）：\n"
             + node_brief_cross(pairs)
-            + "\n\n这几讲之间**已经存在的跨讲关系**（桥必须建在其中一条上，可组合，但不许自己发明关系）：\n"
-            + (cross_brief(pairs) or "（没有直接边——那就沿主线的相邻关系搭桥）")
+            + "\n\n所选节点之间的课程关系（至少用一条跨讲关系桥接）：\n"
+            + cross_brief(pairs)
             + f"\n\n老师想要什么：{intent}\n\n"
             "先只产出【题面 + 标准解答 + 可机器验证的断言 + 综合说明（integration）】，"
             "不要设计锚点、校验、界面。\n"
@@ -406,8 +470,8 @@ def stage_draft_composite(theme_id: str, pairs: list[list[str]], intent: str,
             '                      "input": <喂给校验器的值>, "expect": true}]}\n\n'
             "硬规则：\n"
             "- **一道题，不是两道题**：一个情境、一次交付；题面里不许出现「第一问 / 第二问 / 问题一 / 任务一 / (1)(2)」这类分栏；\n"
-            "- **alignment 必须逐条回答老师勾中的每个约束、判断类型、认知活动**：choice 用 constraint:key / judgment:xxx / cognitive:xxx；"
-            "where 引用题面里的原话或段落位置；how 说明它怎样体现（不要只重复标签）。没有勾选就填 []。\n"
+            "- alignment 逐条定位主要任务、约束和高级标签：choice 用 action:key / constraint:key / judgment:xxx / cognitive:xxx；"
+            "where 引用题面或公开交付要求，how 说明对应的作答证据。无选择时填 []。\n"
             "- **题面至少分 3 个自然段**（背景 / 数据条件 / 任务），用空行分隔；不要用标题或编号小问。\n"
             "- **必须有一个桥接步骤**：标准解答里要出现「A 的结果喂给 B」的那一步（例如先用 SVD 得到 σ、再算投影；"
             "先用 Cholesky 得到 A、再生成样本）；把这一步写进 integration.bridge；\n"
@@ -450,9 +514,10 @@ def stage_draft_composite(theme_id: str, pairs: list[list[str]], intent: str,
                      "，再点一次；连续几次都这样就看服务器上的 app.log")
 
 
-def check_composite(q: dict, theme_id: str, pairs: list[list[str]]) -> list[str]:
+def check_composite(q: dict, theme_id: str, pairs: list[list[str]], *,
+                    require_connected: bool = True) -> list[str]:
     """综合题专用闸门：跨讲、桥接、非拼接、覆盖、可判。"""
-    bad = list(_check_theme_selection(theme_id, pairs))
+    bad = _check_theme_selection(theme_id, pairs, require_connected=require_connected)
     st = (q.get("statement") or "").strip()
     sol = q.get("solution") or ""
     if len(st) < 120:
@@ -498,68 +563,127 @@ def check_composite(q: dict, theme_id: str, pairs: list[list[str]]) -> list[str]
     return bad
 
 
-def critique_composite(q: dict, theme_id: str, pairs: list[list[str]]) -> dict:
-    """复核综合题：数学对不对 + 是不是真的把两讲接起来了。"""
+def _request_review(prompt: str, *, max_tokens: int = 6000, retry: bool = True,
+                    composite: bool = False, problem_limit: int = 5,
+                    text_limit: int = 120, action: str = "") -> dict:
+    if action in STUDENT_ACTIONS:
+        prompt += '\n在同一个 JSON 对象中额外返回 "action_evidence": "学生须提交的证据或具体缺失项"。'
+    attempts = [(max_tokens, None)] + ([(1400, False)] if retry else [])
+    for budget, thinking in attempts:
+        try:
+            got = jparse(ask(prompt, budget, thinking=thinking))
+        except Exception:
+            continue
+        if not isinstance(got, dict):
+            continue
+        problems, note = got.get("problems"), got.get("scenario_note")
+        if not isinstance(problems, list) or any(
+                not isinstance(p, str) or not p.strip() for p in problems
+        ) or not isinstance(note, str):
+            continue
+        result = {"status": "completed", "problems": [p.strip()[:text_limit]
+                  for p in problems[:problem_limit]], "scenario_note": note.strip()[:text_limit]}
+        if composite:
+            judgment, reason = got.get("composite"), got.get("why_not")
+            if not isinstance(judgment, bool) or not isinstance(reason, str):
+                continue
+            result.update(composite=judgment, why_not=reason.strip()[:160])
+        if action in STUDENT_ACTIONS:
+            evidence = got.get("action_evidence")
+            if not isinstance(evidence, str) or not evidence.strip():
+                continue
+            result["action_evidence"] = evidence.strip()[:240]
+        return result
+    result = {"status": "incomplete", "problems": [], "scenario_note": ""}
+    if composite:
+        result.update(composite=None, why_not="")
+    return result
+
+
+_COMPOSITE_REVIEW_RULE = (
+    "综合判断：这些节点是否都为同一个任务所必需？删掉一个节点是否会改变任务？"
+    "若只是 A、B 两道小题拼在一起，composite 填 false，why_not 说清哪里拼接。\n")
+
+
+def _composite_review_context(q: dict, theme_id: str, pairs: list[list[str]]) -> str:
     t = theme(theme_id)
     nodes_txt = "、".join(f"[{lec}] {qkey([lec, nid])} {(chapters.node(lec, nid) or {}).get('title', '')}"
                           for lec, nid in pairs)
-    prompt = (f"你是综合题复核人。这道题声称沿主线「{t.get('title')}」综合以下节点：\n{nodes_txt}\n\n"
+    return (f"综合主线「{t.get('title')}」，要求使用的节点：\n{nodes_txt}\n\n"
+            f"课程关系：\n{cross_brief(pairs)}\n\n"
+            f"综合说明：\n{json.dumps(q.get('integration'), ensure_ascii=False)}\n\n")
+
+
+def _review_options(q: dict, action: str, rules: list[str]) -> str:
+    extra = _authoring_requirements(action, rules, review=True)
+    if extra:
+        extra += f"公开交付要求：\n{q.get('delivery') or ''}\n\n"
+    if "counterexample" in rules:
+        extra += "可验证断言：" + json.dumps(q.get("solution_claims") or [], ensure_ascii=False) + "\n\n"
+    return extra
+
+
+def critique_composite(q: dict, theme_id: str, pairs: list[list[str]], *,
+                       action: str = "", rules: tuple = ()) -> dict:
+    """复核综合题的数学正确性及跨讲整合。"""
+    prompt = ("你是综合题复核人。\n" + _composite_review_context(q, theme_id, pairs) +
               f"题面：\n{q.get('statement')}\n\n标准解答：\n{q.get('solution')}\n\n"
-              f"综合说明：\n{json.dumps(q.get('integration'), ensure_ascii=False)}\n\n"
-              "检查三件事：\n"
+              + _review_options(q, action, rules) + "检查：\n"
               "① 数学：每个数值、每个反例是否成立？推理有没有跳步或矛盾？有问题写进 problems（必须改）。\n"
-              "② 综合：这道题是不是**真的需要同时用上这些节点**？删掉其中一个，题会不会变成另一道更简单、"
-              "或者干脆做不出来的题？如果只是「先做 A 小问、再做 B 小问」拼在一起，就是不合格："
-              "composite 填 false，why_not 写清哪里是拼接的。\n"
+              + _COMPOSITE_REVIEW_RULE +
               "③ 情境：如果只是「设 A=…，求…」的纯计算题，或者情境不影响条件，在 scenario_note 写一句怎么补。\n"
               '只输出 JSON：{"problems": ["..."], "composite": true/false, "why_not": "", "scenario_note": ""}')
-    try:
-        got = jparse(ask(prompt, 1600))
-    except Exception:
-        return {"problems": [], "composite": True, "why_not": "", "scenario_note": ""}
-    return {"problems": [str(p)[:120] for p in (got.get("problems") or [])][:5],
-            "composite": bool(got.get("composite", True)),
-            "why_not": str(got.get("why_not") or "").strip()[:160],
-            "scenario_note": str(got.get("scenario_note") or "").strip()[:120]}
+    return _request_review(prompt, max_tokens=1600, retry=False, composite=True, action=action)
 
 
-def revise_composite(q: dict, theme_id: str, pairs: list[list[str]], problems: list[str]) -> dict:
+def review_problems(review: dict) -> list[str]:
+    problems = list(review["problems"])
+    if review.get("composite") is False:
+        problems.append(f"复核认为这还是拼接题：{review['why_not'] or '没说明'}")
+    return problems
+
+
+def revise_composite(q: dict, theme_id: str, pairs: list[list[str]], problems: list[str], *,
+                     action: str = "", rules: tuple = ()) -> dict:
     t = theme(theme_id)
     fix = ("复核人对下面这道**跨讲综合题**提了意见。请改题面/解答/断言/综合说明，把问题真正解决掉。\n"
            f"主线：{t.get('title')}\n必须用上的节点：{', '.join(qkey(p) for p in pairs)}\n"
-           "意见：\n" + "\n".join("- " + x for x in problems)
+           + cross_brief(pairs) + _draft_options(rules, "", "", action)
+           + "\n意见：\n" + "\n".join("- " + x for x in problems)
            + "\n\n题面：\n" + (q.get("statement") or "")
            + "\n\n解答：\n" + (q.get("solution") or "")
            + "\n\n断言：" + json.dumps(q.get("solution_claims"), ensure_ascii=False)
            + "\n\n现在综合说明：" + json.dumps(q.get("integration"), ensure_ascii=False)
-           + '\n\n只输出 JSON：{"statement": "...", "solution": "...", "solution_claims": [...],'
+           + f"\n\n原交付要求：{q.get('delivery') or ''}"
+           + '\n\n只输出 JSON：{"statement": "...", "delivery": "...", "solution": "...", "solution_claims": [...],'
            ' "integration": {"bridge": "...", "uses": [...], "remove_test": "..."}}')
     new = jparse(ask(fix, 3200))
-    for k in ("statement", "solution", "solution_claims", "integration"):
+    for k in ("statement", "delivery", "solution", "solution_claims", "integration"):
         if new.get(k):
             q[k] = new[k]
     return q
 
 
 def self_review_composite(q: dict, theme_id: str, pairs: list[list[str]],
-                          rules: list[str] | None = None, rounds: int = 3):
-    """复核 + 全部门 → 有问题自己改；返回 (题, 复核遗留, 闸门遗留)。"""
+                          rules: list[str] | None = None, rounds: int = 3, *, action: str = ""):
+    """返回题、该版本的 AI 复核结果和机器检查问题。"""
     rules = rules or []
-    c = critique_composite(q, theme_id, pairs)
-    probs = list(c["problems"])
-    why = [] if c["composite"] else [f"复核认为这还是拼接题：{c['why_not'] or '没说明'}"]
-    note = c["scenario_note"]
+    report_progress("review", 38)
+    c = critique_composite(q, theme_id, pairs, action=action, rules=rules)
     issues = check_draft(q, lo=120, hi=800) + check_rules(q, rules) + check_composite(q, theme_id, pairs)
-    for _ in range(rounds):
-        if not probs and not issues and not why and not note:
+    for index in range(rounds):
+        if c["status"] != "completed":
             break
-        q = revise_composite(q, theme_id, pairs, probs + issues + why + ([f"情境建议：{note}"] if note else []))
-        c = critique_composite(q, theme_id, pairs)
-        probs = list(c["problems"])
-        why = [] if c["composite"] else [f"复核认为这还是拼接题：{c['why_not'] or '没说明'}"]
         note = c["scenario_note"]
+        todo = review_problems(c) + issues + ([f"情境建议：{note}"] if note else [])
+        if not todo:
+            break
+        report_progress("revise", 47 + index * 7)
+        q = revise_composite(q, theme_id, pairs, todo, action=action, rules=rules)
+        report_progress("review", 52 + index * 7)
+        c = critique_composite(q, theme_id, pairs, action=action, rules=rules)
         issues = check_draft(q, lo=120, hi=800) + check_rules(q, rules) + check_composite(q, theme_id, pairs)
-    return q, probs + why, issues
+    return q, c, issues
 
 
 
@@ -598,7 +722,7 @@ def _brief_note(d: dict, brief: dict) -> str:
         out.append("老师把「想要什么」从「" + (old_intent or "（没写）") + "」改成了「" +
                    new_intent + "」，以新的为准。")
     old_rules = set(d.get("rules") or [])
-    new_rules = set(brief.get("rules") or [])
+    new_rules = set(brief.get("rules", d.get("rules")) or [])
     if new_rules != old_rules:
         add = [RULES[r][0] for r in sorted(new_rules - old_rules) if r in RULES]
         rem = [RULES[r][0] for r in sorted(old_rules - new_rules) if r in RULES]
@@ -606,6 +730,9 @@ def _brief_note(d: dict, brief: dict) -> str:
             out.append("新加的约束：" + "、".join(add))
         if rem:
             out.append("去掉的约束（别再照它写）：" + "、".join(rem))
+    if "action" in brief and brief["action"] != (d.get("action") or ""):
+        action = STUDENT_ACTIONS.get(brief["action"])
+        out.append("老师更改了学生主要任务：" + (action[0] if action else "按当前出题意图决定"))
     return "\n".join("- " + x for x in out)
 
 
@@ -617,7 +744,8 @@ def redraft(d: dict, brief: dict) -> dict:
     """
     mode = (brief.get("mode") or d.get("mode") or "single").strip()
     intent = (brief.get("intent") if brief.get("intent") is not None else d.get("intent") or "").strip()
-    if not intent:
+    options = {key: brief.get(key, d.get(key)) or "" for key in ("judgment", "cognitive", "action")}
+    if not intent and not options["action"]:
         raise ValueError("先写一句：想让学生判断什么")
     rules = [r for r in (brief.get("rules") if brief.get("rules") is not None
                          else d.get("rules") or []) if r in RULES]
@@ -630,8 +758,7 @@ def redraft(d: dict, brief: dict) -> dict:
         pairs = parse_nodes(brief.get("nodes") or d.get("nodes") or [])
         return stage_draft_composite(theme_id, pairs, intent, rules, ref,
                                      prev=prev, history=hist, note=note,
-                                     judgment=d.get("judgment") or "",
-                                     cognitive=d.get("cognitive") or "")
+                                     **options)
     chapter = (brief.get("chapter") or d.get("chapter") or "").strip()
     nodes = brief.get("nodes") or d.get("nodes") or []
     if not chapter or not nodes:
@@ -639,23 +766,16 @@ def redraft(d: dict, brief: dict) -> dict:
     titles = node_titles(chapter, nodes)
     return stage_draft(chapter, nodes, intent, titles, rules, ref,
                        prev=prev, history=hist, note=note,
-                       judgment=d.get("judgment") or "",
-                       cognitive=d.get("cognitive") or "")
+                       **options)
 
 
 def stage_draft(chapter: str, nodes: list[str], intent: str, titles: dict,
                 rules: list[str] | None = None, ref: str = "",
                 prev: dict | None = None, history: list[str] | None = None,
-                note: str = "", judgment: str = "", cognitive: str = "") -> dict:
+                note: str = "", judgment: str = "", cognitive: str = "",
+                action: str = "") -> dict:
     rules = rules or []
-    extra = ""
-    if rules:
-        extra = "\n另外这几条约束必须同时满足（不满足就算没过）：\n" + "\n".join(
-            "- " + RULES[r][1] for r in rules if r in RULES)
-    if judgment:
-        extra += ("\n老师选的学生判断类型（题目必须真的要求这种判断，不能只当标签）：" + judgment)
-    if cognitive:
-        extra += ("\n老师选的目标认知活动（题目要落在这一层，不能只当标签）：" + cognitive)
+    extra = _draft_options(rules, judgment, cognitive, action)
     base = (f"章节：{chapter}\n知识点：\n"
             + node_brief(chapter, nodes)
             + f"\n\n老师想要什么：{intent}\n\n"
@@ -668,8 +788,8 @@ def stage_draft(chapter: str, nodes: list[str], intent: str, titles: dict,
             '                      "input": <喂给校验器的值>, "expect": true}]}\n\n'
             "硬规则：\n"
             "- 题面 markdown + LaTeX（行内 $...$，独立 $$...$$），" + _len_rule() + "，不出现连续小问；\n"
-            "- **alignment 必须逐条回答老师勾中的每个约束、判断类型、认知活动**：choice 用 constraint:key / judgment:xxx / cognitive:xxx；"
-            "where 引用题面里的原话或段落位置；how 说明它怎样体现（不要只重复标签）。没有勾选就填 []。\n"
+            "- alignment 逐条定位主要任务、约束和高级标签：choice 用 action:key / constraint:key / judgment:xxx / cognitive:xxx；"
+            "where 引用题面或公开交付要求，how 说明对应的作答证据。无选择时填 []。\n"
             "- **题面至少分 3 个自然段**（背景 / 数据条件 / 任务），用空行分隔；不要用标题或编号小问。\n"
             "- **读题要有一个建模过程**：老师没给情境时，你自己设计一个合理的情境（数据压缩、图像/信号处理、"
             "传感器标定、最优化、推荐系统、误差评估……），把矩阵/向量放进这个情境里，学生要先看懂"
@@ -794,11 +914,17 @@ def check_draft(q: dict, ctx: dict | None = None, lo: int = 80, hi: int = 600) -
     return bad
 
 
-def check_rules(q: dict, rules: list[str]) -> list[str]:
-    """老师勾的可验证约束：每条都必须真的能查，查不过就不算过。"""
+_COUNTEREXAMPLE_MARKER = re.compile(r"反例|\bcounter[ -]?examples?\b", re.I)
+_SOLUTION_STEPS = re.compile(
+    r"先求|先算|第一步|首先求|直接用公式|"
+    r"\bfirst\s*[,，]?\s*(?:find|compute|calculate|solve|derive|multiply|apply|take|use|determine|evaluate)\b|"
+    r"\bstep[ -]*(?:1|one)\b", re.I)
+
+
+def check_rules(q: dict, rules: list[str], *, legacy_counterexample: bool = False) -> list[str]:
+    """检查中英文题面的可检结构；反例的数学含义由 AI 与教师复核。"""
     bad = []
     st = q.get("statement") or ""
-    sol = q.get("solution") or ""
     claims = q.get("solution_claims") or []
     if "numbers" in rules:
         has_matrix = any(w in st for w in ("bmatrix", "pmatrix", "matrix}", "[["))
@@ -806,42 +932,33 @@ def check_rules(q: dict, rules: list[str]) -> list[str]:
         if not has_matrix and len(nums) < 2:
             bad.append("约束「含具体数值或矩阵」没满足：题面里没有矩阵，数字也不到 2 个")
     if "counterexample" in rules:
-        in_claims = any("反例" in (c.get("text") or "") for c in claims) or \
-            any(c.get("expect") is False for c in claims)
-        if "反例" not in sol and not in_claims:
-            bad.append("约束「结论是否定的、给具体反例」没满足：标准解答里没有反例。"
-                       "如果这道题的正确答案本来就是「成立」，这条约束和题目矛盾——去掉它再生成")
-        elif not in_claims:
-            bad.append("约束「结论是否定的、给具体反例」没满足：反例没写进可验证断言")
+        if not any(_COUNTEREXAMPLE_MARKER.search(str(c.get("text") or ""))
+                   or (legacy_counterexample and c.get("expect") is False)
+                   for c in claims if isinstance(c, dict)):
+            bad.append("请在可验证断言中用「反例」或 counterexample 标出具体反例及其验证内容")
     if "no_recipe" in rules:
-        leaks = [w for w in ("先求", "先算", "第一步", "首先求", "直接用公式") if w in st]
+        leaks = _SOLUTION_STEPS.findall(st)
         if leaks:
             bad.append("约束「不出现解法步骤词」没满足：题面里有「" + "、".join(leaks) + "」")
     return bad
 
 
-def critique(q: dict) -> dict:
+def critique(q: dict, *, action: str = "", rules: tuple = ()) -> dict:
     """复核。返回 {"problems": [数学错误，必须改], "scenario_note": "情境不够好的一句话建议"}。"""
     prompt = ("你是复核人。检查两件事：① 数学正确性与自洽性；② 这道题有没有真情境。不评价文风。\n\n"
               f"题面：\n{q.get('statement')}\n\n标准解答：\n{q.get('solution')}\n\n"
+              + _review_options(q, action, rules) +
               "① 逐条检查：每个具体数值、每个反例是否真的成立？推理有没有跳步、前后矛盾、条件用错？"
               "有问题才写进 problems（这是必须改的）。\n"
               "② 如果题面只是「设 A = ……，求/判断 ……」这种没有情境的纯计算题，或者情境只是开场白、"
               "不影响条件，就在 scenario_note 里写一句怎么补；觉得可以就留空。\n"
               '只输出 JSON：{"problems": ["..."], "scenario_note": ""}')
-    try:
-        got = jparse(ask(prompt, 6000, thinking=None))
-    except Exception:
-        try:                       # 复核这一步炸了：退回不开思考再问一次
-            got = jparse(ask(prompt, 1400, thinking=False))
-        except Exception:
-            return {"problems": [], "scenario_note": ""}
-    probs = [str(p)[:120] for p in (got.get("problems") or [])][:5]
-    note = str(got.get("scenario_note") or "").strip()[:120]
-    return {"problems": probs, "scenario_note": note}
+    return _request_review(prompt, action=action)
 
 
-def review_teacher(q: dict, changes: list[dict] | None = None) -> dict:
+def review_teacher(q: dict, changes: list[dict] | None = None, *,
+                   theme_id: str = "", pairs: list[list[str]] | None = None,
+                   action: str = "", rules: tuple = ()) -> dict:
     """老师手改后的复核：只找硬问题，不挑刺；老师的改法是最终意图。
 
     返回 {"problems": [...], "scenario_note": ""}；不自动改稿。
@@ -860,57 +977,59 @@ def review_teacher(q: dict, changes: list[dict] | None = None) -> dict:
               "没有硬问题就返回空数组，不要硬找。\n\n"
               f"老师这次的改动：\n{change_txt}\n\n"
               f"题面：\n{q.get('statement')}\n\n标准解答：\n{q.get('solution')}\n\n"
+              f"公开交付要求：\n{q.get('delivery') or ''}\n\n"
               f"锚点：{json.dumps(q.get('anchors') or [], ensure_ascii=False)}\n\n"
-              f"校验：{json.dumps(q.get('checks') or [], ensure_ascii=False)}\n\n"
-              '只输出 JSON：{"problems": ["..."], "scenario_note": ""}')
-    try:
-        got = jparse(ask(prompt, 6000, thinking=None))
-    except Exception:
-        try:
-            got = jparse(ask(prompt, 1400, thinking=False))
-        except Exception:
-            return {"problems": [], "scenario_note": ""}
-    probs = [str(x)[:200] for x in (got.get("problems") or [])][:4]
-    note = str(got.get("scenario_note") or "").strip()[:200]
-    return {"problems": probs, "scenario_note": note}
+              f"校验：{json.dumps(q.get('checks') or [], ensure_ascii=False)}\n\n")
+    prompt += _review_options(q, action, rules)
+    if theme_id:
+        prompt += _composite_review_context(q, theme_id, pairs or []) + _COMPOSITE_REVIEW_RULE
+        prompt += '只输出 JSON：{"problems": ["..."], "scenario_note": "", "composite": true/false, "why_not": ""}'
+    else:
+        prompt += '只输出 JSON：{"problems": ["..."], "scenario_note": ""}'
+    return _request_review(prompt, composite=bool(theme_id), problem_limit=4, text_limit=200, action=action)
 
 
 def self_review(q: dict, rules: list[str] | None = None,
-                rounds: int = 3) -> tuple[dict, list[str], list[str]]:
+                rounds: int = 3, *, action: str = "") -> tuple[dict, dict, list[str]]:
     """复核 + 闸门 → 有问题就自己改，改到都过了或用完轮数。
 
-    返回 (题, 复核剩下没解决的问题, 闸门剩下没解决的问题)。老师只该看到"改不动"的那些。
+    返回题、该版本的 AI 复核结果和机器检查问题。
     """
     rules = rules or []
-    c = critique(q)
+    report_progress("review", 38)
+    c = critique(q, action=action, rules=rules)
     probs, note = c["problems"], c["scenario_note"]
     issues = check_draft(q) + check_rules(q, rules)
-    for _ in range(rounds):
-        if not probs and not issues and not note:
+    for index in range(rounds):
+        if c["status"] != "completed" or (not probs and not issues and not note):
             break
         todo = probs + issues + (["情境建议：" + note] if note else [])
         try:
-            q = revise(q, todo)
+            report_progress("revise", 47 + index * 7)
+            q = revise(q, todo, action=action, rules=rules)
         except Exception:
             break            # 改稿这一步炸了（模型输出残缺），保留现在这版，别把整次生成打成 500
-        c = critique(q)
+        report_progress("review", 52 + index * 7)
+        c = critique(q, action=action, rules=rules)
         probs, note = c["problems"], c["scenario_note"]
         issues = check_draft(q) + check_rules(q, rules)
-    return q, probs, issues
+    return q, c, issues
 
 
-def revise_by_instruction(q: dict, instruction: str, rules: list[str] | None = None) -> tuple[dict, list[str]]:
+def revise_by_instruction(q: dict, instruction: str, rules: list[str] | None = None, *,
+                          action: str = "") -> tuple[dict, list[str]]:
     """老师对初稿提一条意见，就在这稿上改——不是重出。返回 (改后的题, 闸门问题)。"""
     rules = rules or []
     base = ("老师看了下面这道题的初稿，提了修改意见。请**在这稿上改**，其余部分尽量保持原样。\n\n"
             f"题面：\n{q.get('statement')}\n\n标准解答：\n{q.get('solution')}\n\n"
             f"断言：{json.dumps(q.get('solution_claims'), ensure_ascii=False)}\n\n"
             f"老师的意见：{instruction.strip()}\n\n"
+            + _draft_options(rules, "", "", action) + "\n"
             "硬规则：\n"
             "- 只改意见涉及的地方，没提到的保持原样；\n"
             "- 改了数值 / 条件，标准解答和 solution_claims 必须同步改，断言仍要能独立验证（≥3 条）；\n"
             "- 题面仍是任务式陈述，" + _len_rule() + "，不出现编号小问；\n"
-            "- 输出 JSON：{\"title\": \"...\", \"statement\": \"...\", \"solution\": \"...\","
+            "- 输出 JSON：{\"title\": \"...\", \"statement\": \"...\", \"delivery\": \"...\", \"solution\": \"...\","
             " \"solution_claims\": [...]}")
     for i in range(2):
         try:
@@ -931,16 +1050,18 @@ def revise_by_instruction(q: dict, instruction: str, rules: list[str] | None = N
     return cand, issues
 
 
-def revise(q: dict, problems: list[str]) -> dict:
+def revise(q: dict, problems: list[str], *, action: str = "", rules: tuple = ()) -> dict:
     # 模型偶尔会漏字段（"solution": null），这里一律兜底成空串，别让一道题把整次生成打成 500
     fix = ("复核人对下面这道题提了意见。请**改题面和/或解答与断言**，把问题真正解决掉。\n意见：\n"
            + "\n".join("- " + x for x in problems)
            + "\n\n题面：\n" + (q.get("statement") or "")
+           + "\n\n原交付要求：\n" + (q.get("delivery") or "")
            + "\n\n解答：\n" + (q.get("solution") or "")
            + "\n\n断言：" + json.dumps(q.get("solution_claims") or [], ensure_ascii=False)
-           + '\n\n只输出 JSON：{"statement": "...", "solution": "...", "solution_claims": [...]}')
+           + _draft_options(rules, "", "", action)
+           + '\n\n只输出 JSON：{"statement": "...", "delivery": "...", "solution": "...", "solution_claims": [...]}')
     new = jparse(ask(fix))
-    for k in ("statement", "solution", "solution_claims"):
+    for k in ("statement", "delivery", "solution", "solution_claims"):
         if new.get(k):
             q[k] = new[k]
     return q
@@ -949,7 +1070,7 @@ def revise(q: dict, problems: list[str]) -> dict:
 # ---------------------------------------------------------------- B 锚点
 def stage_anchors(q: dict) -> list[dict]:
     base = ("下面是**已经通过正确性检查**的题目和标准解答。请只为它设计锚点（学生必须交出的具体对象）。\n\n"
-            f"题面：\n{q.get('statement')}\n\n标准解答：\n{q.get('solution')}\n\n"
+            f"题面：\n{q.get('statement')}\n\n公开交付要求：\n{q.get('delivery') or ''}\n\n标准解答：\n{q.get('solution')}\n\n"
             '输出 JSON：{"anchors": [{"key": "k1", "type": "vectors|vector|matrix|number|numbers|ints|text",'
             ' "label": "...", "hint": "...", "dim": 3, "count": 3, "rows": 3, "cols": 2, "min": 2, "max": 4,'
             ' "validator": {"name": "...", "params": {}}, "reference": <能通过的值>}]}\n\n'
@@ -1415,10 +1536,13 @@ def check_checks(checks: list[dict], anchors: list[dict]) -> list[str]:
 
 
 # ---------------------------------------------------------------- D 评分/界面
-def stage_meta(q: dict, anchors: list[dict], checks: list[dict], chapter: str, nodes: list[str]) -> dict:
+def stage_meta(q: dict, anchors: list[dict], checks: list[dict], chapter: str, nodes: list[str], *,
+               action: str = "") -> dict:
     base = ("题目已定稿。请补齐评分依据、作答界面配置、元数据和设计依据。\n\n"
             f"章节代码：{chapter}；meta.nodes 必须原样包含：{json.dumps(nodes, ensure_ascii=False)}\n\n"
-            f"题面：\n{q.get('statement')}\n\n锚点：\n{json.dumps(anchors, ensure_ascii=False)}\n"
+            f"题面：\n{q.get('statement')}\n\n公开交付要求：\n{q.get('delivery') or ''}\n\n"
+            + _authoring_requirements(action, []) +
+            f"锚点：\n{json.dumps(anchors, ensure_ascii=False)}\n"
             f"校验：\n{json.dumps(checks, ensure_ascii=False)}\n\n"
             '输出 JSON：{"requirements": [{"text": "...", "maps_to": "k1", "points": 2}],'
             ' "ui": {"hint": "一句话，不说方法"}, "meta": {"chapter": "L01", "nodes": ["..."], "difficulty": "basic"},'
@@ -1474,7 +1598,37 @@ def check_meta(got: dict, anchors: list[dict], checks: list[dict], chapter: str,
     return bad
 
 
-FOLLOWUP_PROMPT_VERSION = "followup-v1"
+FOLLOWUP_PROMPT_VERSION = "followup-v2"
+
+
+def suggest_followup(parent: dict, feedback: str = "") -> list[dict]:
+    prompt = ("为下面的父题提出三组教师可选择的纸面子题设计。只提出设计，不写题面或答案。"
+              "relation 只能是 follow_up（保留核心判断并改变一个结构性条件）或 similar（同流程换数据）。"
+              "relationship 具体解释保留什么、改变什么；capability 写学生要展现的一项可观察能力。"
+              "至少两组是具有实质差异的 follow_up。学生看不到原题，最多增加一个同章已学知识点，不引入新定理。\n"
+              f"父题：{parent.get('title') or ''}\n{parent.get('statement') or ''}\n"
+              f"公开交付：{parent.get('delivery') or ''}\n"
+              f"已审解答：{(parent.get('solution') or '')[:5000]}\n教师意见：{feedback}\n"
+              '只输出 JSON：{"options":[{"relation":"follow_up","relationship":"...","capability":"..."}]}')
+    for _ in range(2):
+        try:
+            options = jparse(ask(prompt, max_tokens=3600)).get("options")
+            if not isinstance(options, list):
+                continue
+            result = []
+            for row in options[:3]:
+                if not isinstance(row, dict) or row.get("relation") not in ("similar", "follow_up"):
+                    continue
+                relationship, capability = row.get("relationship"), row.get("capability")
+                if all(isinstance(value, str) and value.strip() for value in (relationship, capability)):
+                    result.append({"relation": row["relation"], "relationship": relationship.strip()[:700],
+                                   "capability": capability.strip()[:700]})
+            distinct = {row["relationship"] for row in result}
+            if len(distinct) == len(result) and sum(row["relation"] == "follow_up" for row in result) >= 2:
+                return result
+        except (ValueError, RuntimeError, AttributeError, TypeError, OSError):
+            continue
+    raise ValueError("未能生成可用的子题建议；可以重试或由教师直接填写。")
 
 
 def check_followup(got: dict, parent: dict, relation: str) -> list[str]:
@@ -1552,7 +1706,8 @@ def check_followup(got: dict, parent: dict, relation: str) -> list[str]:
     return bad
 
 
-def stage_followup(parent: dict, relation: str = "follow_up", focus: str = "") -> dict:
+def stage_followup(parent: dict, relation: str = "follow_up", focus: str = "", *,
+                   relationship: str = "", opinion: str = "") -> dict:
     """从已入库的交互题生成一道纸面小测 Follow-up（v1 规则）。"""
     relation = "similar" if (relation or "").strip().lower() == "similar" else "follow_up"
     parent_code = (parent.get("code") or "").strip()
@@ -1573,7 +1728,7 @@ def stage_followup(parent: dict, relation: str = "follow_up", focus: str = "") -
         "- 最多引入 1 个同章知识点；不引入新定理；\n"
         "- 允许简短证明（约 4–5 步以内）；\n"
         "- 10 分，rubric 3–5 条，合计正好 10 分；\n"
-        "- 语言跟随父题；不要求 AI 判分。\n\n"
+        "- 按教师选择的输出语言写作；不要求 AI 判分。\n\n"
         "【父题】\n"
         f"code: {parent_code}\nchapter: {chapter}\ntitle: {parent.get('title') or ''}\n"
         f"题面：\n{(parent.get('statement') or '')[:5000]}\n\n"
@@ -1581,7 +1736,7 @@ def stage_followup(parent: dict, relation: str = "follow_up", focus: str = "") -
         f"评分依据：\n{json.dumps(parent.get('requirements') or [], ensure_ascii=False)[:3000]}\n\n"
         "【父题设计信息（只作参考）】\n"
         f"{json.dumps({k: pdesign.get(k) for k in ('capability','cognitive','knowledge_type','judgment','ai_help','student_judgment','risks','shortcut_audit','hidden_test') if pdesign.get(k)}, ensure_ascii=False)[:4000]}\n"
-        + (("【教师指定的关注点】\n" + focus + "\n") if focus else "")
+        + f"【教师选定的父子关系】\n{relationship}\n【进一步考察的能力】\n{focus}\n【总体意见】\n{opinion}\n"
         + "\n请输出 JSON（不要输出其他文字）：\n"
         '{"title": "...", "statement": "...", "delivery": "...", "solution": "...", '
         '"rubric": [{"criterion": "...", "points": 3}], '
@@ -1597,6 +1752,7 @@ def stage_followup(parent: dict, relation: str = "follow_up", focus: str = "") -
         except Exception as exc:
             issues = ["没有解析出 JSON：" + str(exc)[:120]]
         else:
+            report_progress("paper_check", 69)
             issues = check_followup(last, parent, relation)
             if not issues:
                 return last
@@ -1623,7 +1779,7 @@ def final_gates(q: dict, chapter: str, nodes: list[str], rules: list[str] | None
     d = check_meta(q, q.get("anchors") or [], q.get("checks") or [], chapter, nodes)
     out.append(("D 评分/界面", not d, "；".join(d)))
     st = q.get("statement") or ""
-    leaks = [w for w in ("先求", "先算", "第一步") if w in st]
+    leaks = _SOLUTION_STEPS.findall(st)
     out.append(("E 不泄题", not leaks, "、".join(leaks)))
     return out
 

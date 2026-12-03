@@ -1,15 +1,20 @@
 {% extends "base.html" %}
-{% block title %}提交与批改 · {{ p.title }}{% endblock %}
+{% block title %}{% if EN %}Submissions and grading · {{ p.title }}{% else %}提交与批改 · {{ p.title }}{% endif %}{% endblock %}
 {% block head %}
 <style>
 .sub-wrap{max-width:1240px;margin:0 auto;padding:26px 24px 60px}
+.sub-head-top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .sub-head h1{font-family:var(--serif);font-size:26px;margin:6px 0 8px}
 .sub-head .meta{color:var(--muted);font-size:13px;margin-bottom:14px}
+.sub-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:24px}
+.sub-actions .btn{white-space:nowrap}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
 .tabs a{font-size:13px;padding:5px 12px;border:1px solid var(--line-2);border-radius:999px;
   background:var(--paper-2);color:var(--ink-2);text-decoration:none}
 .tabs a.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .tabs .n{opacity:.65;margin-left:4px}
+.tabs .filter-label{font-size:12.5px;align-self:center}
+.tabs a.btn{border-radius:9px}
 .sub-table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--paper-2);
   border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .sub-table th{text-align:left;font-weight:600;font-size:12px;letter-spacing:.05em;color:var(--muted);
@@ -26,36 +31,47 @@
 .weak{color:var(--muted)}
 .empty{padding:26px;text-align:center;color:var(--muted)}
 a.rowlink{color:var(--accent)}
-.btn-ai{font:inherit;font-size:12.5px;padding:5px 12px;border:1px solid var(--line-2);
-  background:#fff;border-radius:8px;cursor:pointer}
 </style>
 {% endblock %}
 {% block body %}
 <div class="sub-wrap">
   <div class="sub-head">
-    <p class="eyebrow">教师视图 · 作业复核批改</p>
-    <h1>{{ p.title }}</h1>
-    <div class="meta">共 {{ n_total }} 次作答 · {{ n_submitted }} 次已提交 ·
-      待 AI 判 {{ counts.todo_ai }} · 待复核 {{ counts.todo_review }} · 待批交互 {{ counts.todo_interaction }}
+    <div class="sub-head-top">
+      <div>
+        <p class="eyebrow">{% if EN %}Teacher view · assignment review and grading{% else %}教师视图 · 作业复核批改{% endif %}</p>
+        <h1>{{ p.title }}</h1>
+      </div>
+      <div class="sub-actions" role="group" aria-label="{% if EN %}Page actions{% else %}页面操作{% endif %}">
+        <button class="btn small primary" id="btnReviewAll"
+          data-queuing="{% if EN %}Queuing…{% else %}入队中…{% endif %}"
+          data-queued-prefix="{% if EN %}Queued {% else %}已入队 {% endif %}"
+          data-queued-mid="{% if EN %} and skipped {% else %} 份，跳过 {% endif %}"
+          data-failed="{% if EN %}Failed, retry{% else %}失败，重试{% endif %}">{% if EN %}Queue missing or failed for AI{% else %}批量补判未完成/失败（入队）{% endif %}</button>
+        <a class="btn small" href="{{ url_for('export_scores', aid=p.id) }}">{% if EN %}Export scores CSV{% else %}导出成绩 CSV{% endif %}</a>
+        <a class="btn small" href="{{ url_for('export_dataset') }}">{% if EN %}Export research dataset (zip){% else %}导出分析数据集（zip）{% endif %}</a>
+      </div>
+    </div>
+    <div class="meta">
+      {% if EN %}Total {{ n_total }} attempts · {{ n_submitted }} submitted ·
+      {{ counts.todo_ai }} awaiting AI · {{ counts.todo_review }} awaiting review ·
+      {{ counts.todo_interaction }} awaiting interaction{% else %}共 {{ n_total }} 次作答 · {{ n_submitted }} 次已提交 ·
+      待 AI 判 {{ counts.todo_ai }} · 待复核 {{ counts.todo_review }} · 待批交互 {{ counts.todo_interaction }}{% endif %}
     </div>
     <div class="tabs">
-      <a class="{{ 'on' if f=='all' }}" href="?f=all">全部<span class="n">{{ counts.all }}</span></a>
-      <a class="{{ 'on' if f=='submitted' }}" href="?f=submitted">已提交<span class="n">{{ counts.submitted }}</span></a>
-      <a class="{{ 'on' if f=='todo_ai' }}" href="?f=todo_ai">待 AI 判<span class="n">{{ counts.todo_ai }}</span></a>
-      <a class="{{ 'on' if f=='todo_review' }}" href="?f=todo_review">待复核<span class="n">{{ counts.todo_review }}</span></a>
-      <a class="{{ 'on' if f=='todo_interaction' }}" href="?f=todo_interaction">待批交互<span class="n">{{ counts.todo_interaction }}</span></a>
-      <button class="btn-ai" id="btnReviewAll">批量补判未完成/失败（入队）</button>
-      <a class="btn-ai" href="{{ url_for('export_scores', aid=p.id) }}">导出成绩 CSV</a>
-      <a class="btn-ai" href="{{ url_for('export_dataset') }}">导出分析数据集（zip）</a>
+      <a class="{{ 'on' if f=='all' }}" href="?f=all">{% if EN %}All{% else %}全部{% endif %}<span class="n">{{ counts.all }}</span></a>
+      <a class="{{ 'on' if f=='submitted' }}" href="?f=submitted">{% if EN %}Submitted{% else %}已提交{% endif %}<span class="n">{{ counts.submitted }}</span></a>
+      <a class="{{ 'on' if f=='todo_ai' }}" href="?f=todo_ai">{% if EN %}Awaiting AI{% else %}待 AI 判{% endif %}<span class="n">{{ counts.todo_ai }}</span></a>
+      <a class="{{ 'on' if f=='todo_review' }}" href="?f=todo_review">{% if EN %}Needs review{% else %}待复核{% endif %}<span class="n">{{ counts.todo_review }}</span></a>
+      <a class="{{ 'on' if f=='todo_interaction' }}" href="?f=todo_interaction">{% if EN %}Awaiting interaction{% else %}待批交互{% endif %}<span class="n">{{ counts.todo_interaction }}</span></a>
     </div>
-    <div class="tabs" style="margin-top:-6px">
-      <span class="weak" style="font-size:12.5px;align-self:center">按题：</span>
-      <a class="{{ 'on' if not qcode }}" href="?f={{ f }}">全部题</a>
+    <div class="tabs">
+      <span class="weak filter-label">{% if EN %}By question:{% else %}按题：{% endif %}</span>
+      <a class="{{ 'on' if not qcode }}" href="?f={{ f }}">{% if EN %}All questions{% else %}全部题{% endif %}</a>
       {% for c in codes %}
       <a class="{{ 'on' if qcode==c }}" href="?f={{ f }}&q={{ c }}">{{ c }}</a>
       {% endfor %}
       {% if qcode and queue_next %}
-      <a class="btn-ai" href="{{ url_for('submission_detail', aid=queue_next) }}?q={{ qcode }}">开始批改 {{ qcode }}（下一份待批）</a>
+      <a class="btn small primary" href="{{ url_for('submission_detail', aid=queue_next) }}?q={{ qcode }}">{% if EN %}Start grading {{ qcode }} (next pending){% else %}开始批改 {{ qcode }}（下一份待批）{% endif %}</a>
       {% endif %}
     </div>
   </div>
@@ -64,8 +80,8 @@ a.rowlink{color:var(--accent)}
   <table class="sub-table">
     <thead>
       <tr>
-        <th>学号</th><th>题</th><th>状态</th><th>锚点</th><th>正文</th><th>交互(教师)</th>
-        <th>复核</th><th>缺项</th><th>合计</th><th>开始</th><th>提交</th><th></th>
+        <th>{% if EN %}Student ID{% else %}学号{% endif %}</th><th>{% if EN %}Question{% else %}题{% endif %}</th><th>{% if EN %}Status{% else %}状态{% endif %}</th><th>{% if EN %}Anchors{% else %}锚点{% endif %}</th><th>{% if EN %}Body{% else %}正文{% endif %}</th><th>{% if EN %}Interaction (teacher){% else %}交互(教师){% endif %}</th>
+        <th>{% if EN %}Review{% else %}复核{% endif %}</th><th>{% if EN %}Missing{% else %}缺项{% endif %}</th><th>{% if EN %}Total{% else %}合计{% endif %}</th><th>{% if EN %}Started{% else %}开始{% endif %}</th><th>{% if EN %}Submitted{% else %}提交{% endif %}</th><th></th>
       </tr>
     </thead>
     <tbody>
@@ -75,7 +91,7 @@ a.rowlink{color:var(--accent)}
       <tr>
         <td>{{ r.external_id }}</td>
         <td>{{ r.code }} · {{ r.title }}</td>
-        <td>{% if r.sub_ts %}<span class="st {{ 'done' if st=='completed' else ('todo' if st in ('failed','needs_review') else 'open') }}">{{ r.status_label or st }}</span>{% else %}<span class="st open">进行中</span>{% endif %}</td>
+        <td>{% if r.sub_ts %}<span class="st {{ 'done' if st=='completed' else ('todo' if st in ('failed','needs_review') else 'open') }}">{{ r.status_label or st }}</span>{% else %}<span class="st open">{% if EN %}In progress{% else %}进行中{% endif %}</span>{% endif %}</td>
         <td class="num">
           {% if (fin.anchor or {}).known is not none %}<b>{{ "%.1f"|format(fin.anchor.known) }}</b><span class="weak"> / {{ "%.0f"|format(fin.anchor.max or 4) }}</span>
           {% else %}<span class="weak">—</span>{% endif %}
@@ -87,32 +103,32 @@ a.rowlink{color:var(--accent)}
         <td class="num">
           {% if (fin.interaction or {}).points is not none %}
             <b>{{ "%.1f"|format(fin.interaction.points) }}</b><span class="weak"> / {{ "%.0f"|format(fin.interaction.max or 3) }}</span>
-          {% elif r.sub_ts %}<span class="weak">待批</span>{% else %}—{% endif %}
+          {% elif r.sub_ts %}<span class="weak">{% if EN %}To grade{% else %}待批{% endif %}</span>{% else %}—{% endif %}
         </td>
         <td>
-          {% if fin.review_status == 'ok' %}<span class="st done">准</span>
-          {% elif fin.review_status == 'partial' %}<span class="st todo">有偏差</span>
-          {% elif fin.review_status == 'wrong' %}<span class="st done" style="color:var(--danger)">判错</span>
-          {% elif r.sub_ts %}<span class="weak">待复核</span>{% else %}—{% endif %}
+          {% if fin.review_status == 'ok' %}<span class="st done">{% if EN %}On target{% else %}准{% endif %}</span>
+          {% elif fin.review_status == 'partial' %}<span class="st todo">{% if EN %}Deviation{% else %}有偏差{% endif %}</span>
+          {% elif fin.review_status == 'wrong' %}<span class="st done" style="color:var(--danger)">{% if EN %}Wrong{% else %}判错{% endif %}</span>
+          {% elif r.sub_ts %}<span class="weak">{% if EN %}Needs review{% else %}待复核{% endif %}</span>{% else %}—{% endif %}
         </td>
         <td class="num">{{ r.missing_n }}</td>
         <td class="num">
           {% if fin.complete %}
             <b>{{ "%.1f"|format(fin.total or 0) }}</b><span class="weak"> / {{ "%.0f"|format(fin.possible or r.points or 10) }}</span>
           {% elif r.sub_ts %}
-            <span class="weak">已知 {{ "%.1f"|format(fin.known or 0) }} / {{ "%.0f"|format(fin.possible or 10) }}</span>
-            <div class="weak small">待处理</div>
+            <span class="weak">{% if EN %}Known{% else %}已知{% endif %} {{ "%.1f"|format(fin.known or 0) }} / {{ "%.0f"|format(fin.possible or 10) }}</span>
+            <div class="weak small">{% if EN %}Pending{% else %}待处理{% endif %}</div>
           {% else %}—{% endif %}
         </td>
         <td class="weak">{{ r.started_fmt }}</td>
         <td class="weak">{{ r.submitted_fmt or "—" }}</td>
-        <td><a class="rowlink" href="{{ url_for('submission_detail', aid=r.attempt_id) }}">查看 →</a></td>
+        <td><a class="rowlink" href="{{ url_for('submission_detail', aid=r.attempt_id) }}">{% if EN %}Open →{% else %}查看 →{% endif %}</a></td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   {% else %}
-  <div class="empty">这个筛选下没有数据。</div>
+  <div class="empty">{% if EN %}Nothing under this filter.{% else %}这个筛选下没有数据。{% endif %}</div>
   {% endif %}
 </div>
 
@@ -121,15 +137,22 @@ a.rowlink{color:var(--accent)}
   var btn = document.getElementById('btnReviewAll');
   if (!btn) return;
   btn.addEventListener('click', function () {
+    var failed = btn.getAttribute('data-failed') || 'Failed, retry';
     btn.disabled = true;
-    btn.textContent = '入队中…';
+    btn.textContent = btn.getAttribute('data-queuing') || 'Queuing…';
     fetch('{{ url_for("api_teacher_review_missing", aid=p.id) }}', { method: 'POST' })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error('queue failed');
+        return r.json();
+      })
       .then(function (j) {
-        btn.textContent = '已入队 ' + (j.queued || 0) + ' 份，跳过 ' + (j.skipped || 0);
+        btn.textContent = (btn.getAttribute('data-queued-prefix') || 'Queued ')
+          + (j.queued || 0)
+          + (btn.getAttribute('data-queued-mid') || ' and skipped ')
+          + (j.skipped || 0);
         setTimeout(function () { location.reload(); }, 900);
       })
-      .catch(function () { btn.disabled = false; btn.textContent = '失败，重试'; });
+      .catch(function () { btn.disabled = false; btn.textContent = failed; });
   });
 })();
 </script>

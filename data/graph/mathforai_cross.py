@@ -42,8 +42,13 @@ CROSS = {
             ],
             "hooks": [
                 "给出三种等价写法（min‖x−Bλ‖、Bᵀ(x−Bλ)=0、P=B(BᵀB)⁻¹Bᵀ），让学生证明它们说的是同一个最近点。",
-                "低秩近似也是投影：说明 Â(k) 是把 A 投影到「秩 ≤ k 的矩阵子空间」，并写出这个子空间上的内积。",
+                "给定 A 的前 k 个左奇异向量，说明逐列正交投影为何得到截断 SVD；再解释最佳低秩近似是在秩 ≤ k 的矩阵集合上求最小误差。",
                 "反例题：把 B 换成列相关的矩阵，(BᵀB)⁻¹ 不存在——此时最近点还唯一吗？投影矩阵该怎么修？",
+            ],
+            "recommendations": [
+                {"nodes": [["L03", "projection_matrix"], ["L04", "low_rank_approximation"]],
+                 "intent": "给出数据矩阵及主要左奇异方向，让学生选择用于压缩的投影，提交近似矩阵和重构依据。",
+                 "bridge": "把低秩近似选出的固定子空间写成投影矩阵，再用它逐列重构。", "action": "choose_method"},
             ],
         },
         {
@@ -63,6 +68,11 @@ CROSS = {
                 "反例题：举一个非对称矩阵，说明特征分解可以不存在、但 SVD 一定存在；再问「可对角化」与「满秩」的关系。",
                 "综合题：用 SVD 证明 ‖A‖₂=σ₁，再用它说明低秩近似的误差为什么是 σ_{k+1}。",
             ],
+            "recommendations": [
+                {"nodes": [["L02", "orthogonal_matrix"], ["L04", "spectral_theorem"]],
+                 "intent": "给实对称矩阵及候选的特征向量矩阵，让学生审核声称的正交谱分解，提交可用分解和矩阵核验。",
+                 "bridge": "候选列方向须构成标准正交特征基，才能用转置完成谱重构。", "action": "verify_claim"},
+            ],
         },
         {
             "id": "gradient_chain",
@@ -81,11 +91,16 @@ CROSS = {
                 "比较反向传播与自动微分：同一函数分别用计算图反传和手写链式法则，结果应一致（维度也要对）。",
                 "设计一个梯度消失的例子（sigmoid 深层），说明动量/SGD 各能缓解哪一部分问题。",
             ],
+            "recommendations": [
+                {"nodes": [["L06", "weight_gradient"], ["L07", "gradient_descent"]],
+                 "intent": "给小型网络某一层的激活和误差项，让学生提交一次权重更新并解释更新的符号与维度。",
+                 "bridge": "用误差项和前一层激活的外积得到梯度，再把这个矩阵代入更新式。", "action": "construct_check"},
+            ],
         },
         {
             "id": "probability_information_chain",
             "title": "概率—信息主线：期望 → 熵 → KL → 训练目标",
-            "goal": "说明「熵/交叉熵/KL」不是新公理，都是对 −log p 取期望；再解释为什么训练只需最小化交叉熵。",
+            "goal": "用期望表达熵和交叉熵，再用 KL 与交叉熵之差解释固定目标分布时的训练目标。",
             "path": [
                 ["L08", "expectation"],
                 ["L09", "entropy"],
@@ -97,11 +112,16 @@ CROSS = {
                 "举一个 KL(p,q)≠KL(q,p) 的例子，说明「KL 不是距离」，再解释它为什么仍能当损失。",
                 "用高斯参数化 p、q 推导 KL 的闭式——需要 L08 的多元高斯与协方差。",
             ],
+            "recommendations": [
+                {"nodes": [["L09", "kl_divergence"], ["L07", "optimization_setup"]],
+                 "intent": "给定固定目标分布和几组候选模型，让学生选择训练目标和最佳候选，并解释换损失何时保留同一最优解。",
+                 "bridge": "交叉熵和 KL 相差固定目标分布的熵，常数项决定两个优化目标具有相同的排序。", "action": "choose_method"},
+            ],
         },
         {
             "id": "sampling_chain",
             "title": "采样主线：高斯 → 线性变换 → 从 N(0,I) 采样 → Cholesky",
-            "goal": "把「协方差传播」和「矩阵分解」接起来：怎么把标准正态变成任意 N(μ,Σ)。",
+            "goal": "用协方差传播和矩阵分解从标准正态构造具有指定均值与正定协方差的高斯样本。",
             "path": [
                 ["L08", "gaussian"],
                 ["L08", "gaussian_linear_transform"],
@@ -113,11 +133,16 @@ CROSS = {
                 "证明 y=Ax+μ 的均值与协方差（L08 仿射变换公式），再与 L04 的特征分解解释「旋转-拉伸-旋转」。",
                 "反例题：A 不满秩时，生成分布的支撑集是什么？此时 Σ 还正定吗？",
             ],
+            "recommendations": [
+                {"nodes": [["L04", "cholesky"], ["L08", "gaussian_sampling"]],
+                 "intent": "给正定协方差和一个非对角的 Cholesky 因子，审核分别使用 Lz 和 Lᵀz 的两种实现，提交可用实现及其输出协方差。",
+                 "bridge": "Cholesky 给出 LLᵀ=Σ，标准正态经线性变换后的协方差决定该用哪个因子。", "action": "verify_claim"},
+            ],
         },
         {
             "id": "convexity_chain",
             "title": "凸性主线：凸集/凸函数 → 二次规划 → 谱判据",
-            "goal": "从凸集/凸函数走到 QP，再回到 L04 的谱判据：Hessian 半正定 ⇔ 特征值非负；QP 的对偶要用 Q 可逆。",
+            "goal": "用 Hessian 的谱判据判断凸性，并区分凸二次规划与讲义使用 Q⁻¹ 的对偶推导。",
             "path": [
                 ["L07", "convex_set"],
                 ["L07", "convex_function"],
@@ -126,9 +151,14 @@ CROSS = {
                 ["L04", "spectral_theorem"],
             ],
             "hooks": [
-                "用二阶判据判断二次型凸性：Hessian=Q，Q 正定 ⇔ 凸——证明里要用 L04 的特征值全正。",
+                "用 Q=diag(1,0) 区分全空间上的凸性、严格凸性和可逆性；对称 Hessian 半正定等价于特征值均非负。",
                 "反例题：给一个局部最优不唯一的非凸函数，说明「凸 ⇒ 局部即全局」不能反推。",
-                "QP 对偶推导中「Q 可逆」等价于 Q 的哪个谱性质？如果 Q 只是半正定，对偶还成立吗？",
+                "在 Q 半正定的前提下，用特征值解释 Q 何时可逆；若 Q 奇异，说明为什么讲义含 Q⁻¹ 的化简不能直接使用。",
+            ],
+            "recommendations": [
+                {"nodes": [["L04", "spectral_theorem"], ["L07", "convex_function"]],
+                 "intent": "审核 AI 把零特征值判作非凸的说法，要求学生给具体二次函数并用谱与 Hessian 判据解释凸性。",
+                 "bridge": "由对称 Hessian 的特征值判断半正定，再据此判断二次目标是否凸。", "action": "counterexample"},
             ],
         },
         {
@@ -146,6 +176,11 @@ CROSS = {
                 "两个无交集的分布：算 KL、JS、W₁，解释为什么只有 W₁ 还能给出有意义的梯度。",
                 "把离散 W₁ 写成线性规划（连到 L07 的 LP），说明「搬土」的约束是什么。",
             ],
+            "recommendations": [
+                {"nodes": [["L02", "metric"], ["L09", "wasserstein_distance"]],
+                 "intent": "给一维有限支撑的分布和一个候选距离规则，让学生核对运输代价并检验候选规则是否违反选定的度量公理。",
+                 "bridge": "用具体分布上的运输代价检验一个候选距离规则，再用度量公理解释判定。", "action": "verify_claim"},
+            ],
         },
         {
             "id": "affine_chain",
@@ -161,6 +196,11 @@ CROSS = {
                 "仿射子空间上的最近点：证明 π_L(y)=x₀+π_U(y−x₀)，并说明 x₀ 的几何作用。",
                 "反例题：x₀∉U 时 L 不是子空间，但 L 上的最近点仍唯一——为什么？",
                 "把 y=Wx+b 看成仿射映射：b 平移会改变方向空间吗？连到 L01 的仿射映射定义。",
+            ],
+            "recommendations": [
+                {"nodes": [["L01", "affine_space"], ["L03", "affine_projection"]],
+                 "intent": "给一条不经过原点的仿射直线和待修正向量，让学生提交最近点，并验证它满足仿射约束和残差正交。",
+                 "bridge": "用仿射空间的基点和方向把问题移到线性子空间，再平移回原坐标。", "action": "construct_check"},
             ],
         },
     ],
@@ -194,7 +234,7 @@ CROSS = {
          "why": "π_L(x)=x₀+π_U(x−x₀) 正是把 L=x₀+U 拆成「支撑点 + 方向空间」后分别处理。",
          "anchors": ["l01-p07", "l03-p04"]},
         {"from": ["L03", "projection_matrix"], "to": ["L04", "low_rank_approximation"], "type": "analogy",
-         "why": "补充材料明说矩阵近似是「a particular form of projection」：都用正交条件刻画「最近」。",
+         "why": "固定前 k 个左奇异向量 Uₖ 后，逐列使用正交投影 UₖUₖᵀ 得到截断 SVD；秩 ≤ k 的矩阵集合一般不是线性子空间。",
          "anchors": ["l03-p02", "l04s2-p01"]},
         {"from": ["L02", "norm"], "to": ["L04", "spectral_norm"], "type": "generalization",
          "why": "向量范数推广到矩阵：谱范数是「最大拉伸倍数」，即算子范数。",
@@ -302,7 +342,7 @@ CROSS = {
          "why": "联合熵/条件熵都作用在联合分布 p(x,y) 上，而联合分布由乘积法则构造。",
          "anchors": ["l08-p01", "l09-p02"]},
         {"from": ["L08", "independence"], "to": ["L09", "mutual_information"], "type": "prerequisite",
-         "why": "互信息为 0 当且仅当（在联合高斯等条件下）独立；判断「有没有信息」要先有独立概念。",
+         "why": "互信息是联合分布相对于边缘分布乘积的 KL 散度，因此为 0 当且仅当独立。联合高斯是零协方差推出独立的条件之一。",
          "anchors": ["l08-p07", "l09-p02"]},
         {"from": ["L09", "kl_divergence"], "to": ["L07", "optimization_setup"], "type": "application",
          "why": "训练概率模型的目标就是最小化 KL（或等价的交叉熵），是 L07 优化目标的具体化。",
@@ -328,7 +368,7 @@ CROSS = {
          "why": "凸性的二阶判据是「Hessian 半正定」，对称矩阵的半正定/特征值判据来自谱定理。",
          "anchors": ["l04-p04", "l07-p06"]},
         {"from": ["L04", "spd_positive_eigenvalues"], "to": ["L07", "quadratic_programming"], "type": "prerequisite",
-         "why": "QP 要求 Q 正定；「正定」最可操作的判据就是特征值全正（L04 Theorem 4）。",
+         "why": "对称 Q 半正定即可使二次目标凸；讲义用 Q⁻¹ 化简对偶时取 Q 正定，即特征值全正，从而保证可逆。",
          "anchors": ["l04-p04", "l07-p09"]},
         # —— 距离主线 ——
         {"from": ["L02", "metric"], "to": ["L09", "wasserstein_distance"], "type": "application",

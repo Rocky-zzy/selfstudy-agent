@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_followup_links.html" import followup_links %}
 {% block title %}{{ q.title }} · 对照{% endblock %}
 {% block body %}
 <nav class="crumbs">
@@ -8,12 +9,25 @@
 </nav>
 
 <div class="compare-head">
-  <div>
-    <div class="q-head-top">
-      <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
-      <span class="muted small">{{ q.chapter }} · 对照视图</span>
+  <div class="question-heading">
+    <div>
+      <div class="q-head-top">
+        <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
+        <span class="muted small">{{ q.chapter }} · 对照视图</span>
+      </div>
+      <h1>{{ q.title }}</h1>
     </div>
-    <h1>{{ q.title }}</h1>
+    <div class="preview-actions">
+    {% if followups|length == 1 %}
+    <a class="btn followup-trigger" href="{{ url_for('followup_detail', fid=followups[0].id) }}">打开子题 ↗</a>
+    {% elif followups %}
+    <details class="followup-menu">
+      <summary class="btn followup-trigger">打开子题 <span aria-hidden="true">▾</span></summary>
+      <div class="followup-menu-panel">{{ followup_links(followups) }}</div>
+    </details>
+    {% endif %}
+    <a class="btn primary" href="{{ url_for('generate_page', parent=q.id) }}">{{ 'Create Follow-up' if EN else '出 Follow-up' }}</a>
+    </div>
   </div>
   <div class="compare-tools">
     {% if q.status == 'draft' %}
@@ -83,19 +97,6 @@
     </details>
     {% endif %}
 
-    <section class="prose">
-      <h2>Follow-ups（纸面小测）</h2>
-      {% if followups %}
-      <ul>
-        {% for f in followups %}
-        <li><a href="{{ url_for('followup_detail', fid=f.id) }}">{{ f.id }} · {{ f.title }}</a>
-          <span class="muted small">{{ f.relation_type }} · {{ f.status }}</span></li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="muted small">还没有 Follow-up。保存这道题后，可在 AI 出题页接着生成。</p>
-      {% endif %}
-    </section>
   </section>
 </div>
 {% endblock %}

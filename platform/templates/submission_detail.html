@@ -43,6 +43,12 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 .note-item .q{color:var(--muted);font-size:12px;margin-bottom:2px}
 .note-item .corr{color:#b91c1c;line-height:1.6}
 .note-item.ok .corr{color:var(--ok)}
+.item-review-dialog{position:fixed;margin:0;width:min(320px,calc(100vw - 24px));max-height:85vh;overflow:auto;
+  padding:12px;border:1px solid var(--line-2);border-radius:10px;background:var(--paper);color:var(--ink);
+  box-shadow:0 8px 26px #0002;z-index:15}
+.item-review-dialog label,.item-review-dialog textarea,.item-review-dialog select{display:block;width:100%;margin:5px 0 8px}
+.item-review-dialog textarea{resize:vertical}
+.item-review-trigger{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer}
 .anchors{width:100%;border-collapse:collapse;font-size:13.5px}
 .anchors td{padding:6px 8px;border-bottom:1px dotted var(--line);vertical-align:top}
 .anchors td:first-child{width:200px;font-weight:600}
@@ -84,6 +90,12 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 {% endblock %}
 {% block body %}
 {% set vlabel = {'correct':'达成','partial':'部分达成','wrong':'错误','missing':'未作答','uncertain':'待复核','pending':'待批改'} %}
+{% macro review_button(kind, id, label) %}
+  {% if submitted and not a.student_id.startswith('__tryout__:') and kind and id %}
+  <button type="button" class="item-review-trigger" aria-label="复核 {{ label }}"
+          data-review-kind="{{ kind }}" data-review-id="{{ id }}">{{ 'Review' if EN else '复核' }}</button>
+  {% endif %}
+{% endmacro %}
 <div class="det">
   <p class="eyebrow">教师视图 · 单份提交</p>
   <h1>{{ stu.external_id or '（未填学号）' }} · {{ q.code }} {{ q.title }}</h1>
@@ -129,7 +141,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
   </div>
 
   <div class="card">
-    <h2>作答<span class="hint">勾 / 红下划线 / 右侧红字，都是 AI 的批注，可直接复核</span></h2>
+    <h2>作答<span class="hint">双击批注或点「复核」即可就地修改</span></h2>
     <div class="grade-view">
       <div class="answer" id="answer"></div>
       <aside class="notes">
@@ -163,7 +175,12 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
         <td>{% if fr %}
           <span class="ic {{ 'ok' if fr.verdict=='correct' else ('part' if fr.verdict=='partial' else ('bad' if fr.verdict in ('wrong','missing') else 'none')) }}">
             {{ vlabel.get(fr.verdict, fr.verdict) }}</span> {{ fr.reason }}
-        {% else %}<span class="muted">—</span>{% endif %}</td>
+        {% else %}<span class="muted">—</span>{% endif %}
+        {% if fr %}
+          {{ review_button(fr.review_kind, fr.id, s.label) }}
+          {% set note = item_notes.get(fr.review_kind, {}).get(fr.id) %}
+          {% if note %}<div class="muted small">{{ note.reason }}</div>{% endif %}
+        {% endif %}</td>
       </tr>
       {% endfor %}
     </table>
@@ -180,13 +197,21 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
       <tr><td><b>校验</b></td><td><b>最后一次</b></td><td><b>次数</b></td></tr>
       {% for cid, c in check_conf.items() %}
       {% set s = check_sum.get(cid) or {} %}
+      {% set reviewed = check_view.get(cid) %}
       <tr>
         <td><span class="math-text">{{ c.title or cid }}</span><div class="muted small math-text">{{ c.prompt or '' }}</div></td>
         <td>{% if s %}
           <span class="ic {{ 'ok' if s.ok is true else ('bad' if s.ok is false else 'part') }}">
             {{ '✓' if s.ok is true else ('✗' if s.ok is false else '?') }}</span> <span class="math-text">{{ s.detail }}</span>
         {% else %}<span class="muted">没跑过</span>{% endif %}</td>
-        <td>{{ s.n or 0 }}</td>
+        <td>{{ s.n or 0 }}
+          {% if reviewed and reviewed.source == 'teacher' %}
+            <div>{{ '教师判定' }} {{ vlabel.get(reviewed.verdict, reviewed.verdict) }} · {{ reviewed.reason }}</div>
+          {% endif %}
+          {{ review_button('check', cid, c.title or cid) }}
+          {% set note = item_notes.get('check', {}).get(cid) %}
+          {% if note %}<div class="muted small">{{ note.reason }}</div>{% endif %}
+        </td>
       </tr>
       {% endfor %}
     </table>
@@ -234,7 +259,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
       <div class="rev-item"><span class="ic {{ 'part' if d.verdict=='partial' else ('bad' if d.verdict=='wrong' else 'none') }}">·</span>
         <span><b>{{ d.label or d.id }}</b>：{{ d.reason }}
           {% if d.evidence and d.evidence.quote %}<details><summary class="muted small">原文引句</summary>“{{ d.evidence.quote }}”</details>{% endif %}
-        </span></div>
+        </span>{{ review_button(d.review_kind, d.id, d.label or d.id) }}</div>
     {% endfor %}
     {% if final.deductions|length > 3 %}
     <details><summary class="muted small">其余 {{ final.deductions|length - 3 }} 条</summary>
@@ -242,7 +267,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
       <div class="rev-item"><span class="ic {{ 'part' if d.verdict=='partial' else ('bad' if d.verdict=='wrong' else 'none') }}">·</span>
         <span><b>{{ d.label or d.id }}</b>：{{ d.reason }}
           {% if d.evidence and d.evidence.quote %}<details><summary class="muted small">原文引句</summary>“{{ d.evidence.quote }}”</details>{% endif %}
-        </span></div>
+        </span>{{ review_button(d.review_kind, d.id, d.label or d.id) }}</div>
       {% endfor %}
     </details>
     {% endif %}
@@ -251,7 +276,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     {% if final.passed %}
     <details><summary class="muted small">通过项 {{ final.passed|length }} 条</summary>
       {% for p in final.passed %}
-      <div class="rev-item"><span class="ic ok">✓</span><span>{{ p.label or p.id }}</span></div>
+      <div class="rev-item"><span class="ic ok">✓</span><span>{{ p.label or p.id }}</span>{{ review_button(p.review_kind, p.id, p.label or p.id) }}</div>
       {% endfor %}
     </details>
     {% endif %}
@@ -272,7 +297,11 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
         <td>{{ it.label or it.id }}<div class="muted small">{{ it.points }} 分</div></td>
         <td><span class="ic {{ 'ok' if it.verdict=='correct' else ('part' if it.verdict=='partial' else ('bad' if it.verdict in ('wrong','missing') else 'none')) }}">
           {{ vlabel.get(it.verdict, it.verdict) }}</span>{% if it.awarded is not none %} · {{ "%.1f"|format(it.awarded) }}{% endif %}</td>
-        <td>{% if it.evidence and it.evidence.quote %}<span class="muted small math-text">“{{ it.evidence.quote }}”</span><br>{% endif %}<span class="math-text">{{ it.reason }}</span></td>
+        <td>{% if it.evidence and it.evidence.quote %}<span class="muted small math-text">“{{ it.evidence.quote }}”</span><br>{% endif %}<span class="math-text">{{ it.reason }}</span>
+          {{ review_button('answer', it.id, it.label or it.id) }}
+          {% set note = item_notes.get('answer', {}).get(it.id) %}
+          {% if note %}<div class="muted small">{{ note.reason }}</div>{% endif %}
+        </td>
         <td>
           <select class="ig-verdict" style="font:inherit;font-size:12px;padding:3px">
             <option value="">不改</option>
@@ -293,10 +322,11 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     <table class="anchors">
       <tr><td><b>锚点</b></td><td><b>判定</b></td><td><b>证据 / 理由</b></td><td><b>教师改判</b></td></tr>
       {% for it in final.anchor['items'] if it.kind == 'anchor' %}
-      <tr data-kind="manual" data-id="{{ it.id }}">
+      <tr data-kind="{{ it.review_kind }}" data-id="{{ it.id }}">
         <td>{{ it.label or it.id }}</td>
         <td><span class="ic {{ 'ok' if it.verdict=='correct' else ('part' if it.verdict=='partial' else ('bad' if it.verdict in ('wrong','missing') else 'none')) }}">{{ vlabel.get(it.verdict, it.verdict) }}</span></td>
-        <td>{% if it.evidence and it.evidence.quote %}<span class="muted small math-text">“{{ it.evidence.quote }}”</span><br>{% endif %}<span class="math-text">{{ it.reason }}</span></td>
+        <td>{% if it.evidence and it.evidence.quote %}<span class="muted small math-text">“{{ it.evidence.quote }}”</span><br>{% endif %}<span class="math-text">{{ it.reason }}</span>
+          {{ review_button(it.review_kind, it.id, it.label or it.id) }}</td>
         <td>
           <select class="ig-verdict" style="font:inherit;font-size:12px;padding:3px">
             <option value="">不改</option>
@@ -399,9 +429,30 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 
 <script id="blocks-data" type="application/json">{{ blocks_json | safe }}</script>
 <script id="ann-data" type="application/json">{{ ann_json | safe }}</script>
+<dialog class="item-review-dialog" id="item-review-dialog" aria-labelledby="item-review-title">
+  <form>
+    <strong id="item-review-title"></strong>
+    <label>{{ 'Decision' if EN else '判定' }}
+      <select name="verdict">
+        <option value="">{{ 'Comment only' if EN else '仅留意见' }}</option>
+        {% for v in ['correct','partial','wrong','missing','uncertain'] %}
+        <option value="{{ v }}">{{ vlabel[v] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>{{ 'Teacher feedback' if EN else '教师意见' }}
+      <textarea name="reason" rows="3" maxlength="300"></textarea>
+    </label>
+    <div class="preview-actions">
+      <button type="submit" class="btn primary">{{ 'Save' if EN else '保存' }}</button>
+      <button type="button" class="btn" id="item-review-cancel">{{ 'Close' if EN else '关闭' }}</button>
+    </div>
+    <small role="status" id="item-review-msg"></small>
+  </form>
+</dialog>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-  var RID = {{ (final.revision_id or '')|tojson }};
+  var RID = {{ (final.revision_id if final.revision_id and not final.revision_id.startswith('legacy:') else '')|tojson }};
   function jbody(obj) { obj['rev' + 'ision_id'] = RID; return JSON.stringify(obj); }
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
   function math(tex, display) {
@@ -460,6 +511,9 @@ document.addEventListener('DOMContentLoaded', function () {
   var anns = [];
   try { anns = JSON.parse(document.getElementById('ann-data').textContent || '[]'); } catch (e) {}
   var noteList = document.getElementById('noteList');
+  var items = {{ final['items'] | tojson }};
+  var itemNotes = {{ item_notes | tojson }};
+  var canReview = {{ (submitted and not a.student_id.startswith('__tryout__:')) | tojson }};
 
   function findText(q) {
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
@@ -478,6 +532,7 @@ document.addEventListener('DOMContentLoaded', function () {
       var ok = a.verdict === 'correct';
       var part = a.verdict === 'partial';
       var quote = (a.quote || '').trim();
+      var savedNote = (itemNotes[a.review_kind || 'answer'] || {})[a.item];
       var hit = quote ? findText(quote) : null;
       if (hit) {
         var range = document.createRange();
@@ -485,20 +540,102 @@ document.addEventListener('DOMContentLoaded', function () {
         range.setEnd(hit.node, hit.idx + quote.length);
         var mark = document.createElement('span');
         mark.className = ok ? 'mark-ok' : (part ? 'mark-part' : 'mark-bad');
+        mark.dataset.annotationIndex = i;
         try {
           range.surroundContents(mark);
           mark.insertAdjacentHTML('afterend', '<sup class="note-no">' + no + '</sup>');
         } catch (e) {}
       }
-      html += '<div class="note-item ' + (ok ? 'ok' : '') + '">' +
+      html += '<div class="note-item ' + (ok ? 'ok' : '') + '" data-annotation-index="' + i + '">' +
         '<span class="no">' + no + '</span><div>' +
         (quote ? '<div class="q">' + (hit ? '“' + esc(quote) + '”' : '（未在原文定位）' + esc(quote)) + '</div>' : '') +
-        '<div class="corr">' + (ok ? '✓ 这一处可以'
+        '<div class="corr">' + (ok ? '✓ ' + esc(a.reason || '这一处可以')
           : (part ? '部分达到：' : (a.verdict === 'missing' ? '漏写 → ' : '更正：')) +
-            esc((a.correction || '').replace(/^应补[:：]?\s*/, ''))) + '</div>' +
+            esc(a.reason || a.correction || '')) + '</div>' +
+        (savedNote ? '<div class="muted small">' + esc(savedNote.reason) + '</div>' : '') +
+        (canReview && a.item ? '<button type="button" class="item-review-trigger">复核</button>' : '') +
         '</div></div>';
     });
     noteList.innerHTML = html;
+  }
+
+  if (canReview) {
+    var dialog = document.getElementById('item-review-dialog');
+    var localForm = dialog.querySelector('form');
+    var localMsg = document.getElementById('item-review-msg');
+    var targetItem;
+    function placeEditor(target) {
+      var box = target.getBoundingClientRect();
+      dialog.style.left = Math.max(12, Math.min(box.left, innerWidth - dialog.offsetWidth - 12)) + 'px';
+      var below = box.bottom + 6;
+      dialog.style.top = Math.max(8, below + dialog.offsetHeight <= innerHeight
+        ? below : Math.min(box.top - dialog.offsetHeight - 6, innerHeight - dialog.offsetHeight - 8)) + 'px';
+    }
+    function openItem(kind, id, target) {
+      var item = items.find(function (row) { return (row.review_kind || 'answer') === kind && row.id === id; });
+      if (!item) return;
+      targetItem = {kind: kind, id: id};
+      var note = (itemNotes[kind] || {})[id];
+      document.getElementById('item-review-title').textContent = item.label || id;
+      localForm.elements.verdict.value = '';
+      localForm.elements.reason.value = (note || {}).reason ||
+        ((item.teacher || item.source === 'teacher') ? item.reason : '') || '';
+      localMsg.textContent = '';
+      if (!dialog.open) dialog.show();
+      placeEditor(target);
+      localForm.elements.reason.focus({preventScroll:true});
+    }
+    document.addEventListener('click', function (ev) {
+      var button = ev.target.closest('.item-review-trigger');
+      if (!button) return;
+      var annotation = button.closest('[data-annotation-index]');
+      if (annotation) {
+        var a = anns[Number(annotation.dataset.annotationIndex)];
+        openItem(a.review_kind || 'answer', a.item, annotation);
+      } else {
+        openItem(button.dataset.reviewKind, button.dataset.reviewId, button);
+      }
+    });
+    document.addEventListener('dblclick', function (ev) {
+      var row = ev.target.closest('[data-annotation-index],.anchors tr,.rev-item');
+      if (!row) return;
+      var annotation = row.hasAttribute('data-annotation-index') ? anns[Number(row.dataset.annotationIndex)] : null;
+      var button = row.querySelector('.item-review-trigger');
+      if (annotation) openItem(annotation.review_kind || 'answer', annotation.item, row);
+      else if (button) openItem(button.dataset.reviewKind, button.dataset.reviewId, row);
+    });
+    document.getElementById('item-review-cancel').onclick = function () { dialog.close(); };
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && dialog.open) dialog.close();
+    });
+    localForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var kind = targetItem.kind, id = targetItem.id;
+      var reason = localForm.elements.reason.value.trim(), verdict = localForm.elements.verdict.value;
+      if (!reason && !verdict) { localMsg.textContent = '请填写意见或选择判定'; return; }
+      var button = localForm.querySelector('button[type=submit]');
+      button.disabled = true;
+      localMsg.textContent = '保存中…';
+      fetch({{ url_for('api_teacher_item_grade', aid=a.id) | tojson }}, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:jbody({kind:kind, item_id:id, verdict:verdict, reason:reason})
+      }).then(function (response) { return response.json(); }).then(function (result) {
+        if (!result.ok) throw new Error(result.error || '保存失败');
+        // 重新渲染同一份提交，使合计、批注和所有重复出现的评分项同步。
+        try { sessionStorage.setItem('submission-review-' + location.pathname, String(window.scrollY)); } catch (e) {}
+        location.reload();
+      }).catch(function (error) {
+        localMsg.textContent = error.message;
+        button.disabled = false;
+      });
+    });
+    var scrollKey = 'submission-review-' + location.pathname;
+    var previousScroll;
+    try { previousScroll = sessionStorage.getItem(scrollKey); } catch (e) {}
+    if (previousScroll != null) {
+      sessionStorage.removeItem(scrollKey);
+      requestAnimationFrame(function () { window.scrollTo(0, Number(previousScroll)); });
+    }
   }
 
   /* ---------- 助教回复折叠 ---------- */

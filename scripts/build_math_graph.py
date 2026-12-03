@@ -299,6 +299,14 @@ def validate_cross(cross: dict, graphs: list[dict], chunks: dict[str, dict]) -> 
                 bad.append(f"主线 {tid}：{a} 与 {b} 之间没有跨讲边、也不同讲")
         if len(th.get("hooks") or []) < 2:
             bad.append(f"主线 {tid}：少于 2 个综合题钩子")
+        for rec in th.get("recommendations") or []:
+            a, b = map(tuple, rec["nodes"])
+            if list(a) not in path or list(b) not in path or not (
+                (a, b) in edge_set or (b, a) in edge_set
+            ):
+                bad.append(f"主线 {tid}：推荐组合必须在主线上且有直接跨讲边")
+            if not rec.get("intent") or not rec.get("bridge"):
+                bad.append(f"主线 {tid}：推荐组合缺少出题意图或桥接说明")
 
     # 覆盖率提示（不拦截）：哪些节点完全没有跨讲边
     touched = {tuple(e["from"]) for e in edges if isinstance(e.get("from"), list)}
@@ -352,6 +360,9 @@ def render_cross(cross: dict, graphs: list[dict]) -> None:
         lines += ["", "综合题钩子："]
         for h in th.get("hooks") or []:
             lines.append(f"- {h}")
+        for rec in th.get("recommendations") or []:
+            lines += ["", "**推荐组合** " + " × ".join(map(name, rec["nodes"])),
+                      "", rec["intent"] + rec["bridge"]]
         lines.append("")
     lines += ["## 跨讲边（按类型）", ""]
     for typ in cross.get("edge_types") or {}:

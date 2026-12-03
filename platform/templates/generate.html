@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block title %}AI 出题{% endblock %}
 {% block body %}
+{% if followup_parent %}
+<section class="gen-head">
+  <h1>{{ 'Design a Follow-up' if EN else '设计 Follow-up' }}</h1>
+  <p>{{ 'Parent question' if EN else '父题' }}
+    <a href="{{ url_for('question_teacher', qid=followup_parent.id) }}">{{ followup_parent.code }} · {{ followup_parent.title }}</a>
+  </p>
+</section>
+{% endif %}
+<div id="gen-standard"{% if followup_parent %} hidden{% endif %}>
 <section class="gen-head">
   <p class="eyebrow">AI 出题</p>
   <h1>先说清要考什么，<br>再一步一步出。</h1>
@@ -64,9 +73,11 @@
         </select>
         <span class="field-note" id="gen-theme-goal"></span>
       </label>
+      <div id="gen-recommendations" class="gen-recommendations" hidden></div>
       <div class="pick">
-        <span class="pick-title">主线上的节点<span class="pick-hint">勾 2–4 个，至少跨两讲</span></span>
+        <span class="pick-title">{{ 'Concepts' if EN else '知识点' }}<span class="pick-hint">{{ 'Pick 2–4 across at least two lectures' if EN else '勾 2–4 个，至少跨两讲' }}</span></span>
         <div class="pick-row col" id="gen-theme-nodes"></div>
+        <p class="field-note" id="gen-selection-note" aria-live="polite"></p>
       </div>
       <details class="field-note" id="gen-theme-hooks" style="margin-bottom:14px"></details>
     </div>
@@ -79,9 +90,18 @@
       <span class="field-note">题面、解答、锚点/校验文字都会按这个语言生成；服务器默认英文。</span>
     </label>
 
-    <label>具体要求或者想法
+    <label>{{ 'What should students do?' if EN else '学生主要任务' }}
+      <select name="action" id="gen-action">
+        <option value="">{{ 'Use my instructions below' if EN else '按下面的出题意图决定' }}</option>
+        {% for key, option in student_actions.items() %}
+        <option value="{{ key }}">{{ option[1] if EN else option[0] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label>{{ 'Authoring instructions' if EN else '出题意图' }}
       <textarea name="intent" rows="3" placeholder="想到什么写什么，一句话也行。例如：给一个 2×2 矩阵，让学生自己判断它是不是定义了内积；或者：想考投影矩阵的判定，从课本那道例题出发"></textarea>
-      <span class="field-note">第一版不用写准：出来之后可以一条条提意见改，改到满意再往下走。</span>
+      <span class="field-note">{{ 'Add a scenario, a misconception or evidence you want students to submit. Optional when you select a task above.' if EN else '可以补充情境、想考的易错点或希望学生交出的证据。上面已选任务时可留空。' }}</span>
     </label>
 
     <label>参考题目 / 素材（可选）
@@ -89,7 +109,7 @@
     </label>
 
     <div class="pick">
-      <span class="pick-title">可验证约束<span class="pick-hint">可选；勾了就一定检查，不过就重来</span></span>
+      <span class="pick-title">{{ 'Optional constraints' if EN else '可选约束' }}</span>
       <div class="pick-row col">
         {% for key, pair in rules.items() %}
         <label class="pick-item wide"><input type="checkbox" name="rules" value="{{ key }}">{{ rules_en.get(key) if EN else pair[0] }}</label>
@@ -100,25 +120,27 @@
     <details class="impl-help">
       <summary>这些选项具体怎么影响出题？</summary>
       <ul>
-        <li><b>可验证约束</b>：勾了会写进提示词，并在生成后由机器逐条检查；不满足会自动重来，不会带着问题入库。</li>
-        <li><b>判断类型 / 目标认知活动</b>：会写进提示词和设计依据，告诉模型学生要做的判断和认知层次；它们不是“评分项”，是出题方向的约束。</li>
+        <li>{{ 'The platform checks numbers, solution-step phrases and counterexample markers. AI review checks whether the counterexample actually refutes the claim.' if EN else '程序检查数字、步骤词和反例断言标记。AI 复核判断反例是否真的推翻命题。' }}</li>
         <li><b>出题模型</b>：右上角的“出题模型”决定这次用哪个模型；可以在“出题 AI”里换成自己的 API。</li>
       </ul>
     </details>
 
+    <details class="impl-help" id="gen-advanced">
+      <summary>{{ 'Advanced authoring tags' if EN else '高级出题标签' }}</summary>
     <div class="pick">
-      <span class="pick-title">判断类型<span class="pick-hint">可多选，只作标签</span></span>
+      <span class="pick-title">{{ 'Judgment type' if EN else '判断类型' }}</span>
       <div class="pick-row">{% for opt in ['解释', '方法', '过程', '结果'] %}
-        <label class="pick-item"><input type="checkbox" name="judgment" value="{{ opt }}">{{ opt }}</label>{% endfor %}
+        <label class="pick-item"><input type="checkbox" name="judgment" value="{{ opt }}">{{ loop.cycle('Explain', 'Method', 'Process', 'Result') if EN else opt }}</label>{% endfor %}
       </div>
     </div>
 
     <div class="pick">
-      <span class="pick-title">目标认知活动<span class="pick-hint">可多选，只作标签</span></span>
+      <span class="pick-title">{{ 'Cognitive activity' if EN else '目标认知活动' }}</span>
       <div class="pick-row">{% for opt in ['理解', '应用', '分析', '评价', '创造'] %}
-        <label class="pick-item"><input type="checkbox" name="cognitive" value="{{ opt }}">{{ opt }}</label>{% endfor %}
+        <label class="pick-item"><input type="checkbox" name="cognitive" value="{{ opt }}">{{ loop.cycle('Understand', 'Apply', 'Analyse', 'Evaluate', 'Create') if EN else opt }}</label>{% endfor %}
       </div>
     </div>
+    </details>
 
     <button class="btn primary wide" type="submit" id="gen-btn">生成题目</button>
     <p class="muted small" id="gen-hint">{% if has_key %}会调用 DeepSeek：出题面 + 自查 + 复核，开着思考，通常 1–3 分钟。{% else %}没有配置 API key，出不了题。{% endif %}</p>
@@ -164,7 +186,49 @@
 
 <script id="gen-tree" type="application/json">{{ tree | tojson }}</script>
 <script id="gen-themes" type="application/json">{{ themes | tojson }}</script>
+<script id="gen-links" type="application/json">{{ links | tojson }}</script>
 <script id="gen-preselect" type="application/json">{{ preselect | tojson }}</script>
+</div>
+{% if followup_parent %}
+<section class="card gen-form" id="followup-designer"
+         data-options="{{ url_for('api_followup_options', qid=followup_parent.id) }}"
+         data-generate="{{ url_for('api_question_followup', qid=followup_parent.id) }}">
+  <details>
+    <summary>{{ 'View parent statement' if EN else '查看父题题面' }}</summary>
+    <div class="prose">{{ followup_parent.statement_html | safe }}</div>
+  </details>
+  <label>{{ 'Language' if EN else '出题语言' }}
+    <select name="lang">
+      <option value="en" {% if gen_lang == 'en' %}selected{% endif %}>English</option>
+      <option value="zh" {% if gen_lang == 'zh' %}selected{% endif %}>中文</option>
+    </select>
+  </label>
+  <label>{{ 'Overall feedback' if EN else '总体意见' }}
+    <textarea name="opinion" rows="3" maxlength="1800"></textarea>
+  </label>
+  <button class="btn" type="button" id="fu-suggest">{{ 'Suggest approaches' if EN else '生成候选方案' }}</button>
+  <div class="gen-recommendations" id="fu-options" hidden></div>
+  <label>{{ 'Relationship type' if EN else '关系类型' }}
+    <select name="relation"><option value="follow_up">Follow-up</option><option value="similar">Similar</option></select>
+  </label>
+  <label>{{ 'What should carry over or change?' if EN else '与父题的关系' }}
+    <textarea name="relationship" rows="2" maxlength="1000"></textarea>
+  </label>
+  <label>{{ 'What ability should the student demonstrate?' if EN else '想进一步考察的能力' }}
+    <textarea name="focus" rows="2" maxlength="1000"></textarea>
+  </label>
+  <button class="btn primary" type="button" id="fu-generate">{{ 'Generate paper draft' if EN else '生成纸面题草稿' }}</button>
+  <p id="fu-status" role="status" class="muted small"></p>
+</section>
+<div class="card step" id="followup-preview" hidden></div>
+{% endif %}
+<div id="gen-progress" class="gen-progress" hidden>
+  <div><strong id="gen-progress-stage" role="status"></strong>
+    <span id="gen-elapsed" class="muted small"></span></div>
+  <progress id="gen-progress-bar" max="100" value="0"
+            aria-label="{{ 'Approximate generation progress' if EN else '预计出题进度' }}"></progress>
+  <small class="muted">{{ 'Approximate progress. Model response times vary.' if EN else '进度按阶段估算，模型耗时会浮动。' }}</small>
+</div>
 {% endblock %}
 
 {% block scripts %}

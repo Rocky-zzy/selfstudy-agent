@@ -230,13 +230,13 @@ def main() -> int:
 
     print("== 4a2. 助教问答限制 ==")
     check("助教 15 轮硬上限", A.ASK_LIMIT == 15 and A.ASK_WARN_AT == 10)
-    check("助教跑题规则已写进 prompt", "跑题处理" in A.ai_helper.SYSTEM
-          and "15 轮" in A.ai_helper.SYSTEM)
+    check("助教约束保留离题处理，轮数由页面显示", "redirect" in A.ai_helper.SYSTEM
+          and "提醒剩余轮数" in A.ai_helper.SYSTEM)
     _h = [{"role": "user" if i % 2 == 0 else "assistant", "content": "m%d" % i} for i in range(14)]
     _ctx = A.ai_helper.build_context({"statement": "题面", "delivery": "", "anchors": []},
-                                     "", {}, [], None, _h, round_no=10, ask_limit=15)
+                                     "", {}, _h)
     check("助教上下文只带最近 10 条消息", "m4" in _ctx and "m0" not in _ctx)
-    check("助教上下文带轮数进度", "第 10 / 15 轮" in _ctx)
+    check("助教上下文不带轮数进度", "第 10 / 15 轮" not in _ctx)
 
     print("== 4b. 草稿暂存 / 续出 ==")
     dids = []

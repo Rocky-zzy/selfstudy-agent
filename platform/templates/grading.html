@@ -1,18 +1,43 @@
 {% extends "base.html" %}
-{% block title %}作业批改 · Math for AI{% endblock %}
+{% block title %}{% if EN %}Grading · Math for AI{% else %}作业批改 · Math for AI{% endif %}{% endblock %}
+{% block head %}
+<style>
+.test-card{border-left:3px solid var(--accent)}
+.test-card h3{font-family:var(--mono);font-size:18px;margin:0}
+.test-card .test-meta{margin:0;color:var(--ink-2)}
+.test-card .test-score{font-variant-numeric:tabular-nums}
+</style>
+{% endblock %}
 {% block body %}
 <div style="max-width:900px;margin:30px auto;padding:0 22px">
-  <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">作业复核批改</h1>
+  <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">{% if EN %}Assignment review and grading{% else %}作业复核批改{% endif %}</h1>
   <p class="muted">{% if EN %}Work through the frozen rubric item by item; evidence is checkable. You can override items or add the interaction score. Unfinished tasks never show a full total.{% else %}按冻结 rubric 逐项看 AI 判定（证据可核），可逐项改判或补交互分。未完成的任务不冒充总分。{% endif %}</p>
+
   {% for r in rows %}
   <div class="qcard" style="margin-top:12px">
     <h3 style="margin:0 0 8px"><a href="{{ url_for('grading_assignment', aid=r.a.id) }}">{{ r.a.title }}</a></h3>
     <p class="muted small">{{ r.a.chapters|join(' + ') if r.a.chapters else '' }}
-      · {{ r.n_sub }}/{{ r.n }} 已提交
-      · 待复核 {{ r.n_review }}
-      · 待打交互分 {{ r.n_inter }}</p>
+      · {{ r.n_sub }}/{{ r.n }} {% if EN %}submitted{% else %}已提交{% endif %}
+      · {% if EN %}awaiting review{% else %}待复核{% endif %} {{ r.n_review }}
+      · {% if EN %}awaiting interaction score{% else %}待打交互分{% endif %} {{ r.n_inter }}</p>
   </div>
   {% endfor %}
-  {% if not rows %}<p class="muted" style="margin-top:16px">还没有作业。</p>{% endif %}
+  {% if not rows %}<p class="muted" style="margin-top:16px">{% if EN %}No assignments yet.{% else %}还没有作业。{% endif %}</p>{% endif %}
+
+  {% if test_card %}
+  <div class="qcard test-card" style="margin-top:12px">
+    <p class="eyebrow" style="margin:0">test · {% if EN %}practice test data{% else %}练习测试数据{% endif %}</p>
+    <h3><a href="{{ url_for('submission_detail', aid=test_card.attempt_id) }}">test</a></h3>
+    <p class="muted small test-meta">
+      {{ test_card.code }} · {% if EN %}Submitted {{ test_card.submitted_fmt }}{% else %}提交于 {{ test_card.submitted_fmt }}{% endif %}
+      · {{ test_card.status_label }}
+      {% if test_card.final.complete %}
+      · <b class="test-score">{{ "%.1f"|format(test_card.final.total or 0) }}</b> / {{ "%.0f"|format(test_card.possible) }}
+      {% elif test_card.final.known is not none %}
+      · {% if EN %}known{% else %}已知{% endif %} {{ "%.1f"|format(test_card.final.known or 0) }} / {{ "%.0f"|format(test_card.possible) }}
+      {% endif %}
+    </p>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

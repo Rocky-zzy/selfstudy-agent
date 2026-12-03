@@ -48,7 +48,10 @@
     {% for q in questions %}
     <article class="qcard {{ q.status }}">
       <div class="qcard-top">
-        <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
+        <div class="qcard-badges">
+          <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
+          {% if q.has_followups %}<span class="status followup-badge">有子题</span>{% endif %}
+        </div>
         <span class="muted small">{{ '候选题' if q.source == 'seed' else q.source }}</span>
       </div>
       <h3><a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a></h3>

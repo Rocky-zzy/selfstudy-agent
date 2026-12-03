@@ -225,6 +225,43 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("等价", ai_review.SYSTEM)
         self.assertIn("自选参数", ai_review.SYSTEM)
 
+    def test_initial_and_correction_send_complete_frozen_student_evidence(self):
+        q = store.get(QID)
+        q.update(delivery="四位小数或分数均可",
+                 anchors=[{"key": "other"}, *q["anchors"]])
+        rubric = {"manual_anchors": [{"key": "k1", "correct": "给出有效方案"}]}
+        anchors = {"other": "x" * 2300, "k1": "学生给出的完整恢复方案"}
+        payload = {"items": [{"id": "k1", "verdict": "correct",
+                             "evidence": {"source": "anchor:k1", "quote": anchors["k1"]}}]}
+        response = {"choices": [{"message": {"content": json.dumps(payload)}}]}
+        with patch.object(ai_helper, "_key", return_value="test"), \
+                patch.object(ai_helper, "_post", return_value=response) as post:
+            initial = ai_review.review(q, TEXT, anchors, {}, rubric)
+            corrected = ai_review.review_correction(q, TEXT, "补充说明", anchors, {}, rubric)
+            for call in post.call_args_list:
+                context = call.args[0]["messages"][1]["content"]
+                self.assertIn("【公开交付要求】\n四位小数或分数均可", context)
+                self.assertIn("【教师评分依据】\n1. r1", context)
+                self.assertIn(anchors["k1"], context)
+            self.assertEqual(initial["status"], "completed")
+            self.assertEqual(corrected["status"], "completed")
+            anchors["k1"] = "x" * ai_review.MAX_CONTEXT_CHARS
+            post.reset_mock()
+            self.assertEqual(ai_review.review(q, TEXT, anchors, {}, rubric)["status"], "needs_review")
+            self.assertEqual(ai_review.review_correction(q, TEXT, "补充说明", anchors, {},
+                                                         rubric)["status"], "needs_review")
+            post.assert_not_called()
+
+    def test_missing_manual_anchor_requires_empty_value(self):
+        rubric = {"manual_anchors": [{"key": "k1"}]}
+        payload = {"items": [{"id": "k1", "verdict": "missing", "evidence": {}}]}
+        blank = grading.validate_ai_payload(payload, rubric, "", {})
+        filled = grading.validate_ai_payload(payload, rubric, "", ANCHORS)
+        self.assertEqual(blank["status"], "completed")
+        self.assertEqual(blank["items"][0]["verdict"], "missing")
+        self.assertEqual(filled["status"], "needs_review")
+        self.assertEqual(filled["items"][0]["verdict"], "uncertain")
+
     def test_hallucinated_quote(self):
         payload = {"summary": "测试", "items": [
             {"id": "a1", "verdict": "correct",

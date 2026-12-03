@@ -23,10 +23,6 @@ import pipeline   # noqa: E402
 OUT = ROOT / "data" / "gen_out"
 
 
-def say(msg: str) -> None:
-    print("  " + msg, flush=True)
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chapter", required=True)
@@ -62,18 +58,13 @@ def main() -> int:
     if bad:
         return stop("A 正确性", bad)
 
-    probs = []
-    for k in range(3):
-        c = pipeline.critique(q)
-        probs = c["problems"]
-        note = c["scenario_note"]
-        if not probs and not note:
-            break
-        say(f"复核第 {k + 1} 轮：{len(probs)} 条数学问题" + (f"，情境建议：{note[:30]}" if note else ""))
-        q = pipeline.revise(q, probs + (["情境建议：" + note] if note else []))
+    print("A 复核数学正确性…", flush=True)
+    q, review, bad = pipeline.self_review(q, rules)
+    if review["status"] != "completed":
+        return stop("A 复核", ["AI 复核未完成，请重试或人工处理。"])
+    probs = pipeline.review_problems(review)
     if probs:
         return stop("A 复核", probs)
-    bad = pipeline.check_draft(q) + pipeline.check_rules(q, rules)
     if bad:
         return stop("A 正确性（复核后）", bad)
 

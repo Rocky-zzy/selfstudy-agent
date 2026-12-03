@@ -418,10 +418,15 @@ def paper_questions(pid: str) -> list[dict]:
         c.close()
 
 
-def list_by_chapter(chapter: str, include_drafts: bool = True) -> list[dict]:
+def list_by_chapter(chapter: str, include_drafts: bool = True, *,
+                    include_followup_flag: bool = False) -> list[dict]:
     c = _conn()
     try:
-        sql = "SELECT * FROM questions WHERE chapter=?"
+        fields = "questions.*"
+        if include_followup_flag:
+            fields += (", EXISTS (SELECT 1 FROM followups"
+                       " WHERE parent_question_id=questions.id) AS has_followups")
+        sql = f"SELECT {fields} FROM questions WHERE chapter=?"
         if not include_drafts:
             sql += " AND status='active'"
         sql += " ORDER BY created_at"

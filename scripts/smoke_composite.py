@@ -74,6 +74,22 @@ def structural() -> None:
     check("同讲被拦住", any("跨至少两讲" in x for x in same), True)
     outside = pipeline._check_theme_selection(T, [["L08", "gaussian_sampling"], ["L04", "svd"]])
     check("不在主线上的节点被拦住", any("不在主线" in x for x in outside), True)
+    for theme in pipeline.themes():
+        for rec in theme["recommendations"]:
+            check(theme["id"] + " 推荐组合有效", pipeline._check_theme_selection(theme["id"], rec["nodes"]), [])
+            check(theme["id"] + " 推荐任务有效", rec["action"] in pipeline.STUDENT_ACTIONS, True)
+    disconnected = pairs + [["L01", "group"]]
+    check("孤立节点被拦住", any("未连为同一组" in x for x in
+                             pipeline._check_theme_selection("custom", disconnected)), True)
+    check("已存旧稿可按旧规则核查",
+          pipeline._check_theme_selection("custom", disconnected, require_connected=False), [])
+    for statement in ("First compute the inverse.", "Step 1: compute the inverse.", "先求逆矩阵。"):
+        check("步骤词被拦住 " + statement, bool(pipeline.check_rules({"statement": statement}, ["no_recipe"])), True)
+    for marker in ("反例 x=1", "The counterexample x=1"):
+        check("接受明确标注的反例 " + marker, pipeline.check_rules(
+            {"solution_claims": [{"text": marker, "expect": True}]}, ["counterexample"]), [])
+    check("无关的 expect:false 不算反例", bool(pipeline.check_rules(
+        {"solution_claims": [{"text": "Check the determinant", "expect": False}]}, ["counterexample"])), True)
 
     print("\n[3] 综合题闸门")
     q = good_q()
@@ -115,11 +131,16 @@ def wiring() -> None:
     q = good_q()
     body = {"mode": "composite", "theme": "sampling_chain",
             "nodes": ["L04:cholesky", "L08:gaussian_sampling"],
-            "intent": "把分解和采样连起来", "rules": []}
-    with mock.patch.object(pipeline, "stage_draft_composite", return_value=dict(q)), \
-         mock.patch.object(pipeline, "self_review_composite", return_value=(dict(q), [], [])), \
-         mock.patch.object(pipeline, "new_draft", return_value="dtest"):
+            "intent": "", "rules": [], "action": "verify_claim"}
+    with mock.patch.object(pipeline, "stage_draft_composite", return_value=dict(q)) as generate, \
+         mock.patch.object(pipeline, "self_review_composite",
+                           return_value=(dict(q), {"status": "completed", "problems": [],
+                                                   "composite": True, "action_evidence": "Output covariance"}, [])), \
+         mock.patch.object(pipeline, "new_draft", return_value="dtest") as save:
         r = c.post("/api/gen/draft", json=body)
+    check("生成接收到所选任务", generate.call_args.kwargs["action"], "verify_claim")
+    check("草稿保存该任务", save.call_args.args[0]["action"], "verify_claim")
+    check("响应带作答证据", r.json["auto_review"]["action_evidence"], "Output covariance")
     j = r.get_json() or {}
     check("综合题接口 200", r.status_code, 200)
     check("响应带 mode", j.get("mode"), "composite")
@@ -139,8 +160,9 @@ def live() -> None:
     intent = ("让学生把 Cholesky 分解和从标准正态生成目标高斯连起来：给定协方差矩阵，"
               "先求因子，再生成样本并说明协方差为什么对。不要直接给公式。")
     q = pipeline.stage_draft_composite(T, pairs, intent, rules=["numbers"])
-    q, probs, issues = pipeline.self_review_composite(q, T, pairs, rules=["numbers"])
-    check("真实生成无复核遗留", probs, [])
+    q, review, issues = pipeline.self_review_composite(q, T, pairs, rules=["numbers"])
+    check("真实生成复核完成", review["status"], "completed")
+    check("真实生成无复核遗留", pipeline.review_problems(review), [])
     check("真实生成无闸门遗留", issues, [])
     check("桥接非空", len(((q.get("integration") or {}).get("bridge") or "")) >= 15, True)
     print("  题面：" + (q.get("statement") or "")[:80].replace("\n", " ") + "…")

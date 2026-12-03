@@ -1,0 +1,10 @@
+{% macro followup_links(followups, id=none) %}
+<ul class="followup-links"{% if id %} id="{{ id }}"{% endif %}{% if not followups %} hidden{% endif %}>
+  {% for f in followups %}
+  <li>
+    <a href="{{ url_for('followup_detail', fid=f.id) }}">{{ f.id }} · {{ f.title }}</a>
+    <span class="muted small">{{ f.relation_type }} · {{ f.status }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}

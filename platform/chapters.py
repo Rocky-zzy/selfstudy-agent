@@ -95,6 +95,9 @@ def _load_nodes(code: str) -> list[dict]:
     nodes = [{"id": n["id"], "title": n["title"], "type": n.get("type", "concept"),
              "section": n.get("section", ""),
              "keywords": n.get("keywords") or [],
+             "prerequisites": n.get("prerequisites") or [],
+             "broader": n.get("broader"),
+             "contrast": n.get("contrast") or [],
              "misconceptions": n.get("misconceptions") or [],
              "subgoals": [s.get("label") for s in (n.get("subgoals") or [])
                           if isinstance(s, dict) and s.get("label")]}

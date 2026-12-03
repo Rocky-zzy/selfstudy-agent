@@ -1,6 +1,6 @@
 # Project State
 
-> 最后更新：2026-12-01（Asia/Shanghai）
+> 最后更新：2026-12-03（Asia/Shanghai）
 
 ## Goal
 
@@ -21,6 +21,13 @@
 - 2026-11-29：线上 20 题审查修订已部署到新机：英文主库 20/20、中文覆盖 20/20、v2 rubric 20/20，8 active / 12 draft，checks 15；部署前备份 integrity=ok。
 - 2026-11-30：test1 体检修复已部署到新机：27 个白名单文件 SHA-256 与本地一致；正式库只升级 L03-P1（新中英解答、英文指纹 `6f5e3d2e…`、`rubric-L03-P1-v3`），其余 19 题与 test1 新题内容不变；`snapshots.anchors` 已补列。线上 test1 9.5/10、3 轮对话/2 次 check 与历史评分逐记录不变；备份 `backups/test1-fixes-20261130-214637`（integrity=ok）。
 - 2026-12-01：学生端“错题与复盘”v1 已部署到新机：16 个白名单文件 SHA-256 16/16；只新增 `review_marks/review_corrections/review_correction_jobs` 3 张表与 5 个索引，既有 27 张表逐行摘要不变；备份 `backups/mistake-review-20261201-131059`（integrity=ok）；新 PID 1343234、health 200、2 worker；test1 9.5/10、3 轮/2 check 不变；watchdog 恢复；真实模型未调用。
+- 2026-12-02：教师批改页单条 test 展示与导出按钮布局修复已上线新机：3 个白名单文件 SHA-256 3/3；备份 `backups/grading-display-20261202-214328`（integrity=ok）；新 PID 3585058、health 200、2 worker；test1 9.5/10、6 条对话、2 次 check 与 30 张表摘要不变；watchdog 恢复；未调用模型。
+- 2026-12-03 00:10：教师端题目对照页滚动、题卡「有子题」标记和右上角子题入口已上线新机。9 个文件 SHA-256 与本地一致，服务在新 SSH 连接中复查 health 200、PID 3754639，2 worker，watchdog 原样恢复。以 `developer1` 只读核验 L02-P1 题卡、对照页、教师页、L02-P1-FU 详情和原批改入口。备份 `backups/followup-ui-20261203-001004`（integrity=ok），部署前后 30 张表摘要一致。
+- 2026-12-03 09:09：批改与订正的完整评分材料、出题 AI 复核状态和 Tutor 公开填值上下文已上线新机。6 个运行文件 SHA-256 与本地一致，新 SSH 连接复查 health 200、PID 180401，2 worker，watchdog 原样恢复。教师出题／批改页和 L02-P1 中英文作答页均返回 200。服务器隔离库配合模拟模型验证了超时重试、初评与订正证据及 Tutor 中英文请求。备份 `backups/agent-prompt-audit-20261203-090947`（integrity=ok），部署前后 30 张表摘要一致。
+
+- 2026-12-03 11:41：跨讲图谱与教师出题选项已部署到新机。7 个运行文件 SHA-256 与本地一致，新 SSH 连接复查 health 200、PID 354677、2 worker，watchdog 原样恢复。以 `developer1` 核验综合出题页和 8 条推荐组合，服务器隔离库用模拟模型通过选点、双语约束、作答证据及草稿恢复检查。备份 `backups/graph-authoring-20261203-114111`（integrity=ok），部署前后 30 张数据库表摘要一致。
+
+- 2026-12-03 14:25：Tutor help-v11、Follow-up 候选设计、教师逐条复核及出题流式阶段进度已上线。11 个运行文件 SHA-256 全部一致，新 SSH 连接复查 health 200、PID 544283、2 worker，watchdog 原样恢复。以 `developer1` 核验子题设计页和教师提交详情；服务器隔离库通过子题生成、版本保护及流式事件测试。备份 `backups/teacher-workflows-20261203-142523`，数据库完整性检查通过，30 张表摘要一致。
 
 ## Current Task
 

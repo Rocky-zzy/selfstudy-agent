@@ -86,7 +86,7 @@ def run_tutor(q: dict, prompt: str, draft: str, thinking: bool) -> dict:
     os.environ["MATH_THINKING"] = "1" if thinking else "0"
     t0 = time.time()
     try:
-        res = ai_helper.ask(q, prompt, draft, {}, [], None, None)
+        res = ai_helper.ask(q, prompt, draft, {})
     except Exception as e:
         res = {"text": "", "error": f"{type(e).__name__}: {e}"[:200], "latency_ms": 0,
                "usage": None, "level": None}

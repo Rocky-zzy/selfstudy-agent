@@ -153,6 +153,9 @@ def validate_ai_payload(parsed: dict, rubric: dict, text: str, anchors: dict) ->
             item.update(valid=False, verdict="uncertain",
                         error="锚点为空，不能用正文补分")
             errors.append("blank_manual:%s" % iid)
+        elif key[0] == "manual" and verdict == "missing" and not _blank((anchors or {}).get(key[1])):
+            item.update(valid=False, verdict="uncertain", error="该锚点已有作答，不能判为缺项")
+            errors.append("filled_manual_missing:%s" % iid)
         elif verdict in ("correct", "partial", "wrong"):
             ok, why = _evidence_ok(ev, text, anchors or {}, manual_keys)
             if not ok:
@@ -257,7 +260,8 @@ def _manual_grade(teacher: dict | None, ai: dict | None, machine_ok) -> str:
 
 
 def anchor_from_revision(q: dict, revision: dict, rubric: dict, ai_items: list[dict],
-                         teacher_items: dict, policy: dict | None = None) -> dict:
+                         teacher_items: dict, policy: dict | None = None, *,
+                         machine_overrides: dict | None = None, check_overrides: dict | None = None) -> dict:
     ratio = rubrics.partial_ratio(rubric, policy)
     spec = q.get("anchors") or []
     checks = q.get("checks") or []
@@ -265,6 +269,7 @@ def anchor_from_revision(q: dict, revision: dict, rubric: dict, ai_items: list[d
     verdict = revision.get("verdict") or {}
     manual_ai = _manual_map(ai_items)
     manual_teacher = {k: v for k, v in (teacher_items or {}).items() if v.get("kind") == MANUAL_KIND}
+    manual_keys = {str(item.get("key")) for item in rubric.get("manual_anchors") or []}
     n = len(spec) + len(checks)
     full = _f(q.get("anchor_points"), 4.0)
     if n == 0:
@@ -275,7 +280,7 @@ def anchor_from_revision(q: dict, revision: dict, rubric: dict, ai_items: list[d
     for s in spec:
         key = str(s.get("key"))
         mech = (verdict or {}).get(key) or {}
-        teacher = manual_teacher.get(key)
+        teacher = manual_teacher.get(key) or (machine_overrides or {}).get(key)
         ai = manual_ai.get(key)
         status = _manual_grade(teacher, ai, mech.get("ok"))
         if (teacher or ai) and _blank((revision.get("anchors") or {}).get(key)) \
@@ -289,8 +294,9 @@ def anchor_from_revision(q: dict, revision: dict, rubric: dict, ai_items: list[d
             weight += 0.0
         else:
             pending.append(key)
+        review_kind = "manual" if key in manual_keys or (s.get("validator") or {}).get("name") == "manual" else "anchor"
         rows.append({"kind": "anchor", "id": key, "label": s.get("label") or key,
-                     "verdict": status,
+                     "verdict": status, "review_kind": review_kind,
                      "source": ("teacher" if teacher else ("ai" if ai else "machine")),
                      "reason": (teacher or ai or {}).get("reason") or mech.get("detail") or "",
                      "evidence": (teacher or ai or {}).get("evidence") or {}})
@@ -298,19 +304,20 @@ def anchor_from_revision(q: dict, revision: dict, rubric: dict, ai_items: list[d
         cid = str(c.get("id"))
         r = (frozen_checks or {}).get(cid)
         ok = None if r is None else r.get("ok")
-        if ok is True:
-            weight += 1.0
-            status = "correct"
-        elif ok is False:
-            status = "wrong"
+        teacher = (check_overrides or {}).get(cid)
+        if teacher:
+            status = teacher["verdict"]
         else:
-            # 没跑过的校验按旧规则记 0，不作为 pending；跑过但需人工复核才 pending。
-            status = "pending" if (r is not None and ok is None) else "wrong"
-            if status == "pending":
-                pending.append(cid)
+            status = "correct" if ok is True else ("pending" if r is not None and ok is None else "wrong")
+        if status == "correct":
+            weight += 1.0
+        elif status == "partial":
+            weight += ratio
+        elif status in ("pending", "uncertain"):
+            pending.append(cid)
         rows.append({"kind": "check", "id": cid, "label": c.get("title") or cid,
-                     "verdict": status, "source": "machine",
-                     "reason": (r or {}).get("detail") or ("没跑过" if r is None else ""),
+                     "verdict": status, "source": "teacher" if teacher else "machine", "review_kind": "check",
+                     "reason": (teacher or {}).get("reason") or (r or {}).get("detail") or ("没跑过" if r is None else ""),
                      "evidence": {}})
     return {"known": _r1(full * weight / n), "max": _r1(full),
             "complete": not pending, "pending": pending, "items": rows}
@@ -323,17 +330,15 @@ def _deductions(body: dict, manual: dict, limit: int = 8) -> list[dict]:
             reason = _clean_reason(item.get("reason"))
             if not reason:
                 reason = "这一项未达到评分标准。"
-            out.append({"id": item.get("id"), "label": item.get("label"),
+            out.append({"id": item.get("id"), "label": item.get("label"), "review_kind": "answer",
                         "verdict": item.get("verdict"), "reason": reason,
                         "evidence": item.get("evidence") or {}})
     for item in manual.get("items") or []:
-        if item.get("kind") != "anchor":
-            continue
-        if item.get("verdict") in ("partial", "wrong", "missing"):
+        if item.get("kind") == "anchor" and item.get("verdict") in ("partial", "wrong", "missing"):
             reason = _clean_reason(item.get("reason"))
             if not reason:
                 reason = "锚点判定未达到标准。"
-            out.append({"id": item.get("id"), "label": item.get("label"),
+            out.append({"id": item.get("id"), "label": item.get("label"), "review_kind": item["review_kind"],
                         "verdict": item.get("verdict"), "reason": reason,
                         "evidence": item.get("evidence") or {}})
     out.sort(key=lambda x: (0 if x.get("verdict") == "missing" else 1))
@@ -351,7 +356,7 @@ def _annotations(body: dict, manual: dict) -> list[dict]:
             continue
         if item.get("verdict") in ("missing", "uncertain", "pending"):
             continue
-        out.append({"item": item.get("id"), "quote": quote,
+        out.append({"item": item.get("id"), "quote": quote, "review_kind": item.get("review_kind", "answer"),
                     "verdict": item.get("verdict"), "reason": item.get("reason") or ""})
     return out[:8]
 
@@ -525,7 +530,9 @@ def compute_final(attempt_id: str, q: dict | None = None, include_items: bool = 
     if not policy:
         binding = rubrics.find_for_question(score_q)
         policy = binding.get("policy") or {}
-    anchor = anchor_from_revision(score_q, rev, rubric, ai_items, teacher_items, policy)
+    anchor = anchor_from_revision(score_q, rev, rubric, ai_items, teacher_items, policy,
+                                  machine_overrides=work_store.item_grade_map(rev["id"], ("anchor",)),
+                                  check_overrides=work_store.item_grade_map(rev["id"], ("check",)))
     answer_full = _f(score_q.get("answer_points"), 3.0) if score_q.get("answer_points") is not None else 3.0
     body = body_from_items(rubric, ai_items, policy, answer_full) if rubric else {
         "known": 0.0, "max": answer_full, "complete": False,
@@ -573,9 +580,9 @@ def compute_final(attempt_id: str, q: dict | None = None, include_items: bool = 
         review_comment = g.get("review_comment") or ""
         review_answer_points = g.get("answer_points")
     deductions = _deductions(body, anchor)
-    passed = [{"id": x.get("id"), "label": x.get("label"), "verdict": x.get("verdict")}
+    passed = [{"id": x.get("id"), "label": x.get("label"), "verdict": x.get("verdict"), "review_kind": "answer"}
               for x in (body.get("items") or []) if x.get("verdict") == "correct"]
-    passed += [{"id": x.get("id"), "label": x.get("label"), "verdict": x.get("verdict")}
+    passed += [{"id": x.get("id"), "label": x.get("label"), "verdict": x.get("verdict"), "review_kind": x["review_kind"]}
                for x in (anchor.get("items") or []) if x.get("verdict") == "correct"]
     return {
         "attempt_id": attempt_id,

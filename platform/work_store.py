@@ -634,6 +634,24 @@ def messages(attempt_id: str) -> list[dict]:
         c.close()
 
 
+def last_tutor_hint_level(attempt_id: str, message: dict) -> int | None:
+    """Only a previous hint can raise the next hint's disclosure level."""
+    c = conn()
+    try:
+        row = c.execute(
+            "SELECT payload FROM events WHERE attempt_id=? AND type='AI_REPLY' ORDER BY seq DESC LIMIT 1",
+            (attempt_id,)).fetchone()
+    finally:
+        c.close()
+    if not row:
+        return None
+    event = json.loads(row["payload"])
+    level = message.get("level")
+    if event.get("message_id") == message["id"] and event.get("mode") == "hint" and level in (0, 1, 2, 3):
+        return level
+    return None
+
+
 # ---------------------------------------------------------------- 提交
 def save_submission(attempt_id: str, blocks: dict, anchors: dict, text: str,
                     verdict: dict, missing: list[str], auto_score: float = 0,
@@ -844,14 +862,14 @@ def ai_runs(revision_id: str) -> list[dict]:
         c.close()
 
 
-def item_grade_map(revision_id: str) -> dict[str, dict]:
+def item_grade_map(revision_id: str, kinds: tuple[str, ...] = ("answer", "manual")) -> dict[str, dict]:
     if not revision_id:
         return {}
     c = conn()
     try:
         rows = c.execute("SELECT * FROM item_grades WHERE revision_id=?",
                          (revision_id,)).fetchall()
-        return {str(r["item_id"]): dict(r) for r in rows}
+        return {str(r["item_id"]): dict(r) for r in rows if r["kind"] in kinds}
     finally:
         c.close()
 

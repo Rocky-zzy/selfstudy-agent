@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_followup_links.html" import followup_links %}
 {% block title %}{{ q.title }} · 教师视图{% endblock %}
 {% block body %}
 <nav class="crumbs">
@@ -16,7 +17,18 @@
       <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">试做本题</a>
       <a class="btn ghost" href="{{ url_for('question_submissions_page', qid=q.id) }}">作答记录</a>
     </div>
-    <h1>{{ q.title }}</h1>
+    <div class="question-heading">
+      <h1>{{ q.title }}</h1>
+      <div class="preview-actions">
+        {% if followups %}
+        <details class="followup-menu">
+          <summary class="btn followup-trigger">{{ 'Open subquestions' if EN else '打开子题' }} <span aria-hidden="true">▾</span></summary>
+          <div class="followup-menu-panel followup-block">{{ followup_links(followups) }}</div>
+        </details>
+        {% endif %}
+        <a class="btn primary" href="{{ url_for('generate_page', parent=q.id) }}">{{ 'Create Follow-up' if EN else '出 Follow-up' }}</a>
+      </div>
+    </div>
     <div class="q-meta">
       {% if q.design.get('judgment') %}<span class="chip">判断：{{ (q.design.get('judgment') | replace('**', '')) | truncate(24, True, '…') }}</span>{% endif %}
       {% if q.design.get('capability') %}<span class="chip">能力：{{ (q.design.get('capability') | replace('**', '') | replace('_', '')) | truncate(22, True, '…') }}</span>{% endif %}
@@ -78,101 +90,5 @@
   </details>
   {% endif %}
 
-  <section class="prose followup-block">
-    <h2>Follow-ups（纸面小测）</h2>
-    <p class="muted small">从当前父题生成一份纸面小测；新题保存为草稿，并自动关联父题。</p>
-    <form class="followup-form" id="followupGenForm">
-      <label>关系
-        <select id="followupRelation">
-          <option value="follow_up">Follow-up（推荐）</option>
-          <option value="similar">Similar</option>
-        </select>
-      </label>
-      <label>语言
-        <select id="followupLang">
-          <option value="zh" {% if not EN %}selected{% endif %}>中文</option>
-          <option value="en" {% if EN %}selected{% endif %}>English</option>
-        </select>
-      </label>
-      <label class="grow">关注点（可选）
-        <input id="followupFocus" placeholder="例如：换一个条件，保留最小性论证">
-      </label>
-      <button class="btn primary" type="submit" id="followupGenBtn">{% if followups %}继续生成 Follow-up{% else %}生成 Follow-up{% endif %}</button>
-      <span class="muted small" id="followupMsg"></span>
-    </form>
-    {% if followups %}
-    <ul id="followupList">
-      {% for f in followups %}
-      <li><a href="{{ url_for('followup_detail', fid=f.id) }}">{{ f.id }} · {{ f.title }}</a>
-        <span class="muted small">{{ f.relation_type }} · {{ f.status }}</span></li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <ul id="followupList" hidden></ul>
-    <p class="muted small" id="followupEmpty">还没有 Follow-up；点上面的按钮生成第一份。</p>
-    {% endif %}
-  </section>
 </article>
-{% endblock %}
-
-{% block scripts %}
-<script>
-(function () {
-  var QID = {{ q.id | tojson }};
-  var form = document.getElementById('followupGenForm');
-  if (!form) return;
-  var btn = document.getElementById('followupGenBtn');
-  var msg = document.getElementById('followupMsg');
-  function setMsg(t, bad) {
-    if (!msg) return;
-    msg.textContent = t || '';
-    msg.style.color = bad ? 'var(--danger)' : 'var(--muted)';
-  }
-  form.addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    if (btn.disabled) return;
-    btn.disabled = true;
-    setMsg('生成中…', false);
-    var body = {
-      relation: (document.getElementById('followupRelation') || {}).value || 'follow_up',
-      lang: (document.getElementById('followupLang') || {}).value || 'zh',
-      focus: (document.getElementById('followupFocus') || {}).value || ''
-    };
-    fetch('/api/questions/' + encodeURIComponent(QID) + '/followup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    }).then(function (r) {
-      return r.json().then(function (j) { j.__status = r.status; return j; });
-    }).then(function (j) {
-      if (!j.ok) {
-        setMsg(j.error || ('生成失败（HTTP ' + j.__status + '）'), true);
-        return;
-      }
-      var f = j.followup || {};
-      var list = document.getElementById('followupList');
-      var empty = document.getElementById('followupEmpty');
-      if (empty) empty.hidden = true;
-      if (list) {
-        list.hidden = false;
-        var li = document.createElement('li');
-        var a = document.createElement('a');
-        a.href = j.detail_url || ('/followups/' + encodeURIComponent(f.id || ''));
-        a.textContent = (f.id || '') + ' · ' + (f.title || '');
-        li.appendChild(a);
-        var meta = document.createElement('span');
-        meta.className = 'muted small';
-        meta.textContent = ' ' + (f.relation_type || body.relation) + ' · ' + (f.status || 'draft');
-        li.appendChild(meta);
-        list.insertBefore(li, list.firstChild);
-      }
-      setMsg('已生成并保存为 draft；可打开详情继续编辑。', false);
-    }).catch(function () {
-      setMsg('网络错误，服务器可能已生成；请先刷新列表，再决定是否重试。', true);
-    }).then(function () {
-      btn.disabled = false;
-    });
-  });
-})();
-</script>
 {% endblock %}
