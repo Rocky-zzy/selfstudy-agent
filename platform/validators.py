@@ -62,7 +62,9 @@ def _mat(m: Any) -> list[list[float]] | None:
     return rows
 
 
-def _close(a: float, b: float, tol: float = TOL) -> bool:
+def _close(a: float, b: float, tol: float = TOL, *, abs_tol: float | None = None) -> bool:
+    if abs_tol is not None:
+        return math.isclose(a, b, rel_tol=0.0, abs_tol=abs_tol)
     return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
 
 
@@ -282,7 +284,7 @@ def orthonormal(answer, params: dict, ctx: dict | None = None) -> dict:
 
 
 def projection_check(answer, params: dict, ctx: dict | None = None) -> dict:
-    """学生给的 p 是否等于 B(BᵀB)⁻¹Bᵀx。params: {B, x, tol?}"""
+    """学生给的 p 是否等于 B(BᵀB)⁻¹Bᵀx。params: {B, x, tol?, abs_tol?}"""
     _need(params, "B", "x")
     B, x = _mat(params["B"]), _vec(params["x"])
     if not B or not x:
@@ -298,7 +300,8 @@ def projection_check(answer, params: dict, ctx: dict | None = None) -> dict:
     if len(p) != len(p_star):
         return _bad(f"投影结果应当是 {len(p_star)} 维向量，你填了 {len(p)} 维")
     tol = float(params.get("tol", TOL))
-    if not all(_close(p[i], p_star[i], tol) for i in range(len(p_star))):
+    abs_tol = params.get("abs_tol")
+    if not all(_close(actual, expected, tol, abs_tol=abs_tol) for actual, expected in zip(p, p_star)):
         return _bad(f"期望 {[round(t, 6) for t in p_star]}，你填的是 {p}")
     return _ok("投影算对了")
 
@@ -521,7 +524,7 @@ def quadratic_form_norm(answer, params: dict, ctx: dict | None = None) -> dict:
 
 
 def residual_check(answer, params: dict, ctx: dict | None = None) -> dict:
-    """r = x − p 且 Bᵀr = 0；p 取同题的上一空。params: {B, x, projection_key, tol?}"""
+    """r = x − p 且 Bᵀr = 0；abs_tol 只用于分量比较，正交性仍按 tol 核验。"""
     _need(params, "B", "x")
     B, x = _mat(params["B"]), _vec(params["x"])
     if B is None or x is None:
@@ -533,7 +536,8 @@ def residual_check(answer, params: dict, ctx: dict | None = None) -> dict:
     if r is None or len(r) != len(x):
         return _bad(f"需要 {len(x)} 维向量")
     tol = float(params.get("tol", TOL))
-    if not all(_close(r[i], x[i] - p[i], tol) for i in range(len(x))):
+    abs_tol = params.get("abs_tol")
+    if not all(_close(r[i], x[i] - p[i], tol, abs_tol=abs_tol) for i in range(len(x))):
         return _bad("残差不等于 x − p")
     cols = [[B[i][j] for i in range(len(B))] for j in range(len(B[0]))]
     if not all(abs(_dot(col, r)) <= tol * max(1.0, _norm(r)) for col in cols):

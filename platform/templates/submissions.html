@@ -11,21 +11,17 @@
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
 .tabs a{font-size:13px;padding:5px 12px;border:1px solid var(--line-2);border-radius:999px;
   background:var(--paper-2);color:var(--ink-2);text-decoration:none}
-.tabs a.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.tabs a.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
 .tabs .n{opacity:.65;margin-left:4px}
 .tabs .filter-label{font-size:12.5px;align-self:center}
 .tabs a.btn{border-radius:9px}
-.sub-table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--paper-2);
-  border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.sub-table th{text-align:left;font-weight:600;font-size:12px;letter-spacing:.05em;color:var(--muted);
-  padding:10px 10px;border-bottom:1px solid var(--line);background:#faf8f3;white-space:nowrap}
-.sub-table td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
-.sub-table tr:last-child td{border-bottom:none}
-.sub-table tr:hover td{background:#fffdf9}
+.sub-table{font-size:13.5px}
+.sub-table th{font-size:12px;white-space:nowrap}
+.sub-table td{vertical-align:middle}
 .st{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;white-space:nowrap}
-.st.done{background:#15803d18;color:var(--ok)}
-.st.open{background:#a1620718;color:var(--warn)}
-.st.todo{background:#b91c1c14;color:var(--danger)}
+.st.done{background:var(--ok-soft);color:var(--ok)}
+.st.open{background:var(--warn-soft);color:var(--warn)}
+.st.todo{background:var(--danger-soft);color:var(--danger)}
 .ok{color:var(--ok);font-weight:600}.bad{color:var(--danger);font-weight:600}.manual{color:var(--warn)}
 .num{font-variant-numeric:tabular-nums}
 .weak{color:var(--muted)}
@@ -77,7 +73,7 @@ a.rowlink{color:var(--accent)}
   </div>
 
   {% if rows %}
-  <table class="sub-table">
+  <table class="records-table sub-table">
     <thead>
       <tr>
         <th>{% if EN %}Student ID{% else %}学号{% endif %}</th><th>{% if EN %}Question{% else %}题{% endif %}</th><th>{% if EN %}Status{% else %}状态{% endif %}</th><th>{% if EN %}Anchors{% else %}锚点{% endif %}</th><th>{% if EN %}Body{% else %}正文{% endif %}</th><th>{% if EN %}Interaction (teacher){% else %}交互(教师){% endif %}</th>
@@ -108,7 +104,7 @@ a.rowlink{color:var(--accent)}
         <td>
           {% if fin.review_status == 'ok' %}<span class="st done">{% if EN %}On target{% else %}准{% endif %}</span>
           {% elif fin.review_status == 'partial' %}<span class="st todo">{% if EN %}Deviation{% else %}有偏差{% endif %}</span>
-          {% elif fin.review_status == 'wrong' %}<span class="st done" style="color:var(--danger)">{% if EN %}Wrong{% else %}判错{% endif %}</span>
+          {% elif fin.review_status == 'wrong' %}<span class="st todo">{% if EN %}Wrong{% else %}判错{% endif %}</span>
           {% elif r.sub_ts %}<span class="weak">{% if EN %}Needs review{% else %}待复核{% endif %}</span>{% else %}—{% endif %}
         </td>
         <td class="num">{{ r.missing_n }}</td>

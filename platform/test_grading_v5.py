@@ -24,6 +24,7 @@ os.environ["MATH_DATA"] = str(TEST_DIR)
 os.environ["MATH_DB"] = str(TEST_DIR / "question_bank.db")
 os.environ["MATH_RUBRIC_PATH"] = str(TEST_DIR / "rubrics.json")
 os.environ["MATH_GRADING_WORKER"] = "0"
+os.environ["MATH_BOOTSTRAP_TEACHER_PASSWORD"] = "grading-fixture-password"
 os.environ["MATH_GRADING_MAX_ATTEMPTS"] = "2"
 sys.path.insert(0, str(ROOT / "platform"))
 
@@ -659,7 +660,7 @@ class TeacherApiBoundaryTest(unittest.TestCase):
         A.app.config.update(TESTING=True)
         cls.client = A.app.test_client()
         cls.client.post("/login/teacher", data={"username": "teacher1",
-                                                "password": "12345678"})
+                          "password": "grading-fixture-password"})
         cls.aid = new_attempt()
         cls.rev = submit(cls.aid)
         add_run(cls.rev, body_items() + [manual_item()], aid=cls.aid)
@@ -716,7 +717,7 @@ class ViewConsistencyTest(unittest.TestCase):
         cls.A = A
         cls.client = A.app.test_client()
         cls.client.post("/login/teacher", data={"username": "teacher1",
-                                                "password": "12345678"})
+                          "password": "grading-fixture-password"})
         store.save_assignment("asg-view-test", "View consistency",
                               [(QID, "l01")], chapters=["L01"])
         sid = work_store.ensure_student("90000999")["id"]

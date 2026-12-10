@@ -56,7 +56,7 @@
                data-base="{{ p.base_url }}" data-model="{{ p.default_model }}"
                data-gen="{{ p.gen_model }}" data-review="{{ p.review_model }}">
         <div class="ai-card-top">
-          <span class="ai-mark" style="background:{{ p.accent }}18;color:{{ p.accent }}">{{ p.mark }}</span>
+          <span class="ai-mark">{{ p.mark }}</span>
           <div class="ai-card-title">
             <b>{{ p.name }}</b>
             {% if not EN and p.cn %}<span>{{ p.cn }}</span>{% endif %}
@@ -82,7 +82,7 @@
                id="aiCustomCard" data-preset="custom" data-name="自定义接口"
                data-base="" data-model="" data-gen="" data-review="">
         <div class="ai-card-top">
-          <span class="ai-mark" style="background:#78716c18;color:#57534e">+</span>
+          <span class="ai-mark">+</span>
           <div class="ai-card-title"><b>自定义</b><span>OpenAI 兼容</span></div>
         </div>
         <p class="ai-tagline">已经有一个兼容 /chat/completions 的接口？手动填地址和模型。</p>

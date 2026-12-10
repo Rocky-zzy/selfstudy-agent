@@ -2,7 +2,7 @@
 # 在服务器上启动/重启平台：sh scripts/run_server.sh
 cd "$(dirname "$0")/.." || exit 1
 # 读 .env（有的话）：key、MATH_SECRET、时区都从这里来。
-# 不 source 的话，MATH_SECRET 会退回默认值 "dev"，会话密钥等于公开。
+# 生产环境须设置稳定的 MATH_SECRET；未设置时重启会更换会话签名密钥。
 if [ -f .env ]; then
   set -a
   . ./.env

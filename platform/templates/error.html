@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% set titles = {400: ('Invalid request', '请求有误'), 403: ('Access denied', '无法访问'), 404: ('Page not found', '找不到这个页面'), 405: ('Method not allowed', '页面不支持此操作'), 500: ('The page could not load', '页面暂时无法加载')} %}
+{% set title = titles.get(code, (name, '页面无法加载'))[0 if EN else 1] %}
+{% block title %}{{ title }} · Math for AI{% endblock %}
+{% block body %}
+<section class="site-error">
+  <p class="eyebrow">{{ code }}</p>
+  <h1>{{ title }}</h1>
+  <a class="btn primary" href="{{ url_for('index') }}">{{ 'Back to home' if EN else '返回首页' }}</a>
+</section>
+{% endblock %}

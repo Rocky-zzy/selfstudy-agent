@@ -163,6 +163,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Apply the reviewed question package by exact fingerprint.")
     ap.add_argument("--db", required=True, help="target SQLite database")
     ap.add_argument("--package", default=str(DEFAULT_PACKAGE), help="reviewed package JSON")
+    ap.add_argument("--code", action="append", help="apply only this package code (repeatable)")
     ap.add_argument("--language", choices=("en", "zh"), default="en")
     ap.add_argument("--backup-dir", default="", help="private directory for the pre-write backup")
     ap.add_argument("--apply", action="store_true", help="actually write (default: dry-run)")
@@ -181,6 +182,12 @@ def main() -> int:
     if len(entries) != 20:
         print(json.dumps({"ok": False, "error": f"package has {len(entries)} questions"}, ensure_ascii=False))
         return 1
+    if args.code:
+        wanted = set(args.code)
+        unknown = wanted - {entry["code"] for entry in entries}
+        if unknown:
+            ap.error("unknown package code: " + ", ".join(sorted(unknown)))
+        entries = [entry for entry in entries if entry["code"] in wanted]
 
     report = {"ok": True, "dry_run": not args.apply, "db": str(db_path), "language": args.language,
               "package": package.get("package_version"), "changed": [], "upgraded": [],

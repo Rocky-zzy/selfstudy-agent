@@ -8,11 +8,13 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "platform"))
+os.environ.setdefault("MATH_BOOTSTRAP_TEACHER_PASSWORD", "composite-fixture-password")
 
 import app as appmod          # noqa: E402
 import chapters               # noqa: E402
@@ -120,7 +122,8 @@ def structural() -> None:
 def wiring() -> None:
     print("\n[5] 页面与路由接线（不打模型）")
     c = appmod.app.test_client()
-    c.post("/login/teacher", data={"username": "teacher1", "password": "12345678"})
+    c.post("/login/teacher", data={"username": "teacher1",
+                                  "password": os.environ["MATH_BOOTSTRAP_TEACHER_PASSWORD"]})
     r = c.get("/generate")
     html = r.get_data(as_text=True)
     check("生成页 200", r.status_code, 200)

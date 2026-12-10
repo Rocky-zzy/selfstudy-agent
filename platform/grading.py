@@ -21,6 +21,9 @@ MANUAL_KIND = "manual"
 MAX_QUOTE = 200
 MAX_REASON = 60
 MAX_SUMMARY = 60
+_BARE_CUE = re.compile(
+    r"[\s,，;；:：。.!]*(?:因此|所以|由此可得|从而|于是|代入得|计算得|正交分解给出|"
+    r"可以直接用|才可以直接用|therefore|thus|hence|so)[\s,，;；:：。.!]*", re.I)
 
 
 def _f(value, default=0.0) -> float:
@@ -93,7 +96,8 @@ def _evidence_ok(ev: dict, text: str, anchors: dict, manual_keys: set[str]) -> t
     return False, "source 只能是 text 或 anchor:<key>"
 
 
-def validate_ai_payload(parsed: dict, rubric: dict, text: str, anchors: dict) -> dict:
+def validate_ai_payload(parsed: dict, rubric: dict, text: str, anchors: dict, *,
+                        require_body_evidence: bool = False) -> dict:
     """把模型输出收束为固定评分项。
 
     返回 {ok, status, items, summary, error, errors}。
@@ -158,6 +162,8 @@ def validate_ai_payload(parsed: dict, rubric: dict, text: str, anchors: dict) ->
             errors.append("filled_manual_missing:%s" % iid)
         elif verdict in ("correct", "partial", "wrong"):
             ok, why = _evidence_ok(ev, text, anchors or {}, manual_keys)
+            if ok and require_body_evidence and key[0] == ANSWER_KIND and _BARE_CUE.fullmatch(quote):
+                ok, why = False, "证据只有提示语，需引用实际作答"
             if not ok:
                 item.update(valid=False, verdict="uncertain", error=why)
                 errors.append("bad_evidence:%s" % iid)
@@ -356,7 +362,8 @@ def _annotations(body: dict, manual: dict) -> list[dict]:
             continue
         if item.get("verdict") in ("missing", "uncertain", "pending"):
             continue
-        out.append({"item": item.get("id"), "quote": quote, "review_kind": item.get("review_kind", "answer"),
+        out.append({"item": item.get("id"), "label": item.get("label"), "quote": quote,
+                    "review_kind": item.get("review_kind", "answer"),
                     "verdict": item.get("verdict"), "reason": item.get("reason") or ""})
     return out[:8]
 

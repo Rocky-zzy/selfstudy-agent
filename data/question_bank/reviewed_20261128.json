@@ -1,5 +1,5 @@
 {
- "package_version": "reviewed-20261128-v2",
+ "package_version": "reviewed-20261128-v3",
  "created_at": "2026-11-28",
  "baseline": {
   "source": "outputs/dsh/grading-question-sources.json deployed[20]",
@@ -1172,28 +1172,30 @@
    }
   },
   {
-   "revision": 2,
+   "revision": 3,
    "source_id": "deployed:L03-P1",
    "code": "L03-P1",
    "chapter": "L03",
    "baseline_fingerprint": "4bd8919559d835544ad55ac8fdc30e60b3383c401941b75dd4f5144129c7d634",
-   "revision_fingerprint": "6f5e3d2e5e3b6253602e7f22f5dc398b570f769f38d261f9dd7fdef85e3d7509",
-   "revision_fingerprint_zh": "34db8d6fb943009d67b1a1fbf79a524ca95e24a903b165fb82a97e5496953eb3",
+   "revision_fingerprint": "b3222c2a589f5dd11417528230b3342237666d5ade2cbceb73589081935279d1",
+   "revision_fingerprint_zh": "2303750ea0705b61fec17a05d12ebd6b07a6b802c0f37d97a19d9271e2c70d12",
    "revision_fingerprints": {
-    "en": "6f5e3d2e5e3b6253602e7f22f5dc398b570f769f38d261f9dd7fdef85e3d7509",
-    "zh": "34db8d6fb943009d67b1a1fbf79a524ca95e24a903b165fb82a97e5496953eb3"
+    "en": "b3222c2a589f5dd11417528230b3342237666d5ade2cbceb73589081935279d1",
+    "zh": "2303750ea0705b61fec17a05d12ebd6b07a6b802c0f37d97a19d9271e2c70d12"
    },
    "previous_revision_fingerprints": {
     "en": [
-     "6ec71af393683396e4e2b56d79953632e69611915bcb5655eb0df0c86a793896"
+     "6ec71af393683396e4e2b56d79953632e69611915bcb5655eb0df0c86a793896",
+     "6f5e3d2e5e3b6253602e7f22f5dc398b570f769f38d261f9dd7fdef85e3d7509"
     ],
     "zh": [
+     "34db8d6fb943009d67b1a1fbf79a524ca95e24a903b165fb82a97e5496953eb3",
      "cf85e2428a5831810d281948fbe22f2d5238e12064a4b2ce986b4c5036572acb"
     ]
    },
    "change_summary": {
-    "en": "Corrected the standard solution: BB^T x=(4,3,1) lies in U but its residual is not orthogonal and q=(1,1,0) is closer; aligned the public requirement/rubric with the statement (no undisclosed symmetry/idempotence distinction, no mandatory equality-only sentence). Previous deployed revision fingerprints are listed for an exact upgrade.",
-    "zh": "修正标准解答：BBᵀx=(4,3,1) 落在 U 内，但残差不与 U 正交，且 q=(1,1,0) 更近；评分要求与公开题意对齐（不要求题面未公开的对称/幂等区别，不强制“等号仅当 y=p”独立句）。旧部署修订指纹列入精确升级白名单。"
+    "en": "Corrected the standard solution: BB^T x=(4,3,1) lies in U but its residual is not orthogonal and q=(1,1,0) is closer; aligned the public requirement/rubric with the statement (no undisclosed symmetry/idempotence distinction, no mandatory equality-only sentence). Previous deployed revision fingerprints are listed for an exact upgrade. Output components may be rounded to two decimals; absolute component tolerance is 0.005.",
+    "zh": "修正标准解答：BBᵀx=(4,3,1) 落在 U 内，但残差不与 U 正交，且 q=(1,1,0) 更近；评分要求与公开题意对齐（不要求题面未公开的对称/幂等区别，不强制“等号仅当 y=p”独立句）。旧部署修订指纹列入精确升级白名单。 投影和残差分量接受两位小数，分量绝对误差上限 0.005。"
    },
    "points": {
     "anchor": 4,
@@ -1203,10 +1205,10 @@
    "en": {
     "title": "Design a closest-point projection module that really works",
     "statement": "A data system maps 3-D vectors into $U=\\operatorname{span}\\{b_1,b_2\\}$ with\n$$B=\\begin{bmatrix}1&1\\\\0&1\\\\1&0\\end{bmatrix},\\qquad x=(1,2,0).$$\nThe goal is the closest point in $U$, not just any vector of $U$. An existing implementation returns $BB^Tx$ directly.\n\nDesign a reusable scheme for a general full-column-rank $B$: give the projection formula and its conditions; compute $p$ and the residual $r$ for the given data; prove that $p$ is really the closest point; explain when $BB^T$ is the projection matrix and how a general implementation must change. State what you rely on to decide that the finite numerical check does not by itself prove the general claim.",
-    "delivery": "The general formula with its conditions, p and r for the given data (4 decimals or fractions), a minimality argument, the condition on BB^T, and the general implementation change. Use the validation card to refute the BB^T answer with a point in U.",
+    "delivery": "The general formula with its conditions, p and r for the given data (2 decimal places or exact fractions), a minimality argument, the condition on BB^T, and the general implementation change. Use the validation card to refute the BB^T answer with a point in U.",
     "requirements": [
      "State P=B(B^T B)^{-1}B^T for full-column-rank B, with the orthogonality condition B^T(x-p)=0.",
-     "Compute p=(4/3,5/3,-1/3) and r=(-1/3,1/3,1/3), keeping at least 4 decimals or exact fractions.",
+     "Compute p=(4/3,5/3,-1/3) and r=(-1/3,1/3,1/3), rounding to 2 decimal places or using exact fractions.",
      "Prove minimality for every y in U, not only for a few sampled points.",
      "Explain that $BB^T$ is the projection matrix only when $B^TB=I$ (orthonormal columns); a general full-column-rank implementation needs $(B^TB)^{-1}$ or prior orthogonalization."
     ],
@@ -1217,7 +1219,7 @@
       "type": "vector",
       "dim": 3,
       "label": "Projection p",
-      "hint": "At least 4 decimals or an exact fraction; sqrt() and fractions are accepted.",
+      "hint": "Round each component to 2 decimal places or use an exact fraction.",
       "validator": {
        "name": "projection_check",
        "params": {
@@ -1240,7 +1242,8 @@
          2,
          0
         ],
-        "tol": 0.001
+        "tol": 0.001,
+        "abs_tol": 0.005
        }
       }
      },
@@ -1249,7 +1252,7 @@
       "type": "vector",
       "dim": 3,
       "label": "Residual r",
-      "hint": "r = x - p; at least 4 decimals or an exact fraction.",
+      "hint": "r = x - p. Round each component to 2 decimal places or use an exact fraction.",
       "validator": {
        "name": "residual_check",
        "params": {
@@ -1273,7 +1276,8 @@
          0
         ],
         "projection_key": "k1",
-        "tol": 0.001
+        "tol": 0.001,
+        "abs_tol": 0.005
        }
       }
      }
@@ -1340,7 +1344,7 @@
        "k1"
       ],
       [
-       "Compute p=(4/3,5/3,-1/3) and r=(-1/3,1/3,1/3), keeping at least 4 decimals or exact fractions.",
+       "Compute p=(4/3,5/3,-1/3) and r=(-1/3,1/3,1/3), rounding to 2 decimal places or using exact fractions.",
        "k2"
       ],
       [
@@ -1360,10 +1364,10 @@
    "zh": {
     "title": "设计一个真正可靠的最近点投影模块",
     "statement": "一个数据系统把三维向量映射到 $U=\\operatorname{span}\\{b_1,b_2\\}$，其中\n$$B=\\begin{bmatrix}1&1\\\\0&1\\\\1&0\\end{bmatrix},\\qquad x=(1,2,0).$$\n目标是 $U$ 中的最近点，而不是 $U$ 中任意一个向量。现有实现直接返回 $BB^Tx$。\n\n请为一般满列秩 $B$ 设计可复用方案：给出投影公式与成立条件；用给定数据算出 $p$ 与残差 $r$；证明 $p$ 确实是最近点；说明 $BB^T$ 何时是投影矩阵，一般实现需要怎样修改。还要说明你依据什么判断有限数值核对本身不能证明一般结论。",
-    "delivery": "一般公式与条件、给定数据的 p 和 r（4 位小数或分数）、最小性论证、BBᵀ 的条件与一般实现修改。用验证卡在 U 中取点反驳 BBᵀ 的答案。",
+    "delivery": "一般公式与条件、给定数据的 p 和 r（两位小数或精确分数）、最小性论证、BBᵀ 的条件与一般实现修改。用验证卡在 U 中取点反驳 BBᵀ 的答案。",
     "requirements": [
      "写出满列秩 B 的 P=B(BᵀB)⁻¹Bᵀ，并说明正交条件 Bᵀ(x−p)=0。",
-     "算出 p=(4/3,5/3,−1/3) 与 r=(−1/3,1/3,1/3)，至少保留 4 位小数或使用精确分数。",
+     "算出 p=(4/3,5/3,−1/3) 与 r=(−1/3,1/3,1/3)，四舍五入到两位小数，或使用精确分数。",
      "对 U 中任意 y 证明最小性，不能只用几个采样点。",
      "说明只有 $B^TB=I$（列标准正交）时 $BB^T$ 才是投影矩阵；一般满列秩实现需要 $(B^TB)^{-1}$，或先做正交化。"
     ],
@@ -1374,7 +1378,7 @@
       "type": "vector",
       "dim": 3,
       "label": "投影 p",
-      "hint": "至少 4 位小数或精确分数；可填 sqrt() 与分数。",
+      "hint": "各分量四舍五入到两位小数，或填精确分数。",
       "validator": {
        "name": "projection_check",
        "params": {
@@ -1397,7 +1401,8 @@
          2,
          0
         ],
-        "tol": 0.001
+        "tol": 0.001,
+        "abs_tol": 0.005
        }
       }
      },
@@ -1406,7 +1411,7 @@
       "type": "vector",
       "dim": 3,
       "label": "残差 r",
-      "hint": "r=x−p；至少 4 位小数或精确分数。",
+      "hint": "r=x−p。各分量四舍五入到两位小数，或填精确分数。",
       "validator": {
        "name": "residual_check",
        "params": {
@@ -1430,7 +1435,8 @@
          0
         ],
         "projection_key": "k1",
-        "tol": 0.001
+        "tol": 0.001,
+        "abs_tol": 0.005
        }
       }
      }
@@ -1497,7 +1503,7 @@
        "k1"
       ],
       [
-       "算出 p=(4/3,5/3,−1/3) 与 r=(−1/3,1/3,1/3)，至少保留 4 位小数或使用精确分数。",
+       "算出 p=(4/3,5/3,−1/3) 与 r=(−1/3,1/3,1/3)，四舍五入到两位小数，或使用精确分数。",
        "k2"
       ],
       [
@@ -1516,24 +1522,28 @@
    }
   },
   {
-   "revision": 2,
+   "revision": 3,
    "source_id": "deployed:L03-P2",
    "code": "L03-P2",
    "chapter": "L03",
    "baseline_fingerprint": "79c8b1187a3a3f7d552dc7d9856b0a13ef8d985e3a509deb99dd04a7a6dcf3c6",
-   "revision_fingerprint": "eca08eceb4a9071827b0faf4e339c4396a2ae5d258326aca533b65e687d31630",
-   "revision_fingerprint_zh": "6247cf7b00db766b4004349bad78aa7d57f8249d5a904a8cb6cc64f5bc1c1be3",
+   "revision_fingerprint": "c8f54d2d56b616143cf9569c05b6402a12b9960adf3e0e8f50a7f110d5e56d39",
+   "revision_fingerprint_zh": "b8cc7fefceb5e9be32b7a285407e1610a0169ca48e886c53718dc0db58f29696",
    "revision_fingerprints": {
-    "en": "eca08eceb4a9071827b0faf4e339c4396a2ae5d258326aca533b65e687d31630",
-    "zh": "6247cf7b00db766b4004349bad78aa7d57f8249d5a904a8cb6cc64f5bc1c1be3"
+    "en": "c8f54d2d56b616143cf9569c05b6402a12b9960adf3e0e8f50a7f110d5e56d39",
+    "zh": "b8cc7fefceb5e9be32b7a285407e1610a0169ca48e886c53718dc0db58f29696"
    },
    "previous_revision_fingerprints": {
-    "en": [],
-    "zh": []
+    "en": [
+     "eca08eceb4a9071827b0faf4e339c4396a2ae5d258326aca533b65e687d31630"
+    ],
+    "zh": [
+     "6247cf7b00db766b4004349bad78aa7d57f8249d5a904a8cb6cc64f5bc1c1be3"
+    ]
    },
    "change_summary": {
-    "en": "The statement now only reports that normalising the third vector fails, without announcing a zero residual or a combination identity. Kept the basis, added-direction and dimension anchors with tol=1e-3 and min=max=2; kept the single b3-coefficient check; corrected the final basis to (-1,1,1)/sqrt3.",
-    "zh": "题面只报告第三个向量单位化失败，不再直接宣布零残差或组合等式。保留基、新增方向、维数三个锚点，容差 1e-3 且 count 的 min=max=2；保留唯一条 b3 系数 check；参考基改为 (−1,1,1)/√3。"
+    "en": "The statement now only reports that normalising the third vector fails, without announcing a zero residual or a combination identity. Kept the basis, added-direction and dimension anchors with tol=1e-3 and min=max=2; kept the single b3-coefficient check; corrected the final basis to (-1,1,1)/sqrt3. Basis components may be rounded to three decimals.",
+    "zh": "题面只报告第三个向量单位化失败，不再直接宣布零残差或组合等式。保留基、新增方向、维数三个锚点，容差 1e-3 且 count 的 min=max=2；保留唯一条 b3 系数 check；参考基改为 (−1,1,1)/√3。 标准正交基各分量可保留三位小数。"
    },
    "points": {
     "anchor": 4,
@@ -1546,7 +1556,7 @@
     "delivery": "The Gram–Schmidt values, the orthonormal basis of the original span, the meaning of the failed normalisation and its handling, and the new basis and dimension after replacing b3.",
     "requirements": [
      "Carry out Gram–Schmidt and locate the failing step; the residual there is zero because the third direction is redundant.",
-     "Give an orthonormal basis of the original span of dimension 2, with at least 4 decimals or exact sqrt() expressions.",
+     "Give an orthonormal basis of the original span of dimension 2, rounded to 3 decimal places or given as exact sqrt() expressions.",
      "Explain that a zero residual means a redundant direction: the zero vector cannot be normalised and must be skipped, not put into the basis.",
      "For b3'=(2,2,1), give e3'=(-1,1,1)/sqrt3 and the dimension change 2→3."
     ],
@@ -1559,7 +1569,7 @@
       "min": 2,
       "max": 2,
       "label": "An orthonormal basis of the original vectors",
-      "hint": "Exactly two vectors, one per row; a sign flip is allowed. Use 4 decimals or sqrt().",
+      "hint": "Exactly two vectors, one per row; a sign flip is allowed. Round each component to 3 decimal places or enter an exact sqrt() expression.",
       "validator": {
        "name": "orthonormal",
        "params": {
@@ -1581,7 +1591,7 @@
       "type": "vector",
       "dim": 3,
       "label": "The new basis vector added after the replacement",
-      "hint": "Only the new vector; a sign flip is allowed. Use 4 decimals or sqrt().",
+      "hint": "Only the new vector; a sign flip is allowed. Round each component to 3 decimal places or enter an exact sqrt() expression.",
       "validator": {
        "name": "orthonormal",
        "params": {
@@ -1684,7 +1694,7 @@
        "c1"
       ],
       [
-       "Give an orthonormal basis of the original span of dimension 2, with at least 4 decimals or exact sqrt() expressions.",
+       "Give an orthonormal basis of the original span of dimension 2, rounded to 3 decimal places or given as exact sqrt() expressions.",
        "k1"
       ],
       [
@@ -1711,7 +1721,7 @@
     "delivery": "Gram–Schmidt 各步数值、原始张成空间的标准正交基、单位化失败的含义与处理，以及替换 b3 后的新基和维数。",
     "requirements": [
      "完成 Gram–Schmidt 并指出失败步骤；该步残差为零，因为第三个方向冗余。",
-     "给出原始张成空间的一组二维标准正交基，至少 4 位小数或精确 sqrt() 表达式。",
+     "给出原始张成空间的一组二维标准正交基，各分量四舍五入到三位小数，或填写精确 sqrt() 表达式。",
      "说明零残差表示冗余方向：零向量不能单位化，必须跳过，不能放进基。",
      "对 b3'=(2,2,1)，给出 e3'=(−1,1,1)/√3 以及维数从 2 变 3。"
     ],
@@ -1724,7 +1734,7 @@
       "min": 2,
       "max": 2,
       "label": "原始向量组的标准正交基",
-      "hint": "恰好两个向量，每行一个；允许差正负号。用 4 位小数或 sqrt()。",
+      "hint": "恰好两个向量，每行一个；允许差正负号。各分量四舍五入到三位小数，或填精确 sqrt() 表达式。",
       "validator": {
        "name": "orthonormal",
        "params": {
@@ -1746,7 +1756,7 @@
       "type": "vector",
       "dim": 3,
       "label": "替换后新增的基向量",
-      "hint": "只填新增向量；允许差正负号。用 4 位小数或 sqrt()。",
+      "hint": "只填新增向量；允许差正负号。各分量四舍五入到三位小数，或填精确 sqrt() 表达式。",
       "validator": {
        "name": "orthonormal",
        "params": {
@@ -1849,7 +1859,7 @@
        "c1"
       ],
       [
-       "给出原始张成空间的一组二维标准正交基，至少 4 位小数或精确 sqrt() 表达式。",
+       "给出原始张成空间的一组二维标准正交基，各分量四舍五入到三位小数，或填写精确 sqrt() 表达式。",
        "k1"
       ],
       [
@@ -3118,24 +3128,28 @@
    }
   },
   {
-   "revision": 2,
+   "revision": 3,
    "source_id": "deployed:L06-P1",
    "code": "L06-P1",
    "chapter": "L06",
    "baseline_fingerprint": "c9e62f6490c36fc40617d49db9616a7f1cbb02c3728360f43762d01afe1b28dd",
-   "revision_fingerprint": "43a32ee0d3f56e978069fc986bd23bc001c59b5c0bad26aef3cdd01570c63989",
-   "revision_fingerprint_zh": "fd5edd236f632d7e18e4d9b7499274799a19b6e902be49e3e2838340b0f417b5",
+   "revision_fingerprint": "b321f267437c4e2ffb957323cb32ddd5d9dee1c80193d5c15ef35cb1f74ddae7",
+   "revision_fingerprint_zh": "ede6e3ce5defcc0f989ae890ad056585e9e469f0be82572d5556b54d5ab1399a",
    "revision_fingerprints": {
-    "en": "43a32ee0d3f56e978069fc986bd23bc001c59b5c0bad26aef3cdd01570c63989",
-    "zh": "fd5edd236f632d7e18e4d9b7499274799a19b6e902be49e3e2838340b0f417b5"
+    "en": "b321f267437c4e2ffb957323cb32ddd5d9dee1c80193d5c15ef35cb1f74ddae7",
+    "zh": "ede6e3ce5defcc0f989ae890ad056585e9e469f0be82572d5556b54d5ab1399a"
    },
    "previous_revision_fingerprints": {
-    "en": [],
-    "zh": []
+    "en": [
+     "43a32ee0d3f56e978069fc986bd23bc001c59b5c0bad26aef3cdd01570c63989"
+    ],
+    "zh": [
+     "fd5edd236f632d7e18e4d9b7499274799a19b6e902be49e3e2838340b0f417b5"
+    ]
    },
    "change_summary": {
-    "en": "Delivery reduced to the key gradient, the update result and two reasons; removed the full wrong-matrix/W-new/b-new repetition. Kept 4 anchors; replaced the two old checks by one central finite difference for dL/dW21 with h=0.001.",
-    "zh": "交付缩为关键梯度、更新结果与两个理由，不再重抄错误矩阵/Wnew/bnew；保留 4 锚点；两个旧 check 换成一个 h=0.001 的中心差分核验 ∂L/∂W21。"
+    "en": "Delivery reduced to the key gradient, the update result and two reasons; removed the full wrong-matrix/W-new/b-new repetition. Kept 4 anchors; replaced the two old checks by one central finite difference for dL/dW21 with h=0.001. No fixed decimal count for the difference; the updated loss needs three decimals or its exact value.",
+    "zh": "交付缩为关键梯度、更新结果与两个理由，不再重抄错误矩阵/Wnew/bnew；保留 4 锚点；两个旧 check 换成一个 h=0.001 的中心差分核验 ∂L/∂W21。 中心差分不限小数位，更新后的损失保留三位小数或填精确值。"
    },
    "points": {
     "anchor": 4,
@@ -3215,7 +3229,7 @@
       "key": "k4",
       "type": "number",
       "label": "Updated loss L_new",
-      "hint": "One number.",
+      "hint": "Round the loss to 3 decimal places or enter its exact value.",
       "validator": {
        "name": "number_in_range",
        "params": {
@@ -3230,7 +3244,7 @@
       "id": "c1",
       "kind": "cross_path",
       "title": "Central finite difference for dL/dW21",
-      "prompt": "Fix the given $W,b,x,y$ and let $E_{21}$ have 1 in position (2,1), 0 elsewhere. With $h=0.001$, compute $\\big(L(W+hE_{21})-L(W-hE_{21})\\big)/(2h)$. Enter the value (at least 4 decimals).",
+      "prompt": "Fix the given $W,b,x,y$ and let $E_{21}$ have 1 in position (2,1), 0 elsewhere. With $h=0.001$, compute $\\big(L(W+hE_{21})-L(W-hE_{21})\\big)/(2h)$. Enter the final value.",
       "inputs": [
        {
         "key": "fd",
@@ -3362,7 +3376,7 @@
       "key": "k4",
       "type": "number",
       "label": "更新后的损失 L_new",
-      "hint": "一个数。",
+      "hint": "将损失四舍五入到三位小数，或填精确值。",
       "validator": {
        "name": "number_in_range",
        "params": {
@@ -3377,7 +3391,7 @@
       "id": "c1",
       "kind": "cross_path",
       "title": "∂L/∂W21 的中心差分",
-      "prompt": "固定题给的 $W,b,x,y$，令 $E_{21}$ 只在 (2,1) 位置为 1，其余为 0。取 $h=0.001$，计算 $\\big(L(W+hE_{21})-L(W-hE_{21})\\big)/(2h)$，填这个值（至少 4 位小数）。",
+      "prompt": "固定题给的 $W,b,x,y$，令 $E_{21}$ 只在 (2,1) 位置为 1，其余为 0。取 $h=0.001$，计算 $\\big(L(W+hE_{21})-L(W-hE_{21})\\big)/(2h)$，填最终差分值。",
       "inputs": [
        {
         "key": "fd",

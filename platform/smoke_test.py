@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import io
 import json
+import os
 import re
 import sys
 import time
@@ -13,6 +14,7 @@ from pathlib import Path
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
+os.environ["MATH_STUDENT_DEMO"] = "1"   # isolated trial login exercised by this smoke test
 
 from i18n import t as T   # noqa: E402  界面语言：断言跟着当前语言走
 import ai_presets        # noqa: E402

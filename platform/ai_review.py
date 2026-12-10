@@ -13,7 +13,7 @@ import re
 import ai_helper
 import grading
 
-PROMPT_VERSION = "review-v7"
+PROMPT_VERSION = "review-v8"
 MODEL = ai_helper.MODEL
 THINK_ENV = "MATH_REVIEW_THINKING"
 MAX_TEXT_CHARS = 5000
@@ -31,12 +31,14 @@ SYSTEM = r"""你是《人工智能中的数学》作业的评分助手。评分�
 逐项判定规则：
 - 每个给定 id 都必须且只能返回一次；不得返回评分表之外的 id。
 - verdict 只能是 correct / partial / wrong / missing / uncertain。
-- correct / partial / wrong 必须给 evidence：source 为 "text" 或 "anchor:<key>"，quote 是学生正文或该锚点值里**逐字出现**的一小段（不超过 120 字）。
+- correct / partial / wrong 必须给 evidence：source 为 "text" 或 "anchor:<key>"，quote 是学生正文或该锚点值里逐字出现的连续片段（不超过 200 字）。
+- 正文证据应让老师直接看到该评分项的实际作答：引用表达结论的完整分句、关键推导或完整公式；含条件与结论的评分点应尽量一起引用。保留 ⟦…⟧ 等公式分隔符及其中的原文。短公式本身足以证明该项时可以单独引用。
+- 只写“因此”“正交分解给出”“才可以直接用”等提示语无法支撑判定；继续引用后面的等式或结论。判错时引用具体出错的等式或断言。
 - missing 表示学生确实没写这一项，quote 可以为空；不要因为你看不到后半段就判 missing。
 - 题面和公开交付要求是学生收到的任务；教师评分依据和固定评分表用于解释判定标准。不得额外要求学生交出未公开要求的对象或论证。
 - uncertain 只用于证据互相矛盾、题目/作答无法判断或超出评分表的情况；**uncertain 不是 partial，不要因为拿不准就给半分**。
 - 学生自选参数、等价写法：按评分表里 correct/partial 的口径判断；学生选的值按他自己的选择代入，不和标准答案的固定值硬比。
-- reason 用中文，30~60 字，说明这一项为什么得这个判定；不要复述整段答案。
+- reason 用中文，30~60 字，明确说明这段原文满足了评分项的哪个条件，或缺了哪一步；不要只写“这部分正确”。
 - **引文只证明原文存在，不证明语义蕴含。** reason 只能陈述 quote 或学生答案直接写出的内容；
   不得从引文推断学生没写的条件、性质、区别或题面未公开的附加要求。评分表里写了某点，
   不等于学生写了；学生没写就按 missing / partial 判定，不要替他补全。
@@ -179,7 +181,8 @@ def review(question: dict, text: str, anchors: dict, mech: dict,
     parsed = _extract_json(raw)
     if not parsed:
         return _unavailable("无法解析模型输出（非法 JSON 或空输出）", model)
-    checked = grading.validate_ai_payload(parsed, rubric, text or "", anchors or {})
+    checked = grading.validate_ai_payload(parsed, rubric, text or "", anchors or {},
+                                          require_body_evidence=True)
     if not checked.get("items") and not checked.get("ok"):
         return _unavailable(checked.get("error") or "模型输出格式不合法", model)
     body = grading.body_from_items(

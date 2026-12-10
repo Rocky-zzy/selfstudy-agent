@@ -197,7 +197,7 @@
       if (hit) { chapterSel.value = preselect; renderNodes(); }
     }
 
-    function api(url, body) {
+    function postJSON(url, body) {
       return fetch(url, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body || {})
@@ -207,6 +207,10 @@
         if (!pair[0].ok) throw new Error(pair[1].error || "请求失败");
         return pair[1];
       });
+    }
+
+    function api(path, body) {
+      return postJSON(window.mathUrl(path), body);
     }
 
     var progressStages = {
@@ -235,7 +239,7 @@
       panel.hidden = false;
       var timer = setInterval(reportTime, 1000);
       try {
-        if (!window.ReadableStream || !window.TextDecoder) return await api(url, body);
+        if (!window.ReadableStream || !window.TextDecoder) return await postJSON(url, body);
         var response = await fetch(url, {
           method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/x-ndjson"},
           body: JSON.stringify(body || {})
@@ -274,8 +278,8 @@
       }
     }
 
-    function getJSON(url) {
-      return fetch(url).then(function (r) {
+    function getJSON(path) {
+      return fetch(window.mathUrl(path)).then(function (r) {
         return r.json().then(function (j) { j.__status = r.status; return j; });
       }).then(function (j) {
         if (j.__status >= 400) throw new Error(j.error || "请求失败");
@@ -580,12 +584,12 @@
           showAnchors(state.last);
           return;
         }
-        run(this, "Designing anchors…", generateWithProgress("/api/gen/draft/" + state.id + "/anchors", {}), showAnchors);
+        run(this, "Designing anchors…", generateWithProgress(window.mathUrl("/api/gen/draft/" + state.id + "/anchors"), {}), showAnchors);
       });
       q("#redo-draft").addEventListener("click", function () {
         stepAnchors.hidden = true;
         stepChecks.hidden = true;
-        run(this, "Regenerating…", generateWithProgress("/api/gen/draft/" + state.id + "/restate", {}), showDraft);
+        run(this, "Regenerating…", generateWithProgress(window.mathUrl("/api/gen/draft/" + state.id + "/restate"), {}), showDraft);
       });
       syncBar("draft");
       updateStatus("draft", j.issues || []);
@@ -626,7 +630,7 @@
           showChecks(state.last);
           return;
         }
-        run(this, "Designing checks…", generateWithProgress("/api/gen/draft/" + state.id + "/checks", {}), showChecks);
+        run(this, "Designing checks…", generateWithProgress(window.mathUrl("/api/gen/draft/" + state.id + "/checks"), {}), showChecks);
       });
       syncBar("anchors");
       updateStatus("anchors", j.issues || []);
@@ -656,7 +660,7 @@
         gates(j.step_issues || j.issues) +
         "<div class='preview-actions'><button class='btn primary' id='go-save'>Save to question bank</button></div>";
       q("#go-save").addEventListener("click", function () {
-        run(this, "Generating rubric and saving…", generateWithProgress("/api/gen/draft/" + state.id + "/save", {}), showSaved);
+        run(this, "Generating rubric and saving…", generateWithProgress(window.mathUrl("/api/gen/draft/" + state.id + "/save"), {}), showSaved);
       });
       syncBar("checks");
       updateStatus("checks", j.issues || []);
@@ -672,7 +676,7 @@
       setEmptyLayout(false);
       updateStatus("saved", []);
       stepFollowup.innerHTML = head(4, "Follow-up (paper exam)") +
-        "<div class='preview-actions'><a class='btn primary' href='/generate?parent=" +
+        "<div class='preview-actions'><a class='btn primary' href='" + window.mathUrl("/generate?parent=") +
         encodeURIComponent(j3.id) + "'>" + (IS_EN ? "Design a Follow-up" : "设计 Follow-up") +
         "</a><a class='btn ghost' href='" + escapeHtml(j3.url || "#") + "'>" +
         (IS_EN ? "Open saved question" : "打开已入库题目") + "</a></div>";
@@ -780,7 +784,7 @@
         "<div class='preview-actions'>" +
         "<button class='btn primary' id='fu-save'>Save edits</button>" +
         "<a class='btn ghost' href='" + escapeHtml(j.parent_url || "#") + "'>Open parent question</a>" +
-        "<a class='btn ghost' href='/followups/" + escapeHtml(f.id || "") + "'>Open detail page</a>" +
+        "<a class='btn ghost' href='" + window.mathUrl("/followups/") + escapeHtml(f.id || "") + "'>Open detail page</a>" +
         "</div><p class='muted small' id='fu-msg'></p>";
       previewFields(stepFollowup);
       var add = q("#fu-add-rubric");
@@ -1139,7 +1143,7 @@
     function stashAndBack() {
       if (!state.id) return;
       var body = collectBody();
-      function go() { window.location.href = "/generate"; }
+      function go() { window.location.href = window.mathUrl("/generate"); }
       if (!Object.keys(body).length) { go(); return; }
       run(q("#gen-stash"), IS_EN ? "Saving…" : "暂存中…",
         api("/api/gen/draft/" + state.id + "/edit", body), function () { go(); });
@@ -1155,7 +1159,7 @@
           api("/api/gen/draft/" + state.id + "/close", {}), function () {
             state.id = null;
             setDraftUrl(null);
-            window.location.href = "/generate";
+            window.location.href = window.mathUrl("/generate");
           });
       });
     }
@@ -1227,9 +1231,9 @@
       var wait = IS_EN ? "Generating…" : "出题中…";
       if (state.id) {
         run(q("#gen-btn"), wait,
-          generateWithProgress("/api/gen/draft/" + state.id + "/regenerate", body), showDraft);
+          generateWithProgress(window.mathUrl("/api/gen/draft/" + state.id + "/regenerate"), body), showDraft);
       } else {
-        run(q("#gen-btn"), wait, generateWithProgress("/api/gen/draft", body), showDraft);
+        run(q("#gen-btn"), wait, generateWithProgress(window.mathUrl("/api/gen/draft"), body), showDraft);
       }
     });
 
@@ -1246,7 +1250,7 @@
       var id = b.getAttribute("data-id");
       var action = b.getAttribute("data-action");
       if (action === "status") {
-        fetch("/api/questions/" + id + "/status", {
+        fetch(window.mathUrl("/api/questions/" + id + "/status"), {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: b.getAttribute("data-status") })
         }).then(function (r) { return r.json(); }).then(function (j) {
@@ -1256,10 +1260,10 @@
       } else if (action === "delete") {
         askConfirm("确定删除这道题？", {okText: IS_EN ? "Delete" : "删除", danger: true}).then(function (ok) {
           if (!ok) return;
-          fetch("/api/questions/" + id + "/delete", { method: "POST" })
+          fetch(window.mathUrl("/api/questions/" + id + "/delete"), { method: "POST" })
             .then(function (r) { return r.json(); }).then(function (j) {
               if (j.error) throw new Error(j.error);
-              window.location.href = "/";
+              window.location.href = window.mathUrl("/");
             }).catch(function (e) { alert(e.message); });
         });
       }

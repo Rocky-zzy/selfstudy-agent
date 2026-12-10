@@ -3,7 +3,7 @@
 {% block body %}
 <nav class="crumbs"><a href="{{ url_for('index') }}">课程</a><span>/</span><span>{{ c.code }}</span></nav>
 
-<section class="chapter-head" style="--accent: {{ c.accent }}">
+<section class="chapter-head">
   <div>
     <p class="eyebrow">{{ c.code }}{% if c.en %} · {{ c.en }}{% endif %}</p>
     <h1>{{ c.cn }}</h1>

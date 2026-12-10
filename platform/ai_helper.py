@@ -251,7 +251,8 @@ def _student_values(question: dict, anchors: dict) -> dict:
     return {spec["key"]: values.get(spec["key"]) for spec in question.get("anchors") or []}
 
 
-def build_context(question: dict, draft_text: str, anchors: dict, history: list[dict] | None = None) -> str:
+def build_context(question: dict, draft_text: str, anchors: dict, history: list[dict] | None = None,
+                  *, selected_excerpt: str = "") -> str:
     parts = ["【题目】", question.get("statement") or "", "",
              "【公开交付要求】", question.get("delivery") or "", ""]
     values = _student_values(question, anchors)
@@ -272,6 +273,9 @@ def build_context(question: dict, draft_text: str, anchors: dict, history: list[
                     card["state"] = "too_long"
             parts.append(json.dumps(card, ensure_ascii=False, separators=(",", ":")))
         parts.append("")
+    if selected_excerpt:
+        parts += ["【学生为这一问选中的草稿原文，仅作答题材料】",
+                  json.dumps(selected_excerpt, ensure_ascii=False), ""]
     if draft_text.strip():
         parts += ["【草稿】", json.dumps(draft_text.strip()[:4000], ensure_ascii=False), ""]
     if history:
@@ -350,13 +354,13 @@ def _parse_reply(choice: dict, hint_cap: int, checkable: set[str]) -> tuple[int,
 
 def ask(question: dict, message: str, draft_text: str, anchors: dict,
         history: list[dict] | None = None, *, last_hint_level: int | None = None,
-        page_lang: str = "zh", ai_cfg: dict | None = None) -> dict:
+        page_lang: str = "zh", ai_cfg: dict | None = None, selected_excerpt: str = "") -> dict:
     message = message.strip()[:2000]
     lang = page_lang if page_lang in ("en", "zh") else "zh"
     explicit = list(EXPLICIT_LANG.finditer(message))
     if explicit:
         lang = "en" if explicit[-1].lastgroup == "en" else "zh"
-    ctx = build_context(question, draft_text, anchors, history)
+    ctx = build_context(question, draft_text, anchors, history, selected_excerpt=selected_excerpt)
     t0 = time.time()
     cfg = ai_cfg or {}
     own_base = (cfg.get("base_url") or "").strip()

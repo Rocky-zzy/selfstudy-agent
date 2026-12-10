@@ -2,6 +2,21 @@
    webviews, which made End / delete / clear buttons look inert. */
 (function () {
   "use strict";
+  var appRoot = document.documentElement.dataset.appRoot || "";
+  window.mathUrl = function (path) { return appRoot + path; };
+
+  var sectionLinks = document.querySelectorAll('[data-nav-fragment]');
+  function updateSectionLinks() {
+    sectionLinks.forEach(function (link) {
+      if (location.hash === "#" + link.dataset.navFragment) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }
+  if (sectionLinks.length) {
+    updateSectionLinks();
+    window.addEventListener("hashchange", updateSectionLinks);
+  }
+
   var modal = null, current = null, lastFocus = null;
 
   function isEnglish() {
@@ -31,7 +46,14 @@
     document.addEventListener("keydown", function (ev) {
       if (modal.hidden) return;
       if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
-      else if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+      else if (ev.key === "Tab") {
+        var buttons = modal.querySelectorAll(".ui-modal-actions button");
+        var atEnd = document.activeElement === buttons[ev.shiftKey ? 0 : 1];
+        if (atEnd || !modal.contains(document.activeElement)) {
+          ev.preventDefault();
+          buttons[ev.shiftKey ? 1 : 0].focus();
+        }
+      }
     }, true);
     return modal;
   }

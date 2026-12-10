@@ -34,7 +34,7 @@
 
 <section class="chapters">
   {% for c in chapters %}
-  <a class="chapter-card" href="{{ url_for('chapter', code=c.code) }}" style="--accent: {{ c.accent }}">
+  <a class="chapter-card" href="{{ url_for('chapter', code=c.code) }}">
     <div class="chapter-top">
       <span class="chapter-code">{{ c.code }}</span>
       <span class="arrow">→</span>

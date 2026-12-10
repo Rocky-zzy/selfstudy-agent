@@ -6,9 +6,9 @@
 .det h1{font-family:var(--serif);font-size:24px;margin:6px 0 4px}
 .det .meta{color:var(--muted);font-size:13px;margin-bottom:12px}
 .queue{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 16px;font-size:13px}
-.queue a{padding:5px 12px;border:1px solid var(--line-2);border-radius:8px;background:#fff;color:var(--ink-2)}
-.queue a.primary{background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:600}
-.queue .off{color:#c9c2b6}
+.queue a{padding:5px 12px;border:1px solid var(--line-2);border-radius:8px;background:var(--field);color:var(--ink-2)}
+.queue a.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+.queue .off{color:var(--muted)}
 .queue .pos{color:var(--muted);font-variant-numeric:tabular-nums}
 .card{background:var(--paper-2);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
 .card h2{font-size:13px;letter-spacing:.1em;color:var(--muted);margin:0 0 12px;font-weight:600;
@@ -22,30 +22,31 @@
 @media(max-width:900px){.grade-view{grid-template-columns:minmax(0,1fr);min-width:0}}
 .answer{font-size:16px;line-height:2;min-width:0;max-width:100%}
 .answer p{margin:.35em 0 .7em;min-width:0}
-.answer .katex-display,.msgline .body .katex-display{max-width:100%;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+.answer .katex-display,.notes .katex-display,.msgline .body .katex-display{max-width:100%;overflow-x:auto;overflow-y:hidden;padding:2px 0}
 .msgline .body{max-width:100%;min-width:0}
 .notes{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .note-item{min-width:0}
 .note-item .corr{overflow-wrap:anywhere}
 .diff{font-size:16px;line-height:2;white-space:pre-wrap;word-break:break-word}
-.diff ins{background:#e7f8ec;color:#177245;text-decoration:none;border-radius:3px;padding:0 2px}
-.diff del{background:#fdecea;color:#b42318;border-radius:3px;padding:0 2px}
-.mark-ok{background:#15803d14;border-radius:3px;padding:0 2px}
-.mark-part{background:#fef3c714;border-bottom:2px solid #b45309;padding:0 1px}
-.mark-bad{border-bottom:2px solid #b91c1c;background:#b91c1c0d;padding:0 1px}
-sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
-.notes{background:#fffdf9;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;align-self:start}
+.diff ins{background:var(--ok-soft);color:var(--ok);text-decoration:none;border-radius:3px;padding:0 2px}
+.diff del{background:var(--danger-soft);color:var(--danger);border-radius:3px;padding:0 2px}
+.mark-ok{background:var(--ok-soft);border-radius:3px;padding:0 2px}
+.mark-part{background:var(--warn-soft);border-bottom:2px solid var(--warn);padding:0 1px}
+.mark-bad{border-bottom:2px solid var(--danger);background:var(--danger-soft);padding:0 1px}
+.mark-formula{display:inline-block;max-width:100%}
+.mark-formula.display{display:block}
+sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1px}
+.notes{background:var(--paper-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;align-self:start}
 .notes h3{font-size:12px;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
 .note-item{display:flex;gap:8px;padding:7px 0;border-bottom:1px dotted var(--line)}
 .note-item:last-child{border-bottom:none}
-.note-item .no{color:#b91c1c;font-weight:700;width:16px;flex:none}
-.note-item.ok .no{color:var(--ok)}
-.note-item .q{color:var(--muted);font-size:12px;margin-bottom:2px}
-.note-item .corr{color:#b91c1c;line-height:1.6}
+.note-item .no{color:var(--annotation);font-weight:700;width:16px;flex:none}
+.note-item .q{color:var(--ink-2);font-size:12px;margin-bottom:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.note-item .item-label{display:block;margin-bottom:3px}
+.note-item .corr{color:var(--danger);line-height:1.6}
 .note-item.ok .corr{color:var(--ok)}
 .item-review-dialog{position:fixed;margin:0;width:min(320px,calc(100vw - 24px));max-height:85vh;overflow:auto;
-  padding:12px;border:1px solid var(--line-2);border-radius:10px;background:var(--paper);color:var(--ink);
-  box-shadow:0 8px 26px #0002;z-index:15}
+  padding:var(--space-3);z-index:15}
 .item-review-dialog label,.item-review-dialog textarea,.item-review-dialog select{display:block;width:100%;margin:5px 0 8px}
 .item-review-dialog textarea{resize:vertical}
 .item-review-trigger{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer}
@@ -55,13 +56,13 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 .anchors td.ans{width:230px;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .metrics{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--ink-2);margin-bottom:14px}
 .tagrow{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-.tagrow label{font-size:12.5px;padding:4px 10px;border:1px solid var(--line-2);border-radius:999px;background:#fff;cursor:pointer}
-.tagrow input{display:none}
+.tagrow label{font-size:12.5px;padding:4px 10px;border:1px solid var(--line-2);border-radius:999px;background:var(--field);cursor:pointer}
+.tagrow input{accent-color:var(--accent);margin:0 4px 0 0}
 .tagrow label:has(input:checked){border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
 .gradeform{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
 .gradeform input[type=number]{width:90px;font:inherit;padding:7px 9px;border:1px solid var(--line-2);border-radius:8px}
 .gradeform input[type=text]{flex:1;min-width:280px;font:inherit;padding:7px 9px;border:1px solid var(--line-2);border-radius:8px}
-.gradeform button{font:inherit;font-weight:600;padding:7px 16px;border:none;border-radius:8px;background:var(--ink);color:var(--paper);cursor:pointer}
+.gradeform button{font:inherit;font-weight:600;padding:7px 16px;border:none;border-radius:8px;background:var(--accent);color:var(--on-accent);cursor:pointer}
 .rev-item{display:flex;gap:10px;padding:6px 0;border-bottom:1px dotted var(--line);font-size:13.5px}
 .rev-item .ic{width:18px;flex:none;font-weight:700}
 .ic.ok{color:var(--ok)} .ic.part{color:var(--warn)} .ic.bad{color:var(--danger)} .ic.none{color:var(--muted)}
@@ -69,11 +70,21 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 .msgline{font-size:13.5px;padding:9px 11px;border-radius:8px;margin-bottom:8px}
 .msgline .body{white-space:pre-wrap;overflow-wrap:anywhere}
 .msgline .math-text{white-space:pre-wrap}
-.msgline.user{background:#1c191710}
-.msgline.ai{background:#0f766e0f;border-left:3px solid var(--accent)}
+.msgline.user{background:var(--paper-inset)}
+.msgline.ai{background:var(--annotation-soft);border-left:2px solid var(--annotation)}
 .msgline .who{font-size:11px;color:var(--muted);display:block;margin-bottom:3px}
-.msgline .body.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.msgline .more{font:inherit;font-size:11.5px;color:var(--accent);background:none;border:none;cursor:pointer;padding:2px 0}
+.tutor-round{border-top:1px solid var(--line);padding:10px 0}
+.tutor-round summary,.draft-history summary{cursor:pointer}
+.tutor-round summary{font-size:14px;font-weight:600}
+.tutor-round .state{font-weight:400;font-size:12px;color:var(--muted);margin-left:.6em}
+.tutor-round .msgline:first-of-type{margin-top:8px}
+.tutor-excerpt{background:var(--paper);border:1px solid var(--line);border-radius:8px;
+  margin:6px 0 9px;padding:8px 10px;min-width:0;font-size:13px}
+.tutor-excerpt-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.tutor-excerpt .katex-display{overflow:auto}
+.tutor-edits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tutor-edit-time{margin:9px 0 0}
+@media(max-width:640px){.tutor-edits{grid-template-columns:minmax(0,1fr);gap:0}}
 .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .table-scroll .anchors{min-width:640px}
 @media(max-width:640px){
@@ -151,21 +162,10 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     </div>
   </div>
 
-  {% if pre and sub %}
-  <div class="card">
-    <h2>提问前后
-      <span class="hint">第一次问助教之前的稿子 → 最后提交的稿子；绿色为后加，红色删除线为删去</span>
-    </h2>
-    <p class="muted small">{{ pre_line }}</p>
-    <div class="diff" id="preDiff">{% for seg in diff %}{% if seg.op == 'same' %}<span>{{ seg.text }}</span>{% elif seg.op == 'add' %}<ins>{{ seg.text }}</ins>{% else %}<del>{{ seg.text }}</del>{% endif %}{% endfor %}</div>
-    {% if not diff_changed %}<p class="muted small" id="noChange">提问后没有再改稿子：这一题的过程证据只能从他问的话里看。</p>{% endif %}
-  </div>
-  {% endif %}
-
   <div class="card">
     <h2>锚点（机器判定）</h2>
     <div class="table-scroll">
-    <table class="anchors">
+    <table class="records-table anchors">
       {% for s in q.anchors %}
       {% set v = (sub.anchors or {}).get(s.key) if sub else None %}
       {% set fr = anchor_view.get(s.key) if anchor_view else none %}
@@ -193,7 +193,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
       <span class="hint">提交时冻结的结果；运行历史另列，没跑过记 0</span>
     </h2>
     <div class="table-scroll">
-    <table class="anchors">
+    <table class="records-table anchors">
       <tr><td><b>校验</b></td><td><b>最后一次</b></td><td><b>次数</b></td></tr>
       {% for cid, c in check_conf.items() %}
       {% set s = check_sum.get(cid) or {} %}
@@ -218,7 +218,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
     </div>
     {% if check_runs %}
     <div class="table-scroll">
-    <table class="anchors" style="margin-top:10px">
+    <table class="records-table anchors" style="margin-top:10px">
       <tr><td><b>时间</b></td><td><b>校验</b></td><td><b>填的</b></td><td><b>结果</b></td></tr>
       {% for r in check_runs %}
       <tr>
@@ -240,7 +240,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
       <span class="hint">
         {{ final.ai_model or 'AI 未完成' }}
         <button id="btnReview" style="margin-left:10px;font:inherit;font-size:12px;padding:3px 10px;
-          border:1px solid var(--line-2);border-radius:7px;background:#fff;cursor:pointer">
+          border:1px solid var(--line-2);border-radius:7px;background:var(--field);cursor:pointer">
           重新批改</button>
       </span>
     </h2>
@@ -290,7 +290,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 
     <h3 style="font-size:12px;color:var(--muted);margin:14px 0 4px">正文评分项（教师可逐项改判）</h3>
     <div class="table-scroll">
-    <table class="anchors">
+    <table class="records-table anchors">
       <tr><td><b>项</b></td><td><b>判定 / 分值</b></td><td><b>证据 / 理由</b></td><td><b>教师改判</b></td></tr>
       {% for it in final.body['items'] %}
       <tr data-kind="answer" data-id="{{ it.id }}">
@@ -319,7 +319,7 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
 
     <h3 style="font-size:12px;color:var(--muted);margin:14px 0 4px">锚点判定（最终结论，只算一次）</h3>
     <div class="table-scroll">
-    <table class="anchors">
+    <table class="records-table anchors">
       <tr><td><b>锚点</b></td><td><b>判定</b></td><td><b>证据 / 理由</b></td><td><b>教师改判</b></td></tr>
       {% for it in final.anchor['items'] if it.kind == 'anchor' %}
       <tr data-kind="{{ it.review_kind }}" data-id="{{ it.id }}">
@@ -372,22 +372,17 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
   </div>
 
   <div class="card">
-    <h2>与助教的对话（{{ msgs|length }}{% if EN %} messages{% else %} 条{% endif %}）<span class="hint">学生的提问完整保留；助教回复默认折叠</span></h2>
-    {% for m in msgs %}
-      {% if m.role == 'user' %}
-        <div class="msgline user">
-          <span class="who">学生 · {{ m.t_fmt }}</span><span class="body math-text">{{ m.content }}</span>
-        </div>
-      {% else %}
-        <div class="msgline ai" data-msg="{{ m.id }}">
-          <span class="who">助教 · {{ m.t_fmt }}{% if m.level is not none %} · L{{ m.level }}{% endif %}</span>
-          <span class="body clamp math-text">{{ m.content }}</span>
-          <button class="more" type="button">展开全文</button>
-        </div>
-      {% endif %}
-    {% endfor %}
-    {% if not msgs %}<div class="muted small">没有对话。</div>{% endif %}
+    {% include "_tutor_rounds.html" %}
   </div>
+
+  {% if pre and sub %}
+  <details class="card draft-history">
+    <summary>{{ 'Full draft history' if EN else '全文修改历史' }}</summary>
+    <p class="muted small">{{ 'Draft before the first question compared with the submitted answer.' if EN else '首次提问前的草稿与最终提交稿对照。' }} {{ pre_line }}</p>
+    <div class="diff" id="preDiff">{% for seg in diff %}{% if seg.op == 'same' %}<span>{{ seg.text }}</span>{% elif seg.op == 'add' %}<ins>{{ seg.text }}</ins>{% else %}<del>{{ seg.text }}</del>{% endif %}{% endfor %}</div>
+    {% if not diff_changed %}<p class="muted small">{{ 'The two versions have the same text.' if EN else '两份稿子的正文相同。' }}</p>{% endif %}
+  </details>
+  {% endif %}
 
   <div class="card">
     <h2>批交互<span class="hint">这一栏是老师的主战场</span></h2>
@@ -395,7 +390,6 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
       <span>提问 <b>{{ metrics.n_ask }}</b> 轮</span>
       <span>有帮助 <b>{{ metrics.n_helpful }}</b></span>
       <span>没帮助 <b>{{ metrics.n_not_helpful }}</b></span>
-      <span>求助后改稿 <b>{{ metrics.edits_after_ask }}</b> 次</span>
       <span>首次求助 {{ metrics.first_ask_fmt or '—' }}</span>
       <span>层级 {% if metrics.levels %}{{ metrics.levels|join(' → ') }}{% else %}—{% endif %}</span>
     </div>
@@ -427,9 +421,9 @@ sup.note-no{color:#b91c1c;font-weight:700;font-size:11px;margin-left:1px}
   </div>
 </div>
 
-<script id="blocks-data" type="application/json">{{ blocks_json | safe }}</script>
-<script id="ann-data" type="application/json">{{ ann_json | safe }}</script>
-<dialog class="item-review-dialog" id="item-review-dialog" aria-labelledby="item-review-title">
+<script id="blocks-data" type="application/json">{{ answer_view | tojson }}</script>
+<script id="ann-data" type="application/json">{{ annotations | tojson }}</script>
+<dialog class="action-dialog item-review-dialog" id="item-review-dialog" aria-labelledby="item-review-title">
   <form>
     <strong id="item-review-title"></strong>
     <label>{{ 'Decision' if EN else '判定' }}
@@ -478,52 +472,50 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   var el = document.getElementById('answer');
-  var data = {};
-  try { data = JSON.parse(document.getElementById('blocks-data').textContent || '{}'); } catch (e) {}
-  var blocks = data.blocks || [];
+  var blocks = JSON.parse(document.getElementById('blocks-data').textContent);
+  var anns = JSON.parse(document.getElementById('ann-data').textContent);
+  var priorities = {'correct': 0, 'partial': 1, 'wrong': 2};
+  var markClasses = ['mark-ok', 'mark-part', 'mark-bad'];
   if (!blocks.length) el.innerHTML = '<span class="muted">（没有作答内容）</span>';
   blocks.forEach(function (b) {
-    if (b.t === 'math') {
-      var d = document.createElement('div');
-      d.style.textAlign = 'center';
-      d.innerHTML = math(b.tex !== undefined ? b.tex : b.src, true);
-      el.appendChild(d);
-      return;
-    }
-    var p = document.createElement('p');
-    var hasMathObj = false;
-    (b.kids || []).forEach(function (k) {
-      if (k.t === 'math') {
-        hasMathObj = true;
-        p.insertAdjacentHTML('beforeend', math(k.tex !== undefined ? k.tex : k.src, false));
-      } else {
-        p.appendChild(document.createTextNode(k.s || ''));
+    var p = document.createElement(b.display ? 'div' : 'p');
+    b.pieces.forEach(function (piece) {
+      var target = p;
+      if (piece.indexes.length) {
+        var top = piece.indexes.reduce(function (a, b) {
+          return priorities[anns[b].verdict] > priorities[anns[a].verdict] ? b : a;
+        });
+        target = document.createElement('span');
+        target.className = markClasses[priorities[anns[top].verdict]];
+        if (piece.tex !== undefined) target.classList.add('mark-formula');
+        if (piece.display) target.classList.add('display');
+        target.dataset.annotationIndex = top;
+        p.appendChild(target);
       }
+      if (piece.tex !== undefined) {
+        target.insertAdjacentHTML('beforeend', math(piece.tex, piece.display));
+      } else {
+        target.appendChild(document.createTextNode(piece.raw));
+      }
+      piece.markers.forEach(function (index) {
+        var number = document.createElement('sup');
+        number.className = 'note-no';
+        number.textContent = index + 1;
+        number.dataset.annotationIndex = index;
+        p.appendChild(number);
+      });
     });
     el.appendChild(p);
-    if (!hasMathObj) renderMath(p);   // 学生正文里手写的 $...$ 也要渲染
   });
 
   var preDiff = document.getElementById('preDiff');
   if (preDiff) renderMath(preDiff);
 
   /* ---------- 批注 ---------- */
-  var anns = [];
-  try { anns = JSON.parse(document.getElementById('ann-data').textContent || '[]'); } catch (e) {}
   var noteList = document.getElementById('noteList');
   var items = {{ final['items'] | tojson }};
   var itemNotes = {{ item_notes | tojson }};
   var canReview = {{ (submitted and not a.student_id.startswith('__tryout__:')) | tojson }};
-
-  function findText(q) {
-    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
-    var n;
-    while ((n = walker.nextNode())) {
-      var i = n.nodeValue.indexOf(q);
-      if (i >= 0) return { node: n, idx: i };
-    }
-    return null;
-  }
 
   if (anns.length) {
     var html = '';
@@ -531,25 +523,17 @@ document.addEventListener('DOMContentLoaded', function () {
       var no = i + 1;
       var ok = a.verdict === 'correct';
       var part = a.verdict === 'partial';
-      var quote = (a.quote || '').trim();
+      var quote = (a.excerpt || '').replace(/⟦([\s\S]*?)⟧/g, function (_, tex) {
+        return '\\(' + tex + '\\)';
+      });
       var savedNote = (itemNotes[a.review_kind || 'answer'] || {})[a.item];
-      var hit = quote ? findText(quote) : null;
-      if (hit) {
-        var range = document.createRange();
-        range.setStart(hit.node, hit.idx);
-        range.setEnd(hit.node, hit.idx + quote.length);
-        var mark = document.createElement('span');
-        mark.className = ok ? 'mark-ok' : (part ? 'mark-part' : 'mark-bad');
-        mark.dataset.annotationIndex = i;
-        try {
-          range.surroundContents(mark);
-          mark.insertAdjacentHTML('afterend', '<sup class="note-no">' + no + '</sup>');
-        } catch (e) {}
-      }
       html += '<div class="note-item ' + (ok ? 'ok' : '') + '" data-annotation-index="' + i + '">' +
         '<span class="no">' + no + '</span><div>' +
-        (quote ? '<div class="q">' + (hit ? '“' + esc(quote) + '”' : '（未在原文定位）' + esc(quote)) + '</div>' : '') +
-        '<div class="corr">' + (ok ? '✓ ' + esc(a.reason || '这一处可以')
+        '<strong class="item-label">' + esc(a.label || a.item) + '</strong>' +
+        (a.expanded ? '<div class="muted small">' + {{ ('Context in the answer' if EN else '正文上下文') | tojson }} + '</div>' : '') +
+        (a.located ? '' : '<div class="muted small">' + {{ ('Excerpt could not be located uniquely' if EN else '引文未能唯一定位') | tojson }} + '</div>') +
+        (quote ? '<div class="q">“' + esc(quote) + '”</div>' : '') +
+        '<div class="corr">' + (ok ? '✓ ' + esc(a.reason || {{ ('Criterion met' if EN else '达到此评分项') | tojson }})
           : (part ? '部分达到：' : (a.verdict === 'missing' ? '漏写 → ' : '更正：')) +
             esc(a.reason || a.correction || '')) + '</div>' +
         (savedNote ? '<div class="muted small">' + esc(savedNote.reason) + '</div>' : '') +
@@ -557,6 +541,7 @@ document.addEventListener('DOMContentLoaded', function () {
         '</div></div>';
     });
     noteList.innerHTML = html;
+    noteList.querySelectorAll('.q').forEach(renderMath);
   }
 
   if (canReview) {
@@ -638,15 +623,11 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
-  /* ---------- 助教回复折叠 ---------- */
-  document.querySelectorAll('.msgline.ai').forEach(function (box) {
-    var body = box.querySelector('.body');
-    var btn = box.querySelector('.more');
-    if (!body || !btn) return;
-    btn.addEventListener('click', function () {
-      var clamped = body.classList.toggle('clamp');
-      btn.textContent = clamped ? '展开全文' : '收起';
+  document.querySelectorAll('.tutor-excerpt-text').forEach(function (node) {
+    node.textContent = node.textContent.replace(/⟦([^⟧]*)⟧/g, function (_, tex) {
+      return '\\(' + tex + '\\)';
     });
+    renderMath(node);
   });
 
   /* ---------- 交互分 ---------- */

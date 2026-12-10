@@ -10,7 +10,7 @@
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <h2 style="margin:0">{{ q.title }} · 作答记录（{{ rows|length }}）</h2>
+    <h2 class="folio-page-title" style="margin:0">{{ q.title }} · 作答记录（{{ rows|length }}）</h2>
     <div>
       <a class="btn ghost" href="{{ url_for('question', qid=q.id) }}">看题目</a>
       <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">自己试做</a>
@@ -22,38 +22,38 @@
     <p class="muted">还没有人作答。</p>
   {% else %}
   <div class="table-scroll">
-  <table class="rv-table" style="width:100%;border-collapse:collapse">
+  <table class="records-table">
     <tr>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">学号</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">答案摘要</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">来源</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">状态</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">锚点</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">提交</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">批改</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)">合计</th>
-      <th style="text-align:left;padding:8px;border-bottom:1px solid var(--line)"></th>
+      <th scope="col">学号</th>
+      <th scope="col">答案摘要</th>
+      <th scope="col">来源</th>
+      <th scope="col">状态</th>
+      <th scope="col">锚点</th>
+      <th scope="col">提交</th>
+      <th scope="col">批改</th>
+      <th scope="col">合计</th>
+      <th scope="col"></th>
     </tr>
     {% for r in rows %}
     {% set fin = r.final or {} %}
     <tr>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.external_id }}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line);max-width:280px">
+      <td>{{ r.external_id }}</td>
+      <td class="answer-summary">
         {% if r.answer_summary %}<span class="muted small">{{ r.answer_summary }}</span>
         {% else %}<span class="muted">—</span>{% endif %}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">
+      <td>
         {% if r.assignment_id %}<span class="muted small">作业</span>{% else %}<span class="muted small">练习</span>{% endif %}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">
+      <td>
         {{ '已提交' if r.is_submitted else '未提交' }}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">
+      <td>
         {% if r.is_submitted %}✓ {{ r.n_ok }} · ✗ {{ r.n_bad }} · ? {{ r.n_manual }} · 缺 {{ r.missing_n }}{% else %}—{% endif %}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)" class="muted small">{{ r.submitted_fmt }}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">{{ r.status_label or (fin.status or '—') }}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">
+      <td class="muted small">{{ r.submitted_fmt }}</td>
+      <td>{{ r.status_label or (fin.status or '—') }}</td>
+      <td>
         {% if fin.complete %}{{ "%.1f"|format(fin.total or 0) }}
         {% elif r.is_submitted %}已知 {{ "%.1f"|format(fin.known or 0) }}<div class="muted small">待处理</div>
         {% else %}—{% endif %}</td>
-      <td style="padding:8px;border-bottom:1px solid var(--line)">
+      <td>
         <a href="{{ url_for('submission_detail', aid=r.attempt_id) }}">批改</a></td>
     </tr>
     {% endfor %}

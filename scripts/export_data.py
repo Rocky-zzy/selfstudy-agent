@@ -100,12 +100,12 @@ def main():
 
     msgs = rows("SELECT * FROM messages WHERE attempt_id IN ({ids}) ORDER BY attempt_id, seq")
     write_csv(out / "05_messages.csv",
-              [{"attempt_id": m["attempt_id"], "seq": m["seq"], "ts": iso(m["ts"]),
+              [{"attempt_id": m["attempt_id"], "message_id": m["id"], "seq": m["seq"], "ts": iso(m["ts"]),
                 "role": m["role"], "level": m["level"], "model": m["model"],
                 "prompt_version": m["prompt_version"], "latency_ms": m["latency_ms"],
                 "content": m["content"]} for m in msgs],
               ["attempt_id", "seq", "ts", "role", "level", "model", "prompt_version",
-               "latency_ms", "content"])
+               "latency_ms", "content", "message_id"])
 
     runs = rows("SELECT * FROM check_runs WHERE attempt_id IN ({ids}) ORDER BY attempt_id, id")
     write_csv(out / "06_check_runs.csv",
@@ -226,7 +226,8 @@ def main():
         g = gr_by.get(aid) or {}
         sn = snap_by.get(aid, [])
         first_ask = asks[0]["ts"] if asks else None
-        after = [s for s in sn if first_ask and s["ts"] > first_ask]
+        after = [s for s in sn if first_ask and s["ts"] > first_ask
+                 and s["kind"] not in ("before_ai", "after_ai")]
         wide.append({
             "attempt_id": aid, "student_anon": a["student_anon"],
             "question_code": a["qcode"], "assignment": a["assignment_id"],
@@ -282,7 +283,7 @@ def main():
 | 02_attempts.csv | 一次作答 |
 | 03_snapshots.csv | 一次草稿快照（text 是当时全文） |
 | 04_events.csv | 一个事件 |
-| 05_messages.csv | 一条对话消息（学生 or 助教） |
+| 05_messages.csv | 一条对话消息（学生 or 助教），message_id 可连接 ASK_AI、AI_REPLY、AI_SEEN |
 | 06_check_runs.csv | 一次「验证」运行 |
 | 07_submissions.csv | 一次提交（含原文与机器判定） |
 | 08_ai_reviews.csv | 一次 AI 判分 |

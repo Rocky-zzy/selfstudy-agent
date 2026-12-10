@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ q.title }} · 作答{% endblock %}
+{% block body_class %} class="folio-work{% if tryout %} folio-tryout{% endif %}"{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='work.css') }}?v=20261202b">
+<link rel="stylesheet" href="{{ asset_url('work.css', work_lang) }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/mathlive/mathlive-fonts.css') }}">
 {% endblock %}
 
@@ -22,8 +23,14 @@
       {% if q.section %}<span>{{ q.section }}</span>{% endif %}
       <a class="wk-lang" href="{{ lang_switch_url }}">{{ 'English' if work_lang == 'zh' else '中文' }}</a>
     </div>
+    {% if not tryout and q.code and q.code.startswith('L') and '-P' in q.code %}
+      {% set chapter_number, question_number = q.code[1:].split('-P', 1) %}
+      {% if chapter_number.isdigit() and question_number.isdigit() %}
+      <div class="wk-folio-number" aria-label="{{ q.code }}">{{ chapter_number.zfill(2) }} / {{ question_number.zfill(2) }}</div>
+      {% endif %}
+    {% endif %}
     <h1>{{ q.title }}{% if q.status == 'draft' %}
-      <span style="font-size:12px;font-weight:400;border:1px solid #b45309;color:#b45309;
+      <span style="font-size:12px;font-weight:400;border:1px solid var(--warn);color:var(--warn);
         border-radius:999px;padding:1px 8px;vertical-align:middle">草稿</span>{% endif %}</h1>
     <div class="md">{{ q.statement_html | safe }}</div>
     <p class="wk-delivery md">{{ q.delivery }}</p>
@@ -45,10 +52,23 @@
       <button data-ins="λ" data-group="symbols">λ</button>
       <button data-ins="ρ" data-group="symbols">ρ</button>
       <button data-ins="‖" data-group="symbols">‖</button>
+      <button type="button" id="askSelection" disabled
+              title="{{ 'Select text or an equation in your answer' if work_lang == 'en' else '选中作答中的文字或公式' }}">
+        {{ 'Ask Tutor about selection' if work_lang == 'en' else '就选中内容问助教' }}
+      </button>
     </div>
 
-    <div class="wk-editor" id="editor" contenteditable="true"
-         data-placeholder="在这里写你的解答：中文直接打，公式点「插入公式」。"></div>
+    {% if not tryout %}
+    <h2 class="wk-draft-title" id="draftTitle">{{ 'Working notes' if EN else '推导草稿' }}</h2>
+    <div class="wk-draft">
+    {% endif %}
+      <div class="wk-editor" id="editor" contenteditable="true"
+           role="textbox" aria-multiline="true" aria-label="{{ 'Working notes' if EN else '推导草稿' }}"
+           data-placeholder="在这里写你的解答：中文直接打，公式点「插入公式」。"></div>
+    {% if not tryout %}
+      <div class="wk-reference-layer" id="referenceLayer"></div>
+    </div>
+    {% endif %}
 
     <div class="wk-anchors" id="anchors">
       <h3>本题必须交出的对象</h3>
@@ -107,10 +127,16 @@
     <div id="askWarning" class="wk-ask-warning" hidden></div>
     <div id="chat"></div>
     <div class="wk-ask">
+      <div id="askQuote" class="wk-ask-quote" aria-live="polite" hidden>
+        <span>{{ 'Selected excerpt' if work_lang == 'en' else '引用片段' }}</span>
+        <button type="button" id="clearAskQuote"
+                aria-label="{{ 'Remove excerpt' if work_lang == 'en' else '移除引用' }}">×</button>
+        <div id="askQuoteText" class="wk-ask-quote-text"></div>
+      </div>
       <textarea id="askInput" placeholder="问你想问的（例如：我这一步为什么不对？）"></textarea>
       <div class="row">
         <span class="tip">助教不会直接给答案，会看你的思路回答。
-          <a href="{{ model_url }}" target="_blank">{{ '出题模型' if tryout else '模型不好用？接自己的' }}</a></span>
+          {% if tryout %}<a href="{{ model_url }}" target="_blank" rel="noopener">出题模型</a>{% endif %}</span>
         <button id="btnAsk">发送</button>
       </div>
     </div>
@@ -147,6 +173,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/mathlive/mathlive.min.js') }}"></script>
+{% if not tryout %}<script src="{{ asset_url('work-references.js', work_lang) }}"></script>{% endif %}
 {% if work_lang == 'zh' %}
 <script src="{{ asset_url('numparse.js', 'zh') }}"></script>
 <script src="{{ asset_url('mathlite.js', 'zh') }}"></script>

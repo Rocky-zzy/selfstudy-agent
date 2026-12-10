@@ -1709,6 +1709,105 @@
     }
    ],
    "manual_anchors": []
+  },
+  {
+   "id": "rubric-L03-P1-v4",
+   "code": "L03-P1",
+   "title": "Design a closest-point projection module that really works",
+   "question_fingerprints": [
+    "b3222c2a589f5dd11417528230b3342237666d5ade2cbceb73589081935279d1",
+    "2303750ea0705b61fec17a05d12ebd6b07a6b802c0f37d97a19d9271e2c70d12"
+   ],
+   "answer_items": [
+    {
+     "id": "a1",
+     "label": "公式与条件",
+     "points": 1.0,
+     "correct": "解释 P=B(BᵀB)⁻¹Bᵀ 的来历、满列秩为什么必要，以及 Bᵀ(x-p)=0 的条件。",
+     "partial": "公式正确但漏掉满列秩或正交条件。"
+    },
+    {
+     "id": "a2",
+     "label": "整体最小性",
+     "points": 1.0,
+     "correct": "对任意 y∈U 用正交分解证明 ‖x-y‖²≥‖x-p‖²；不要求额外的“等号仅当 y=p”独立句，也不接受只验有限点。",
+     "partial": "只验证有限个点或只算残差为零，没有对任意 y 的论证。"
+    },
+    {
+     "id": "a3",
+     "label": "BBᵀ 的条件与实现修改",
+     "points": 1.0,
+     "correct": "说明只有 BᵀB=I（列标准正交）时 BBᵀ 才是投影矩阵；一般满列秩需 (BᵀB)⁻¹，或先正交化/按列长缩放。",
+     "partial": "只说给定 BBᵀ 不对或只写“需要归一化”，没有给出 (BᵀB)⁻¹ 或正交化条件。"
+    }
+   ],
+   "manual_anchors": []
+  },
+  {
+   "id": "rubric-L03-P2-v3",
+   "code": "L03-P2",
+   "title": "What happens to orthogonalisation when directions are redundant?",
+   "question_fingerprints": [
+    "c8f54d2d56b616143cf9569c05b6402a12b9960adf3e0e8f50a7f110d5e56d39",
+    "b8cc7fefceb5e9be32b7a285407e1610a0169ca48e886c53718dc0db58f29696"
+   ],
+   "answer_items": [
+    {
+     "id": "a1",
+     "label": "失败步骤与冗余解释",
+     "points": 1.0,
+     "correct": "指出第三步残差为零，并解释 b3 在前两个方向的张成内、零向量不能单位化，应跳过。",
+     "partial": "只说“除以零”，没有说明方向冗余或应跳过。"
+    },
+    {
+     "id": "a2",
+     "label": "原始标准正交基",
+     "points": 1.0,
+     "correct": "解释原 span 维数为 2，并用正交性、单位长度和张成说明所提交的两向量是基；接受任意合法同 span 标准正交基，不要求正文重复数字或限定参考向量/符号。",
+     "partial": "只说“基向量正确/有两个”，没有维数、正交性或张成依据。"
+    },
+    {
+     "id": "a3",
+     "label": "替换后的基与维数",
+     "points": 1.0,
+     "correct": "解释替换方向为什么离开原 span、正交化后维数为什么升到 3；引用新增方向锚点，不要求固定参考值或符号。",
+     "partial": "维数结论写成 3 或未说明原维数。"
+    }
+   ],
+   "manual_anchors": []
+  },
+  {
+   "id": "rubric-L06-P1-v3",
+   "code": "L06-P1",
+   "title": "Single-layer calibration network: outer-product order and one gradient step",
+   "question_fingerprints": [
+    "b321f267437c4e2ffb957323cb32ddd5d9dee1c80193d5c15ef35cb1f74ddae7",
+    "ede6e3ce5defcc0f989ae890ad056585e9e469f0be82572d5556b54d5ab1399a"
+   ],
+   "answer_items": [
+    {
+     "id": "a1",
+     "label": "外积顺序与形状",
+     "points": 1.0,
+     "correct": "解释 δxᵀ 与 xδᵀ 的行列形状，说明为什么只有前者能是 2×3 的权重梯度；引用梯度锚点，不重算。",
+     "partial": "只写“xδᵀ 不对”，没有形状/顺序理由。"
+    },
+    {
+     "id": "a2",
+     "label": "同步更新与损失下降",
+     "points": 1.0,
+     "correct": "解释 W、b 为什么必须同步更新，以及更新后损失下降说明什么；引用预测/损失锚点，不重算。",
+     "partial": "只更新 W 或只报损失，没有同步更新/比较的解释。"
+    },
+    {
+     "id": "a3",
+     "label": "中心差分核验",
+     "points": 1.0,
+     "correct": "解释中心差分为什么能独立核验 δ₂x₁，以及结果 1 与梯度分量的关系；引用 check 值。",
+     "partial": "只说“差分等于 1”，没有把它与梯度分量或中心差分联系。"
+    }
+   ],
+   "manual_anchors": []
   }
  ],
  "implementation_contract": {

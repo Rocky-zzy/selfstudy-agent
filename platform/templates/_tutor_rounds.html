@@ -1,0 +1,78 @@
+{% macro excerpt(label, text) -%}
+  <div class="tutor-excerpt">
+    <div class="muted small">{{ label }}</div>
+    <div class="tutor-excerpt-text">{{ text if text else ('Empty' if EN else '空白') }}</div>
+  </div>
+{%- endmacro %}
+
+{% set labels = {
+  'changed': ('Changes in the same excerpt or part', '同一片段或小问有改动'),
+  'unchanged': ('No saved changes here after the reply', '回复后未见此处改动'),
+  'whole': ('Whole-question conversation', '整题对话'),
+  'historical': ('Historical conversation', '历史对话'),
+  'no_section': ('No matching draft heading', '草稿中未找到对应标题'),
+  'no_reply': ('No Tutor feedback recorded', '未收到助教反馈'),
+  'not_displayed': ('Reply display draft unavailable', '缺少回复显示时的稿子'),
+  'no_later_draft': ('No later draft to compare', '暂无后续稿可对照'),
+  'unclear': ('Excerpt could not be matched', '片段暂无法对应')
+} %}
+<h2>{{ 'Tutor interactions' if EN else '助教互动记录' }}</h2>
+{% if tutor_rounds %}
+<p class="muted small">{{ 'Compare each reply with edits to the same excerpt or part. A later edit may have several explanations.' if EN else
+  '逐轮查看助教回复及同一处的后续修改。请结合原文和回复判断它们的关系。' }}</p>
+{% endif %}
+{% for round in tutor_rounds %}
+{% set scope = round.ask.scope if round.ask else {} %}
+<details class="tutor-round"{% if loop.first %} open{% endif %}>
+  <summary>
+    {% if round.number %}{{ ('Round %s' if EN else '第 %s 轮')|format(round.number) }}
+    {% else %}{{ 'Tutor reply' if EN else '助教回复' }}{% endif %}
+    {% if scope.kind == 'part' %} · {{ ('Part (%s)' if EN else '第（%s）问')|format(scope.label) }}{% endif %}
+    <span class="state">{{ labels[round.status][0 if EN else 1] }}</span>
+    {% if round.followed_up %}<span class="state">{{ 'Followed up on the same step' if EN else '继续追问同一处' }}</span>{% endif %}
+  </summary>
+  {% if round.question %}
+    <div class="msgline user">
+      <span class="who">{{ 'Student' if EN else '学生' }} · {{ round.question.t_fmt }}</span>
+      <div class="body math-text">{{ round.question.content }}</div>
+    </div>
+  {% endif %}
+  {% if round.original is defined %}
+    {{ excerpt('Draft at question time' if EN else '提问时的原文', round.original) }}
+  {% elif round.draft is defined %}
+    <details><summary>{{ 'Full draft at question time' if EN else '提问时的全文草稿' }}</summary>
+      {{ excerpt('', round.draft) }}
+    </details>
+  {% endif %}
+  {% if round.reply %}
+    <div class="msgline ai">
+      <span class="who">{{ 'Tutor' if EN else '助教' }} · {{ round.reply.t_fmt }}
+        {%- if round.reply.level is not none %} · L{{ round.reply.level }}{% endif %}
+        {%- if round.disposition == 'helpful' %} · {{ 'Marked helpful' if EN else '学生标记有帮助' }}{% endif %}
+        {%- if round.disposition == 'not_helpful' %} · {{ 'Marked unhelpful' if EN else '学生标记没帮助' }}{% endif %}
+      </span>
+      <div class="body math-text">{{ round.reply.content }}</div>
+    </div>
+  {% endif %}
+  {% if round.at_reply is defined %}
+    {{ excerpt('Draft when the reply appeared (updated while waiting)' if EN else '回复显示时的原文（等待期间已修改）', round.at_reply) }}
+  {% endif %}
+  {% if round.changes %}
+    {% for change in round.changes %}
+      <p class="muted small tutor-edit-time">{{ fmt_ts(change.ts) }}
+        {% if change.kind == 'SUBMIT' %} · {{ 'At submission' if EN else '提交时' }}{% endif %}
+        {% if change.later_reply %} · {{ 'Another Tutor reply had appeared' if EN else '期间还有其他助教回复' }}{% endif %}
+      </p>
+      <div class="tutor-edits">
+        {{ excerpt('Previous saved text' if EN else '上一份记录', change.before) }}
+        {{ excerpt('Updated text' if EN else '修改后的原文', change.after) }}
+      </div>
+    {% endfor %}
+  {% endif %}
+  {% if round.status == 'historical' %}
+    <p class="muted small">{{ 'Per-round draft tracking began after this conversation.' if EN else '这轮对话早于逐轮草稿记录功能。' }}</p>
+  {% endif %}
+</details>
+{% else %}
+<p class="muted small">{{ 'No Tutor conversations.' if EN else '还没有助教对话。' }}</p>
+{% endfor %}

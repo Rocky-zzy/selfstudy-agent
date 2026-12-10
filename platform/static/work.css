@@ -9,22 +9,23 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .wk-statement h1{font-family:var(--serif);font-size:21px;line-height:1.35;margin:6px 0 14px}
 .wk-crumb{font-size:12px;color:var(--muted);display:flex;gap:10px;align-items:center}
 .wk-crumb a{color:var(--accent)}
-.wk-crumb span{background:var(--accent-soft);color:var(--accent);padding:1px 8px;border-radius:999px}
+.wk-crumb span{background:var(--section-soft);color:var(--section);padding:1px 8px;border-radius:999px}
 .wk-statement .md{font-size:14.5px;line-height:1.85;color:var(--ink-2);overflow-x:auto}
 .wk-statement .md .katex{font-size:.95em}
 .wk-statement .md .katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0;margin:.4em 0}
 .wk-statement .md p{margin:.6em 0}
-.wk-delivery{margin-top:16px;padding:11px 13px;border-left:3px solid var(--accent);
-  background:var(--accent-soft);font-size:13px;color:var(--ink-2);border-radius:0 8px 8px 0}
+.wk-delivery{margin-top:16px;padding:11px 13px;border-left:3px solid var(--section);
+  background:var(--section-soft);font-size:13px;color:var(--ink-2);border-radius:0 8px 8px 0}
 
 /* ---------- 中：作答 ---------- */
 .wk-answer{display:flex;flex-direction:column;min-width:0;background:var(--paper);
   overflow-y:auto;overflow-x:hidden;min-height:0}
 .wk-toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:10px 18px;border-bottom:1px solid var(--line);
-  background:rgba(255,253,249,.9);position:sticky;top:0;z-index:5}
+  background:var(--paper-2);position:sticky;top:0;z-index:5}
 .wk-toolbar button{font:inherit;font-size:12.5px;padding:4px 9px;border:1px solid var(--line-2);
   background:var(--paper-2);border-radius:7px;cursor:pointer;color:var(--ink-2)}
 .wk-toolbar button:hover{border-color:var(--accent);color:var(--accent)}
+.wk-toolbar button:disabled{opacity:.55;cursor:default;border-color:var(--line-2);color:var(--muted)}
 .wk-toolbar .sep{width:1px;background:var(--line);margin:2px 4px}
 .wk-qhint{margin:12px 18px 0;padding:9px 12px;border-left:3px solid var(--accent);
   background:var(--accent-soft);color:var(--ink-2);font-size:13px;border-radius:0 8px 8px 0}
@@ -41,19 +42,19 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .check-field{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px}
 .check-field .ck-label{min-width:64px;color:var(--ink-2)}
 .check-row{display:flex;align-items:center;gap:10px;margin-top:8px}
-.check-row button{border:1px solid var(--line-2);background:#fff;border-radius:7px;
+.check-row button{border:1px solid var(--line-2);background:var(--field);border-radius:7px;
   padding:4px 12px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink-2)}
 .check-row button:hover{border-color:var(--accent);color:var(--accent)}
 .check-state{font-size:12.5px;color:var(--muted)}
-.check-state.ok{color:#2f7d4f}
-.check-state.bad{color:#b4432f}
-.check-state.ask{color:#9a7b23}
+.check-state.ok{color:var(--ok)}
+.check-state.bad{color:var(--danger)}
+.check-state.ask{color:var(--warn)}
 
 .wk-editor{flex:0 0 auto;overflow:visible;padding:26px 32px;font-size:16.5px;line-height:2.05;
   outline:none;min-height:240px;color:var(--ink)}
-.wk-editor:empty:before{content:attr(data-placeholder);color:#b8b0a4}
+.wk-editor:empty:before{content:attr(data-placeholder);color:var(--muted)}
 .wk-editor p,.wk-editor div{margin:0 0 .45em}
-.wk-editor:focus{background:#fffdf9}
+.wk-editor:focus{background:var(--paper-2)}
 
 .fx{display:inline-block;padding:0 3px;border-radius:5px;background:var(--accent-soft);
   cursor:pointer;border:1px solid transparent}
@@ -90,9 +91,9 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .anchor-hint{font-size:12px;color:var(--muted);margin:2px 0 6px}
 .anchor > input[type=text],.anchor textarea{
   font:inherit;font-size:14px;padding:6px 9px;border:1px solid var(--line-2);border-radius:7px;
-  background:#fff;width:100%;max-width:100%}
+  background:var(--field);width:100%;max-width:100%}
 .anchor input[type=text]{font:inherit;font-size:14px;padding:6px 9px;
-  border:1px solid var(--line-2);border-radius:7px;background:#fff}
+  border:1px solid var(--line-2);border-radius:7px;background:var(--field)}
 .anchor textarea{min-height:56px;resize:vertical}
 .vrow{display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap}
 .anchor .vrow input[type=text]{width:84px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
@@ -107,15 +108,15 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .check-field .ckrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .check-field .ckrow em{font-style:normal;font-size:12px;color:var(--muted)}
 .check-field input[type=text]{width:84px;font:inherit;font-size:13px;text-align:center;
-  padding:4px 6px;border:1px solid var(--line-2);border-radius:6px;background:#fff}
+  padding:4px 6px;border:1px solid var(--line-2);border-radius:6px;background:var(--field)}
 .check-field textarea{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line-2);
-  border-radius:6px;background:#fff;width:100%;max-width:420px;min-height:44px;resize:vertical}
+  border-radius:6px;background:var(--field);width:100%;max-width:420px;min-height:44px;resize:vertical}
 
 /* ---------- 提交 ---------- */
 .wk-submit{display:flex;align-items:center;gap:14px;padding:12px 32px 20px;border-top:1px solid var(--line)}
 .wk-submit button{font:inherit;font-weight:600;padding:9px 20px;border-radius:9px;
-  background:var(--ink);color:var(--paper);border:none;cursor:pointer}
-.wk-submit button:hover{background:#000}
+  background:var(--accent);color:var(--on-accent);border:none;cursor:pointer}
+.wk-submit button:hover{background:var(--accent-hover)}
 .wk-submit button[disabled]{opacity:.45;cursor:default}
 .wk-submit .state{font-size:12.5px;color:var(--muted)}
 
@@ -142,21 +143,26 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 
 /* 助教问答轮数提示：第 10 轮起常驻，答满 15 轮后锁定输入 */
 .wk-ask-warning{margin:10px 14px 0;padding:8px 10px;border-radius:8px;font-size:12px;
-  line-height:1.55;background:#fff7e6;border:1px solid #f0c36d;color:#8a5a00}
-.wk-ask-warning.limit{background:#fdecec;border-color:#f3b4b4;color:#9b1c1c}
+  line-height:1.55;background:var(--warn-soft);border:1px solid var(--warn-line);color:var(--warn)}
+.wk-ask-warning.limit{background:var(--danger-soft);border-color:var(--danger-line);color:var(--danger)}
 .wk-ask-warning[hidden]{display:none}
 #chat{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-height:0}
 .msg{max-width:92%;font-size:13.5px;line-height:1.8;padding:9px 12px;border-radius:11px;white-space:pre-wrap}
 .msg.user{align-self:flex-end;background:var(--ink);color:var(--paper);border-bottom-right-radius:3px}
-.msg.ai{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:3px}
+.msg.ai{align-self:flex-start;background:var(--field);border:1px solid var(--line);border-bottom-left-radius:3px}
 .msg.sys{align-self:center;font-size:12px;color:var(--muted);background:none}
 .msg .lvl{display:block;font-size:10.5px;color:var(--muted);margin-top:6px}
 .wk-ask{padding:10px 14px 14px;border-top:1px solid var(--line)}
+.wk-ask-quote{background:var(--accent-soft);padding:5px 9px 7px;margin-bottom:7px;
+  border-radius:7px;color:var(--ink-2);font-size:12px;overflow-wrap:anywhere}
+.wk-ask-quote #clearAskQuote{float:right;padding:0 5px;border:0;background:none;color:var(--ink-2)}
+.wk-ask-quote-text{clear:both;max-height:4em;overflow:auto;white-space:pre-wrap}
+.wk-ask-quote-text .katex-display{overflow-x:auto;overflow-y:hidden}
 .wk-ask textarea{width:100%;min-height:64px;resize:vertical;font:inherit;font-size:13.5px;
-  padding:8px 10px;border:1px solid var(--line-2);border-radius:9px;background:#fff}
+  padding:8px 10px;border:1px solid var(--line-2);border-radius:9px;background:var(--field)}
 .wk-ask .row{display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:8px}
 .wk-ask button{font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:8px;
-  border:none;background:var(--accent);color:#fff;cursor:pointer}
+  border:none;background:var(--accent);color:var(--field);cursor:pointer}
 .wk-ask button[disabled]{opacity:.5}
 .wk-ask .tip{font-size:11.5px;color:var(--muted)}
 
@@ -164,31 +170,31 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 #fxpop{position:fixed;z-index:60;width:430px;background:var(--paper-2);border:1px solid var(--line-2);
   border-radius:12px;box-shadow:var(--shadow-hover);padding:12px}
 .fxfield{width:100%;min-height:58px;font-size:20px;padding:8px 10px;
-  border:1px solid var(--line-2);border-radius:8px;background:#fff;overflow:auto;display:block}
+  border:1px solid var(--line-2);border-radius:8px;background:var(--field);overflow:auto;display:block}
 .fxfield:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .fx .katex{font-size:1.02em}
 .fx-block .katex{font-size:1.12em}
 .katex-display{margin:.4em 0}
 .fxkeys{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px}
 .fxkeys button{font:inherit;font-size:12px;padding:3px 7px;border:1px solid var(--line-2);
-  background:#fff;border-radius:6px;cursor:pointer}
+  background:var(--field);border-radius:6px;cursor:pointer}
 .fxkeys button:hover{border-color:var(--accent);color:var(--accent)}
-.fxkeys button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.fxkeys button.on{background:var(--accent);color:var(--field);border-color:var(--accent)}
 .fxhint{font-size:11.5px;color:var(--muted);margin:-3px 0 9px;line-height:1.5}
 #fxpop .actions{display:flex;justify-content:flex-end;gap:8px}
 #fxpop .actions button{font:inherit;font-size:13px;padding:6px 14px;border-radius:8px;
-  border:1px solid var(--line-2);background:#fff;cursor:pointer}
-#fxpop .actions .primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  border:1px solid var(--line-2);background:var(--field);cursor:pointer}
+#fxpop .actions .primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 
 /* ---------- 学号门 ---------- */
-#gate{position:fixed;inset:0;z-index:80;background:rgba(28,25,23,.45);display:grid;place-items:center}
+#gate{position:fixed;inset:0;z-index:80;background:var(--backdrop);display:grid;place-items:center}
 #gate .card{background:var(--paper-2);padding:26px 28px;border-radius:14px;width:340px;
   box-shadow:var(--shadow-hover)}
 #gate h2{font-family:var(--serif);margin:0 0 6px;font-size:19px}
 #gate p{font-size:13px;color:var(--muted);margin:0 0 14px}
 #gate input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line-2);border-radius:8px}
 #gate button{width:100%;margin-top:10px;font:inherit;font-weight:600;padding:9px;border:none;
-  border-radius:8px;background:var(--ink);color:var(--paper);cursor:pointer}
+  border-radius:8px;background:var(--accent);color:var(--on-accent);cursor:pointer}
 
 @media(max-width:1180px){
   .work{grid-template-columns:1fr;height:auto}
@@ -203,29 +209,29 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .msg-wrap .msg{max-width:100%}
 .disp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
 .disp button{font:inherit;font-size:11.5px;padding:2px 9px;border:1px solid var(--line-2);
-  background:#fff;border-radius:999px;cursor:pointer;color:var(--ink-2)}
+  background:var(--field);border-radius:999px;cursor:pointer;color:var(--ink-2)}
 .disp button:hover{border-color:var(--accent);color:var(--accent)}
-.disp button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.disp button.on{background:var(--accent);color:var(--field);border-color:var(--accent)}
 .disp.done .q{opacity:.55}
 
 /* ---------- 静默锁屏 ---------- */
-#idle{position:fixed;inset:0;z-index:70;background:rgba(28,25,23,.42);
+#idle{position:fixed;inset:0;z-index:70;background:var(--backdrop);
   display:grid;place-items:center;backdrop-filter:blur(2px)}
 #idle .card{background:var(--paper-2);border-radius:14px;padding:26px 30px;width:360px;
   text-align:center;box-shadow:var(--shadow-hover)}
 #idle h2{font-family:var(--serif);margin:0 0 8px;font-size:20px}
 #idle p{color:var(--muted);font-size:13.5px;margin:0 0 16px;line-height:1.75}
 #idle button{font:inherit;font-weight:600;padding:9px 22px;border:none;border-radius:9px;
-  background:var(--ink);color:var(--paper);cursor:pointer}
+  background:var(--accent);color:var(--on-accent);cursor:pointer}
 
 
 /* ---------- 提交确认条 ---------- */
 .confirm-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;
-  background:#a1620712;border:1px solid #a1620740;border-radius:9px;padding:8px 12px;color:var(--ink-2)}
+  background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:9px;padding:8px 12px;color:var(--ink-2)}
 .confirm-bar[hidden]{display:none}
 .confirm-bar button{font:inherit;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:7px;
-  border:none;background:var(--ink);color:var(--paper);cursor:pointer}
-.confirm-bar .ghost{background:#fff;color:var(--ink-2);border:1px solid var(--line-2);font-weight:400}
+  border:none;background:var(--accent);color:var(--on-accent);cursor:pointer}
+.confirm-bar .ghost{background:var(--field);color:var(--ink-2);border:1px solid var(--line-2);font-weight:400}
 .state.saved{color:var(--ok)}
 .state.fail{color:var(--danger)}
 
@@ -237,15 +243,15 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 
 /* ---------- 教师试做 ---------- */
 .wk-tryout{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
-  margin:0 0 12px;padding:9px 12px;border:1px solid #b4530938;border-radius:9px;
-  background:#b453090d;color:var(--ink-2);font-size:12.5px;line-height:1.5}
-.wk-tryout b{color:var(--amber);font-weight:700}
+  margin:0 0 12px;padding:9px 12px;border:1px solid var(--warn-line);border-radius:9px;
+  background:var(--warn-soft);color:var(--ink-2);font-size:12.5px;line-height:1.5}
+.wk-tryout b{color:var(--warn);font-weight:700}
 .wk-tryout a{color:var(--accent);font-weight:600;white-space:nowrap}
 .wk-tryout a:hover{text-decoration:underline}
 /* ---------- 受限数值输入 ---------- */
 input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
-  border-color:var(--danger,#b42318);background:#b4231808}
-.field-error{display:block;margin-top:4px;color:var(--danger,#b42318);font-size:12px;line-height:1.45}
+  border-color:var(--danger,var(--danger));background:var(--danger-soft)}
+.field-error{display:block;margin-top:4px;color:var(--danger,var(--danger));font-size:12px;line-height:1.45}
 .field-error[hidden]{display:none}
 
 /* 批改反馈：只读面板，位于原结果/标准解答之后，不改编辑器内容 */
@@ -253,11 +259,11 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 .wk-feedback header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .wk-feedback header b{font-family:var(--serif);font-size:18px}
 .wk-fb-status{font-size:11.5px;padding:1px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
-.wk-fb-status.is-needs_fix{color:var(--danger);border-color:#b91c1c33;background:#b91c1c08}
-.wk-fb-status.is-verify{color:var(--warn);border-color:#a1620733;background:#a1620708}
-.wk-fb-status.is-needs_review{color:var(--indigo);border-color:#4338ca33;background:#4338ca08}
-.wk-fb-status.is-passed{color:var(--ok);border-color:#15803d33;background:#15803d08}
-.wk-fb-status.is-pending{color:var(--accent);border-color:#0f766e33;background:#0f766e08}
+.wk-fb-status.is-needs_fix{color:var(--danger);border-color:var(--danger-line);background:var(--danger-soft)}
+.wk-fb-status.is-verify{color:var(--warn);border-color:var(--warn-line);background:var(--warn-soft)}
+.wk-fb-status.is-needs_review{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+.wk-fb-status.is-passed{color:var(--ok);border-color:var(--ok-line);background:var(--ok-soft)}
+.wk-fb-status.is-pending{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
 .wk-feedback p{margin:0 0 8px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .wk-feedback ul{list-style:none;padding:0;margin:0 0 8px;display:flex;flex-direction:column;gap:5px;font-size:13px}
 .wk-feedback li{color:var(--ink-2);overflow-wrap:anywhere}
@@ -266,4 +272,232 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 .wk-feedback a{color:var(--accent);font-size:13.5px;font-weight:600}
 @media (max-width:640px){
   .wk-feedback{padding:13px 14px}
+}
+
+/* Desktop workbench: keep the writing column and its controls visually aligned. */
+@media (min-width: 900px) {
+  .wk-answer { --work-gutter: clamp(22px, 2.25vw, 36px); }
+  .wk-toolbar, .wk-editor, .wk-anchors, .wk-checks, .wk-submit {
+    padding-inline: var(--work-gutter);
+  }
+  .wk-qhint, .wk-result, .wk-feedback { margin-inline: var(--work-gutter); }
+
+  .wk-anchors { padding-bottom: 12px; }
+  .wk-checks { padding-block: 10px 12px; border-top: 1px solid var(--line); }
+  .wk-anchors h3, .wk-checks h3 {
+    margin: 8px 0 7px; font-family: var(--serif); font-size: 16px;
+    font-weight: 600; letter-spacing: normal; text-transform: none; color: var(--ink);
+  }
+  .wk-anchors .anchor-note, .wk-checks .anchor-note {
+    margin: 0 0 12px; font-size: 13px; color: var(--ink-2);
+  }
+  .anchor-label { flex-wrap: wrap; gap: 2px 10px; }
+  .anchor-label em { font-size: 13px; color: var(--ink-2); }
+  .anchor-label em:empty { display: none; }
+  .check-prompt { font-size: 14px; line-height: 1.65; color: var(--ink-2); }
+  .check-row { flex-wrap: wrap; }
+  .check-state { font-size: 13px; }
+
+  .wk-editor:empty::before { color: var(--muted); }
+  .wk-editor:focus { box-shadow: inset 3px 0 var(--accent); }
+  .wk-answer :is(input[type="text"], textarea, button):focus-visible,
+  .wk-ask :is(textarea, button):focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .wk-answer input.num-invalid:focus-visible { outline-color: var(--danger); }
+  .wk-feedback { margin-bottom: 24px; }
+}
+
+/* The stacked layout needs page scrolling on smaller desktop windows. */
+@media (min-width: 900px) and (max-width: 1180px) {
+  body { overflow-y: auto; }
+}
+
+@media (min-width: 1181px) {
+  .work {
+    grid-template-columns: clamp(276px, 23vw, 340px) minmax(0, 1fr) clamp(288px, 23vw, 360px);
+  }
+}
+
+.wk-folio-number, .wk-draft-title, .wk-reference-layer, .wk-reference-card { display: none; }
+.wk-draft { min-width: 0; }
+
+/* Desktop student workbench. The workbench uses the shared paper and pencil palette. */
+@media (min-width: 1000px) {
+  body.folio-work {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--paper);
+  }
+  .folio-work .foot { display: none; }
+  .folio-work .shell { width: 100%; min-height: 0; }
+  .folio-work .work {
+    height: 100%;
+    grid-template-columns: clamp(240px, 25vw, 390px) minmax(0, 1fr) clamp(242px, 22vw, 340px);
+  }
+  .folio-work .wk-statement {
+    padding: 26px clamp(17px, 1.75vw, 25px) 24px;
+    border: 0;
+    border-right: 1px solid var(--line);
+    min-width: 0;
+    min-height: 0;
+  }
+  .folio-work .wk-statement:has(.wk-folio-number) h1::after { content: none; }
+  .folio-work .wk-statement h1 { font-size: clamp(21px, 1.7vw, 24px); line-height: 1.35; margin: 12px 0 20px; overflow-wrap: anywhere; }
+  .folio-work .wk-statement .md { color: var(--ink); line-height: 1.75; }
+  .folio-work .wk-statement .wk-delivery { background: transparent; border-left-width: 2px; border-radius: 0; padding-inline: 12px 0; }
+  .folio-work .wk-statement .math-block { border-radius: 3px; background: var(--paper); }
+  .folio-work :is(.wk-lang, .wk-crumb span) { border-radius: 3px; }
+  .folio-work .wk-folio-number {
+    position: relative;
+    display: block;
+    margin-top: 24px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid transparent;
+    color: var(--section);
+    font: 700 12px/1.35 var(--mono);
+    letter-spacing: .1em;
+  }
+  .folio-work .wk-folio-number::after {
+    content: ""; position: absolute; left: 0; bottom: -2px; width: 100%; height: 7px;
+    background: var(--section); opacity: .8; pointer-events: none;
+    mask: var(--pencil-stroke) center / 100% 100% no-repeat;
+  }
+  .folio-work .wk-answer { --work-gutter: clamp(24px, 2.25vw, 36px); scroll-padding-top: 88px; }
+  .folio-work .wk-answer > * { flex: 0 0 auto; }
+  .folio-work .wk-toolbar { background: var(--paper); padding-block: 8px; }
+  .folio-work .wk-qhint { border-left-width: 2px; border-radius: 0 3px 3px 0; }
+  .folio-work .wk-draft-title {
+    display: block;
+    margin: 14px var(--work-gutter) 0;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 16px;
+    letter-spacing: normal;
+  }
+  .folio-work .wk-draft { position: relative; }
+  .folio-work .wk-editor {
+    background: var(--paper-2);
+    min-height: 245px;
+    padding-block: 26px 22px;
+    line-height: 2;
+    overflow-wrap: anywhere;
+  }
+  .folio-work .wk-editor ::selection { background: var(--selection); color: var(--accent-hover); }
+  .folio-work .wk-editor .fx {
+    background: transparent;
+    border-radius: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    vertical-align: middle;
+  }
+  .folio-work .wk-editor .fx-block { max-width: 100%; overflow-x: auto; }
+  .folio-work .wk-editor .fx .katex { white-space: nowrap; }
+  .folio-work .wk-anchors { border-top-style: solid; }
+  .folio-work :is(.wk-toolbar button, .wk-ask button, .wk-ask textarea, .wk-submit button,
+    .check, .anchor input, .check-field input) { border-radius: 3px; }
+  .folio-work .wk-submit > button { background: var(--accent); color: white; }
+  .folio-work .wk-submit > button:hover:not(:disabled) { background: var(--accent-hover); }
+  .folio-work .wk-ai { border: 0; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+  .folio-work .wk-ai header { position: relative; border-color: transparent; margin-inline: 16px; padding-inline: 0; }
+  .folio-work .wk-ai header::after { content:"";position:absolute;bottom:-3px;left:0;width:100%;height:6px;
+    background:var(--annotation);opacity:.72;pointer-events:none;mask:var(--pencil-stroke) left center / 100% 100% no-repeat; }
+  .folio-work .wk-ai header b { color: var(--annotation); }
+  .folio-work #chat { padding: 16px 14px 12px; max-width: 100%; }
+  .folio-work .msg-wrap { min-width: 0; max-width: 100%; }
+  .folio-work .msg { border-radius: 3px; overflow-wrap: anywhere; }
+  .folio-work .msg.user { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
+  .folio-work .msg.ai { background: var(--paper-2); }
+  .folio-work .msg-wrap.is-error .msg { color: var(--danger); }
+  .folio-work .msg .katex-display { overflow-x: auto; overflow-y: hidden; }
+  .folio-work .wk-ask .tip { min-width: 0; line-height: 1.55; }
+  .folio-work .wk-ask .row > button { flex: 0 0 auto; white-space: nowrap; min-inline-size: 58px; }
+  .folio-work .wk-ask textarea { display: block; resize: vertical; max-height: 25dvh; }
+
+  .wk-reference-layer { display: block; position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .wk-reference-trace {
+    position: absolute;
+    border-bottom: 1px solid var(--annotation);
+    background: var(--reference-highlight);
+    pointer-events: none;
+  }
+  .folio-work .wk-reference-number {
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    background: var(--paper-2);
+    color: var(--annotation);
+    cursor: pointer;
+    font: 700 11px/1 var(--mono);
+  }
+  .folio-work .wk-reference-number:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .folio-work .wk-reference-marker {
+    position: absolute;
+    width: 19px;
+    height: 14px;
+    z-index: 1;
+    color: var(--accent);
+    background: var(--accent-soft);
+    pointer-events: auto;
+    user-select: none;
+    scroll-margin-block: 12px;
+  }
+  .folio-work .wk-reference-marker[hidden] { display: none; }
+  .folio-work .wk-reference-marker:is(:hover, .is-active) { background: var(--accent); color: white; }
+  .folio-work .wk-reference-jump { min-width: 23px; height: 20px; }
+  .folio-work .wk-reference-jump:disabled { cursor: default; border-color: var(--line-2); }
+  .folio-work .wk-reference-card {
+    display: block;
+    margin: 0 0 7px;
+    white-space: normal;
+  }
+  .folio-work .wk-reference-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    color: var(--annotation);
+    font: 600 13px/1.4 var(--serif);
+  }
+  .folio-work .wk-reference-card.is-active .wk-reference-jump { background: var(--annotation-active); }
+  .folio-work .wk-reference-card blockquote {
+    margin: 0;
+    padding: 2px 0 2px 7px;
+    border-left: 1px solid var(--line-2);
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 1.55;
+    overflow: auto;
+    max-height: 108px;
+  }
+  .folio-work .wk-has-reference .msg {
+    position: relative;
+    margin-left: 5px;
+    max-width: calc(100% - 5px);
+    border: 0;
+    border-left: 2px solid var(--annotation);
+    border-radius: 0;
+    background: var(--annotation-soft);
+  }
+  .folio-work .wk-has-reference .msg::before {
+    content: "";
+    position: absolute;
+    top: 18px;
+    left: -8px;
+    width: 7px;
+    height: 7px;
+    border-top: 1px solid var(--annotation);
+    border-left: 1px solid var(--annotation);
+  }
+}
+
+@media (min-width: 1000px) and (max-width: 1100px) {
+  .folio-work .wk-toolbar { gap: 4px; }
+  .folio-work .wk-toolbar .sep { margin-inline: 2px; }
+  .folio-work .wk-editor { min-height: 218px; }
+  .folio-work .disp .q { flex-basis: 100%; }
 }

@@ -5,7 +5,7 @@
   var root = document.getElementById('reviewDetail');
   if (!root) return;
   var AID = root.dataset.aid;
-  var BASE = '/api/student/review/' + encodeURIComponent(AID);
+  var BASE = window.mathUrl('/api/student/review/' + encodeURIComponent(AID));
   var LABELS = {
     saved: root.dataset.labelSaved,
     saving: root.dataset.labelSaving,

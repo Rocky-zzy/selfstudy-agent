@@ -13,15 +13,19 @@ import math
 import os
 import queue
 import re
+import secrets
 import sys
 import threading
 import time
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from flask import (Flask, Response, abort, copy_current_request_context, jsonify, redirect, render_template, request,
                    send_file, session, url_for)
+from werkzeug.exceptions import HTTPException, NotFound
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
 APP_DIR = Path(__file__).resolve().parent
 ROOT = APP_DIR.parent
@@ -48,13 +52,31 @@ from jinja2 import FileSystemLoader  # noqa: E402
 
 app = Flask(__name__, template_folder=str(APP_DIR / "templates"),
             static_folder=str(APP_DIR / "static"))
-app.secret_key = os.environ.get("MATH_SECRET", "dev")
+mount_path = os.environ.get("MATH_URL_PREFIX", "").strip()
+if mount_path and not re.fullmatch(r"/[A-Za-z0-9][A-Za-z0-9_-]*", mount_path):
+    raise ValueError("MATH_URL_PREFIX must be empty or a single path segment such as /math")
+app.secret_key = os.environ.get("MATH_SECRET") or secrets.token_hex(32)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_NAME="mathforai_session",
+    SESSION_COOKIE_SECURE=os.environ.get("MATH_HTTPS") == "1",
+    APPLICATION_ROOT=mount_path or "/",
+    SESSION_COOKIE_NAME="mathforai_mounted_session" if mount_path else "mathforai_session",
+    SESSION_COOKIE_PATH=mount_path + "/",
+    SESSION_REFRESH_EACH_REQUEST=False,  # Polling responses must not reissue a cookie after logout.
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    STUDENT_DEMO_LOGIN=os.environ.get("MATH_STUDENT_DEMO") == "1",
 )
+if mount_path:
+    flask_wsgi = app.wsgi_app
+
+    def outside_mount(environ, start_response):
+        # Keep existing loopback health checks in the launcher and watchdog working.
+        if environ["PATH_INFO"] == "/api/health":
+            return flask_wsgi(environ, start_response)
+        return NotFound()(environ, start_response)
+
+    app.wsgi_app = DispatcherMiddleware(outside_mount, {mount_path: flask_wsgi})
 
 # 界面语言：开发版默认中文；服务器 .env 里设 MATH_LANG=en 就是英文（模板在加载时换掉界面文字）
 app.jinja_loader = i18n.TemplateLoader(str(APP_DIR / "templates"))
@@ -88,7 +110,7 @@ def _wants_json() -> bool:
 
 def _login_redirect():
     nxt = request.full_path if request.query_string else request.path
-    return redirect(url_for("login", next=nxt.rstrip("?")))
+    return redirect(url_for("login", next=request.script_root + nxt))
 
 
 def _clear_login():
@@ -132,7 +154,8 @@ def _auth_guard():
 
     if role == "student":
         sid = session.get("student_id") or ""
-        if not sid or not work_store.get_student(sid):
+        if not sid or not work_store.valid_student_session(
+                sid, session.get("student_session_key") or "", app.config["STUDENT_DEMO_LOGIN"]):
             _clear_login()
             if _wants_json():
                 return jsonify({"ok": False, "need_login": True,
@@ -186,6 +209,14 @@ def _ensure_grading_worker():
     return None
 
 
+@app.after_request
+def _private_response(response):
+    if not request.path.startswith(("/assets/", "/static/")) and (
+            session.get("role") or request.path.startswith("/login")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.before_request
 def _gen_ai_cfg():
     """出题相关 API 用教师配置的模型（没有配置就退回平台模型）。"""
@@ -200,7 +231,11 @@ store.seed_if_empty()
 store.sync_seed_meta()
 try:
     work_store.init()
-    work_store.ensure_default_teacher()
+    teacher_password = os.environ.get("MATH_BOOTSTRAP_TEACHER_PASSWORD")
+    if teacher_password:
+        work_store.ensure_default_teacher(password=teacher_password)
+    elif app.config["STUDENT_DEMO_LOGIN"]:
+        work_store.ensure_default_teacher(password="12345678")
 except Exception as _auth_exc:
     # 数据库还没就绪时不要挡住只读页面；登录时会再失败一次并显示错误。
     print("teacher seed failed:", _auth_exc)
@@ -273,6 +308,15 @@ def _inject_role():
             "LANG": i18n.LANG, "EN": i18n.EN}
 
 
+@app.errorhandler(HTTPException)
+def _render_page_error(error):
+    if _wants_json() or request.path.startswith(("/assets/", "/static/")):
+        return error
+    response = error.get_response()
+    response.set_data(render_template("error.html", code=error.code, name=error.name))
+    return response
+
+
 @app.get("/assets/<path:name>")
 def assets(name: str):
     """静态文件；英文模式下 .js 里写死的中文先换掉（页面文案有一部分在 JS 里）。"""
@@ -289,13 +333,20 @@ def assets(name: str):
 def _safe_next(nxt: str, role: str) -> str:
     """只允许站内、且目标页面属于刚登录角色的地址。"""
     nxt = (nxt or "").strip()
-    if (not nxt.startswith("/") or nxt.startswith("//")
-            or "\\" in nxt or "\r" in nxt or "\n" in nxt):
-        return "/"
-    path = nxt.split("?", 1)[0]
+    home = url_for("index")
+    if not nxt.startswith("/") or nxt.startswith("//") or re.search(r"[\\\x00-\x1f]", nxt):
+        return home
+    path = unquote(urlsplit(nxt).path)
+    if path.startswith("//") or re.search(r"[\\\x00-\x1f]", path) or any(
+            segment in (".", "..") for segment in path.split("/")):
+        return home
+    prefix = request.script_root
+    if not path.startswith(prefix + "/"):
+        return home
+    path = path[len(prefix):]
     need = _required_role(path)
     if need and need != role and not (role == "teacher" and _teacher_tryout_path(path)):
-        return "/"
+        return home
     return nxt
 
 
@@ -308,6 +359,7 @@ def _login_page(role: str, error: str = "", student_id: str = "", username: str 
         nxt = request.values.get("next") or ""
     return render_template("login.html", login_role=role, error=error,
                            student_id=student_id, username=username,
+                           student_demo=app.config["STUDENT_DEMO_LOGIN"],
                            next=_safe_next(nxt, role))
 
 
@@ -324,12 +376,19 @@ def login_student():
     if not re.fullmatch(r"[0-9]{8}", sid):
         return _login_page("student", i18n.t("学号必须是 8 位数字。"),
                            student_id=sid, username=""), 400
-    stu = work_store.ensure_student(sid)
+    password = request.form.get("password") or ""
+    stu = None
+    if len(password) <= 128:
+        stu = work_store.authenticate_student(sid, password, demo=app.config["STUDENT_DEMO_LOGIN"])
+    if not stu:
+        message = ("Student ID or password is incorrect." if i18n.EN else "学号或密码不正确。")
+        return _login_page("student", message, student_id=sid), 401
     session.clear()
     session.permanent = True
     session["role"] = "student"
     session["student_id"] = stu["id"]
     session["student_external_id"] = stu["external_id"]
+    session["student_session_key"] = stu["session_key"]
     return redirect(_safe_next(nxt, "student"))
 
 
@@ -338,7 +397,9 @@ def login_teacher():
     username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
     nxt = request.form.get("next") or ""
-    teacher = work_store.authenticate_teacher(username, password)
+    teacher = None
+    if password != "12345678" or app.config["STUDENT_DEMO_LOGIN"]:
+        teacher = work_store.authenticate_teacher(username, password)
     if not teacher:
         return _login_page("teacher", i18n.t("用户名或密码不正确。"),
                            username=username), 401
@@ -831,21 +892,21 @@ def api_student_review_correction_status(aid: str, cid: str):
     return jsonify({"ok": True, **_public_correction(corr, fb)})
 
 
-# 用户指定展示的唯一一条真实 test 记录；只有这条 attempt 的提交记录存在时
-# /grading 才显示演示卡，不按学生或自由练习自动扩展。
 TEST_DEMO_ATTEMPT = "at_d9fc36c9264e"
+TUTOR_TEST_STUDENT = "90000002"
+TUTOR_TEST_CODE = "TUTOR-TEST2"
 
 
-def _grading_test_card() -> dict | None:
-    """真实 test 提交的只读卡片数据；不使用模型、不写库。"""
-    a = work_store.get_attempt(TEST_DEMO_ATTEMPT)
-    sub = work_store.get_submission(TEST_DEMO_ATTEMPT)
+def _grading_test_card(aid: str, label: str) -> dict | None:
+    a = work_store.get_attempt(aid)
+    sub = work_store.get_submission(aid)
     if not a or not sub:
         return None
     q = store.get(a.get("question_id") or "") or {}
-    fin = grading_mod.compute_final(TEST_DEMO_ATTEMPT, q, include_items=False)
+    fin = grading_mod.compute_final(aid, q, include_items=False)
     return {
-        "attempt_id": TEST_DEMO_ATTEMPT,
+        "attempt_id": aid,
+        "label": label,
         "code": q.get("code") or "",
         "submitted_fmt": _fmt_ts(a.get("submitted_at") or sub.get("ts")),
         "status_label": _grade_status_label(fin),
@@ -868,8 +929,11 @@ def grading():
                                     if not (f.get("interaction") or {}).get("complete")),
                      "n_todo": sum(1 for f in fins
                                    if f.get("status") in ("pending", "failed", "needs_review"))})
-    return render_template("grading.html", rows=rows,
-                           test_card=_grading_test_card())
+    test_cards = [_grading_test_card(TEST_DEMO_ATTEMPT, "test")]
+    test2 = work_store.demo_submission_id(TUTOR_TEST_STUDENT, TUTOR_TEST_CODE)
+    if test2:
+        test_cards.append(_grading_test_card(test2, "test2"))
+    return render_template("grading.html", rows=rows, test_cards=[card for card in test_cards if card])
 
 
 @app.get("/chapters/<code>")
@@ -975,6 +1039,8 @@ import ai_helper          # noqa: E402
 import ai_review          # noqa: E402
 import anchors as anchor_mod   # noqa: E402
 import validators         # noqa: E402
+import tutor_evidence     # noqa: E402
+import answer_annotations  # noqa: E402
 
 work_store.init()
 # 固定大小的进程内 daemon 线程池；跨进程 claim 靠 SQLite lease。
@@ -1097,12 +1163,10 @@ def _work_page_ctx(assignment, q: dict, tryout: bool = False,
         ctx["back_url"] = url_for("assignment_page", aid=assignment["id"])
         ctx["back_label"] = "← 作业"
         ctx["back_label_en"] = "← Assignment"
-        ctx["model_url"] = url_for("student_ai_page")
     else:
         ctx["back_url"] = url_for("index") + "#path"
         ctx["back_label"] = "← 学习路径"
         ctx["back_label_en"] = "← Learning path"
-        ctx["model_url"] = url_for("student_ai_page")
     return ctx
 
 
@@ -1149,12 +1213,10 @@ def _render_work_zh(assignment, q: dict, tryout: bool = False,
         ctx["back_url"] = url_for("assignment_page", aid=assignment["id"])
         ctx["back_label"] = "← 作业"
         ctx["back_label_en"] = "← Assignment"
-        ctx["model_url"] = url_for("student_ai_page")
     else:
         ctx["back_url"] = url_for("index") + "#path"
         ctx["back_label"] = "← 学习路径"
         ctx["back_label_en"] = "← Learning path"
-        ctx["model_url"] = url_for("student_ai_page")
     app.update_template_context(ctx)
     ctx["EN"] = False
     ctx["LANG"] = "zh"
@@ -1212,14 +1274,14 @@ def _render_ai_page(stu, cfg: dict, is_teacher: bool):
             "masked": _mask_key(cfg.get("api_key") or ""),
         }
     cats = [(cid, (en if i18n.EN else zh)) for cid, zh, en in ai_presets.CATEGORIES]
-    prefix = "/api/teacher/ai" if is_teacher else "/api/student/ai"
+    endpoint = "api_teacher_ai_" if is_teacher else "api_student_ai_"
     return render_template("student_ai.html", stu=stu, cfg=cfg,
                            masked=_mask_key(cfg.get("api_key") or ""),
                            default_model=ai_helper.MODEL,
                            providers=ai_presets.public(i18n.LANG),
                            cats=cats, current=current, is_teacher=is_teacher,
-                           ai_save=prefix, ai_test=prefix + "/test",
-                           ai_models=prefix + "/models")
+                           ai_save=url_for(endpoint + "save"), ai_test=url_for(endpoint + "test"),
+                           ai_models=url_for(endpoint + "models"))
 
 
 @app.get("/student/ai")
@@ -1411,8 +1473,10 @@ def api_attempt():
     sub = work_store.get_submission(a["id"])
     return jsonify({"ok": True, "attempt": a, "submission": sub, "tryout": tryout,
                     "draft": work_store.last_snapshot(a["id"]),
+                    **work_store.tutor_visibility(a["id"]),
                     "solution_html": _qs(qd)["solution_html"] if sub else "",
                     "messages": work_store.messages(a["id"]),
+                    "tutor_references": [] if tryout else work_store.tutor_references(a["id"]),
                     "dispositions": work_store.dispositions(a["id"]),
                     "checks": work_store.check_summary(a["id"]),
                     "student": {"id": sid, "external_id": external_id}})
@@ -1427,12 +1491,17 @@ def api_save(aid: str):
         return jsonify({"ok": False, "error": i18n.t("本题已提交")}), 400
     body = request.get_json(force=True, silent=True) or {}
     first = work_store.snapshot_count(aid) == 0
-    snid = work_store.add_snapshot(aid, body.get("kind") or "auto",
+    kind = body.get("kind") or "auto"
+    if not isinstance(kind, str) or kind in ("before_ai", "after_ai", "final"):
+        kind = "auto"
+    snid = work_store.add_snapshot(aid, kind,
                                    body.get("blocks") or {}, body.get("text") or "",
                                    anchors=body.get("anchors") or {})
     if snid is not None:
+        after_reply = tutor_evidence.reply_id(body.get("after_reply_id"))
         work_store.log_event(aid, "MAKE_ATTEMPT" if first else "REVISE_ANSWER",
-                             {"chars": len(body.get("text") or "")})
+                             {"chars": len(body.get("text") or ""), "snapshot_id": snid,
+                              "after_reply_id": after_reply})
     return jsonify({"ok": True, "snapshot": snid})
 
 
@@ -1481,36 +1550,31 @@ def api_ask(aid: str):
         return jsonify({"ok": False, "error": i18n.t("没有提问")}), 400
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     values = body.get("anchors") if isinstance(body.get("anchors"), dict) else {}
-    msgs = work_store.messages(aid)
-    asked = sum(1 for m in msgs if m.get("role") == "user")
-    if asked >= ASK_LIMIT:
+    blocks = body.get("blocks") if isinstance(body.get("blocks"), dict) else {}
+    q = store.get(a["question_id"]) or {}
+    page_lang = "zh" if body.get("lang") == "zh" else "en"
+    tutor_question = _work_display_q(q, page_lang)
+    scope = tutor_evidence.question_scope(body.get("scope"), text, message,
+                                         tutor_question.get("statement") or "")
+    try:
+        asked, user_mid, msgs = work_store.record_tutor_ask(
+            aid, message, blocks, text, values, scope, ASK_LIMIT,
+            tutor_evidence.reply_id(body.get("after_reply_id")))
+    except work_store.RevisionConflict:
+        return jsonify({"ok": False, "error": i18n.t("本题已提交")}), 400
+    if user_mid is None:
         return jsonify({"ok": False, "limit_reached": True,
                         "error": i18n.t("本题问答已达上限（15 轮），不能再问了。请基于已有提示继续作答。"),
                         "asked": asked, "ask_limit": ASK_LIMIT, "remaining": 0}), 429
-    round_no = asked + 1
-    if not any(m["role"] == "assistant" for m in msgs):
-        work_store.add_snapshot(aid, "before_ai", body.get("blocks") or {}, text,
-                                anchors=values, force=True)
-    work_store.log_event(aid, "ASK_AI", {"chars": len(message), "round": round_no})
-    work_store.add_message(aid, "user", message)
-
-    q = store.get(a["question_id"]) or {}
-    page_lang = "zh" if body.get("lang") == "zh" else "en"
+    round_no = asked
     previous = msgs[-1] if msgs and msgs[-1]["role"] == "assistant" else None
     last_hint = (work_store.last_tutor_hint_level(aid, previous) if previous
                  and previous.get("prompt_version") == ai_helper.PROMPT_VERSION else None)
-    tutor_question = _work_display_q(q, page_lang)
     res = ai_helper.ask(tutor_question, message, text, values, msgs[-10:],
                         last_hint_level=last_hint, page_lang=page_lang,
+                        selected_excerpt=scope.get("quote", "") if scope.get("kind") == "selection" else "",
                         ai_cfg=work_store.get_ai(a["student_id"]))
-    mid = work_store.add_message(aid, "assistant", res["text"], {
-        "level": res["level"], "model": res["model"],
-        "prompt_version": res["prompt_version"], "context_hash": res["context_hash"],
-        "injected_chars": res["injected_chars"], "latency_ms": res["latency_ms"]})
-    work_store.log_event(aid, "AI_REPLY", {"level": res["level"], "model": res["model"],
-                                           "prompt_version": res["prompt_version"],
-                                           "message_id": mid, "mode": res["mode"],
-                                           "error": res.get("error") or ""})
+    mid = work_store.record_tutor_reply(aid, user_mid, res)
     remaining = max(0, ASK_LIMIT - round_no)
     warning = ""
     if round_no >= ASK_WARN_AT:
@@ -1518,10 +1582,24 @@ def api_ask(aid: str):
                    f"还剩 {remaining} 轮。请把问题集中在当前题目上。")
     return jsonify({"ok": True, "reply": res["text"], "level": res["level"],
                     "model": res["model"], "message_id": mid,
+                    "reference": tutor_evidence.selection_reference(scope, text, mid, round_no),
                     "stub": res.get("stub", False),
                     "asked": round_no, "ask_limit": ASK_LIMIT,
                     "remaining": remaining, "warning": warning,
                     "limit_reached": remaining <= 0})
+
+
+@app.post("/api/attempts/<aid>/tutor-seen")
+def api_tutor_seen(aid: str):
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not tutor_evidence.reply_id(body.get("message_id")):
+        return jsonify({"ok": False}), 400
+    blocks, text, anchors = (body.get(key) for key in ("blocks", "text", "anchors"))
+    if not isinstance(blocks, dict) or not isinstance(text, str) or not isinstance(anchors, dict):
+        return jsonify({"ok": False}), 400
+    sid = work_store.record_tutor_seen(
+        aid, body["message_id"], blocks, text, anchors, tutor_evidence.reply_id(body.get("after_reply_id")))
+    return (jsonify({"ok": True, "snapshot": sid}) if sid else (jsonify({"ok": False}), 404))
 
 
 def _revalidated_checks(attempt_id: str, q: dict, anchors: dict) -> dict:
@@ -1598,7 +1676,7 @@ def api_submit(aid: str):
     rubric_hash = (binding.get("hash") or "") if binding.get("ok") else ""
     rubric_policy = (binding.get("policy") or {}) if binding.get("ok") else {}
     checks = _revalidated_checks(aid, q, values)
-    work_store.add_snapshot(aid, "final", blocks, text, anchors=values, force=True)
+    snid = work_store.add_snapshot(aid, "final", blocks, text, anchors=values, force=True)
     rev_id = work_store.save_submission(
         aid, blocks, values, text, verdict, missing, auto_score,
         lock=LOCK_AFTER_SUBMIT, question=q, rubric=frozen_rubric,
@@ -1611,6 +1689,8 @@ def api_submit(aid: str):
     work_store.log_event(aid, "SUBMIT", {"chars": len(text), "missing": len(missing),
                                          "anchors": len(spec), "auto_score": auto_score,
                                          "tryout": is_tryout, "revision_id": rev_id,
+                                         "snapshot_id": snid,
+                                         "after_reply_id": tutor_evidence.reply_id(body.get("after_reply_id")),
                                          "rubric_version": binding.get("version") or "",
                                          "rubric_ok": bool(binding.get("ok")),
                                          "job_id": job.get("id") or ""})
@@ -1657,15 +1737,11 @@ def _interaction_metrics(aid: str) -> dict:
     evs = work_store.events_of(aid)
     asks = [e for e in evs if e["type"] == "ASK_AI"]
     first_ask = asks[0]["ts"] if asks else None
-    edits_after = sum(1 for e in evs
-                      if e["type"] in ("REVISE_ANSWER", "MAKE_ATTEMPT")
-                      and first_ask and e["ts"] > first_ask)
     disps = work_store.dispositions(aid)
     return {
         "n_ask": len(asks),
         "n_helpful": sum(1 for v in disps.values() if v == "helpful"),
         "n_not_helpful": sum(1 for v in disps.values() if v == "not_helpful"),
-        "edits_after_ask": edits_after,
         "first_ask_at": first_ask,
         "levels": [m["level"] for m in msgs if m["role"] == "assistant" and m["level"] is not None],
         "n_msgs": len(msgs),
@@ -2088,11 +2164,11 @@ def submission_detail(aid: str):
     pre_line = (i18n.t("提问前 %s 字 · 提交时 %s 字")
                 % (len(pre_text), len(final_text))) if (pre and sub) else ""
     blocks = (sub or {}).get("blocks") or {}
-    blocks_json = json.dumps(blocks, ensure_ascii=False).replace("</", "<\\/")
     msgs = work_store.messages(aid)
     for m in msgs:
         m["t_fmt"] = _fmt_ts(m["ts"])
     evs = work_store.events_of(aid)
+    tutor_rounds = tutor_evidence.rounds(msgs, evs, work_store.snapshots_of(aid), work_store.dispositions(aid))
     for e in evs:
         e["t_fmt"] = _fmt_ts(e["ts"])
         if e["type"] == "START_TASK":
@@ -2124,8 +2200,7 @@ def submission_detail(aid: str):
                   for kind in ("answer", "manual", "anchor", "check")}
     check_view = {str(x["id"]): x for x in fin["anchor"]["items"] if x["kind"] == "check"}
     review = work_store.get_ai_review(aid)
-    anns = fin.get("annotations") or []
-    ann_json = json.dumps(anns, ensure_ascii=False).replace("</", "<\\/")
+    answer_view, anns = answer_annotations.build_answer_view(blocks, final_text, fin.get("annotations") or [])
     # ---- 三步校验：展示提交时冻结值；运行历史另列 ----
     rev = work_store.latest_revision(aid)
     try:
@@ -2154,9 +2229,9 @@ def submission_detail(aid: str):
         sub=sub, grade=work_store.get_grade(aid), final=fin,
         anchor_view=anchor_view, check_view=check_view, item_notes=item_notes,
         status_label=_grade_status_label(fin), pending_labels=_pending_labels(fin),
-        review=review, metrics=metrics, ann_json=ann_json, queue=queue,
+        review=review, metrics=metrics, annotations=anns, answer_view=answer_view, queue=queue,
         tags=["问得具体", "泛泛而问", "持续追问", "被 AI 带着走", "有验证意识", "直接要答案"],
-        msgs=msgs, evs=evs, blocks_json=blocks_json,
+        tutor_rounds=tutor_rounds, evs=evs, fmt_ts=_fmt_ts,
         started_fmt=_fmt_ts(a.get("started_at")),
         submitted_fmt=_fmt_ts(a.get("submitted_at")))
 

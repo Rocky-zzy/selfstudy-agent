@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ fb.title or ('Review' if EN else '复盘') }} · Math for AI{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261202b">
 {% endblock %}
 {% macro source_label(s) -%}
   {%- if s == 'teacher' -%}{{ 'Teacher' if EN else '教师' }}

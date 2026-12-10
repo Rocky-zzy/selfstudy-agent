@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · Math for AI</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ asset_url('style.css') }}">
 </head>
 <body class="login-body">
 <main class="login-wrap">
@@ -15,14 +15,12 @@
     </a>
     <p class="eyebrow">Mathematics for AI</p>
     <h1>进入题目库，先选你的身份。</h1>
-    <p class="lede">学生与教师端完全分开。学生用学号进入；教师（开发者）用账号和密码。</p>
+    <p class="lede">{{ 'Students use their student ID. Teachers use their staff account.' if EN else '学生使用学号登录，教师使用教师账号登录。' }}</p>
     <div class="login-points">
       <div class="login-point">
-        <span class="login-point-mark">01</span>
         <div><b>学生</b><p>只做题、问助教、提交作业，看不到批改和出题。</p></div>
       </div>
       <div class="login-point">
-        <span class="login-point-mark">02</span>
         <div><b>老师（开发者）</b><p>批改、出题、审核与数据导出；不从学生入口进入。</p></div>
       </div>
     </div>
@@ -34,7 +32,7 @@
       <a class="login-tab {% if login_role == 'student' %}is-active{% endif %}"
          href="{{ url_for('login', role='student', next=next) }}" role="tab"
          aria-selected="{{ 'true' if login_role == 'student' else 'false' }}">
-        <span>学生</span><small>学号进入</small>
+        <span>学生</span><small>{{ '学号进入' if student_demo else ('Student ID and password' if EN else '学号与密码') }}</small>
       </a>
       <a class="login-tab {% if login_role == 'teacher' %}is-active{% endif %}"
          href="{{ url_for('login', role='teacher', next=next) }}" role="tab"
@@ -49,7 +47,11 @@
     <div class="login-head">
       <p class="eyebrow">Student</p>
       <h2 id="loginTitle">学生登录</h2>
-      <p>输入 8 位学号即可进入。密码功能会在之后加入。</p>
+      {% if student_demo %}
+      <p>{{ 'Enter an 8-digit student ID. Use your password if one has been issued.' if EN else '输入 8 位学号。已开通密码的账号需一并输入密码。' }}</p>
+      {% else %}
+      <p>{{ 'Sign in with your 8-digit student ID and the password issued by your course administrator.' if EN else '使用 8 位学号和课程管理员发放的密码登录。' }}</p>
+      {% endif %}
     </div>
     <form class="login-form" method="post" action="{{ url_for('login_student') }}">
       <input type="hidden" name="next" value="{{ next }}">
@@ -59,6 +61,11 @@
                pattern="[0-9]{8}" maxlength="8" autocomplete="username"
                placeholder="8 位数字学号" required autofocus>
         <small>例：20231234。学号只用于保存你的作答进度。</small>
+      </label>
+      <label class="login-field">
+        <span>{{ 'Password' if EN else '密码' }}</span>
+        <input name="password" type="password" autocomplete="current-password" maxlength="128"
+               {% if not student_demo %}required{% endif %}>
       </label>
       <button class="btn primary login-submit" type="submit">进入学生端 →</button>
     </form>
