@@ -213,6 +213,38 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .disp button:hover{border-color:var(--accent);color:var(--accent)}
 .disp button.on{background:var(--accent);color:var(--field);border-color:var(--accent)}
 .disp.done .q{opacity:.55}
+/* Student's own checks sit below a reply, outside the answer editor. */
+.disp button.tc-toggle{color:var(--accent);font-weight:600;border-radius:4px;border-color:var(--line-2)}
+.disp button.tc-toggle[aria-expanded=true]{border-color:var(--accent);background:var(--field)}
+.msg-wrap.ai:has(.tc-panel:not([hidden])){width:100%}
+.tc-panel{box-sizing:border-box;inline-size:100%;min-width:0;padding:8px 4px 8px 10px;
+  border-left:2px solid var(--accent);font-size:13px;line-height:1.5;overflow-wrap:anywhere;color:var(--ink)}
+.tc-panel :is(input,select,textarea,button,fieldset){font:inherit;min-width:0;max-width:100%;box-sizing:border-box}
+.tc-journal{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+.tc-fields{margin:7px 0 0;padding:0;border:0}
+.tc-toggle{max-width:100%;text-align:left;white-space:normal}
+.tc-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tc-row input{flex:1 1 115px;width:0}
+.tc-row select{width:100%}
+.tc-panel :is(button,input,textarea,select){border:1px solid var(--line-2);border-radius:4px;
+  background:var(--field);padding:4px 7px;color:var(--ink)}
+.tc-panel textarea{width:100%;display:block;resize:vertical;margin:6px 0 2px;
+  field-sizing:content;min-height:3.9em;max-height:11em}
+.tc-panel button,.tc-panel summary{cursor:pointer;color:var(--accent);font-size:12px}
+.tc-panel button:disabled{cursor:wait;opacity:.65}
+.tc-panel button:is(:hover,[aria-pressed=true]){border-color:var(--accent)}
+.tc-panel button:is(.tc-save,[aria-pressed=true]){background:var(--accent);color:var(--field);border-color:var(--accent)}
+.tc-panel .tc-link{padding:2px 0;border:0;background:none;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.tc-panel :is(input,button,summary,textarea,select):focus-visible,.disp button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tc-result{font-variant-numeric:tabular-nums;white-space:pre-wrap}
+.tc-result .katex-display,.tc-panel .katex-display{overflow-x:auto}
+.tc-result:not(:empty),.tc-pad,.tc-status:not(:empty),.tc-runs:not(:empty),.tc-pad .tc-row{margin-top:5px}
+.tc-runs .tc-link{display:block}
+.tc-runs .tc-link[hidden]{display:none}
+.tc-runs + .tc-row,.tc-hint:not(:first-child){margin-top:7px}
+.tc-prompt{margin:6px 0}
+.tc-hint{font-size:12px;color:var(--muted)}
+.tc-status{font-size:12px;color:var(--ink)}
 
 /* ---------- 静默锁屏 ---------- */
 #idle{position:fixed;inset:0;z-index:70;background:var(--backdrop);
@@ -308,8 +340,8 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
   .wk-feedback { margin-bottom: 24px; }
 }
 
-/* The stacked layout needs page scrolling on smaller desktop windows. */
-@media (min-width: 900px) and (max-width: 1180px) {
+/* In the stacked layout the Tutor and its checks must be reachable below the answer. */
+@media (max-width: 1180px) {
   body { overflow-y: auto; }
 }
 
@@ -501,3 +533,60 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
   .folio-work .wk-editor { min-height: 218px; }
   .folio-work .disp .q { flex-basis: 100%; }
 }
+
+.wk-submit { flex-wrap:wrap; gap:10px }
+.wk-submit > .anchor-note, .wk-submit .confirm-bar { flex-basis:100% }
+.wk-submit > .anchor-note { margin:0 }
+.wk-submit .confirm-bar { scroll-margin:96px 0 20px; padding:14px }
+.confirm-bar strong:not(:empty) { width:100%; color:var(--warn) }
+.draft-status { float:right; font:400 12px/1.6 var(--sans); color:var(--muted) }
+.wk-submit .confirm-bar button.ghost:is(:hover,:focus-visible){background:var(--accent-soft);color:var(--accent)}
+.wk-submit .state.bad { color:var(--danger) }
+.is-submitted :is(.wk-submit .anchor-note,#anchorList button,#checkList button,.wk-ask) { display:none }
+.is-submitted .wk-answer :is(input,textarea):read-only { background:var(--paper-inset); color:var(--ink) }
+.is-submitted .wk-editor .fx { cursor:text }
+
+/* Tutor controls stay outside the editable document. */
+#quickAsk { position:fixed; z-index:80; display:flex; align-items:center; gap:0;
+  background:var(--field); border:1px solid var(--line-2); border-radius:5px;
+  box-shadow:0 3px 10px #2027350c; padding:4px 0; }
+#quickAsk button,.tc-light,.tc-menu button,.tc-more,.tc-back,.wk-original{
+  font:inherit; font-size:13px; background:none; color:var(--accent); border:0; cursor:pointer; padding:4px 10px; }
+#quickAsk button + button {border-left:1px solid var(--line)}
+#quickAsk[hidden],#chat[hidden],.tc-menu[hidden],#checkDesk[hidden],#chat [hidden],#checkDesk [hidden],
+.wk-ai.checking .wk-ask,.wk-ai.checking #askWarning,.wk-ask .tip[hidden]{display:none!important}
+#quickAsk button:hover,.tc-menu button:hover,.tc-more:hover,.tc-back:hover,.wk-original:hover,.tc-light:hover{
+  text-decoration:underline; text-underline-offset:3px }
+#quickAsk button:focus-visible,.wk-ai button:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+#chat .msg-wrap.ai{width:100%;max-width:100%;min-width:0;flex-shrink:0;gap:2px}
+#chat .msg-wrap.user{flex-shrink:0}
+#chat .msg-wrap.ai + .msg-wrap.ai{border-top:1px solid var(--line);padding-top:12px}
+#chat .msg-wrap.ai .msg.ai{margin:0;background:none;border:0;padding:3px 1px;font-size:14px;line-height:1.75;max-width:100%;width:100%}
+#chat .wk-has-reference .msg::before{display:none}
+#chat .wk-reference-card{display:block; margin:0 0 6px;padding:0;border:none;background:none}
+#chat .wk-reference-heading,.tc-heading{display:flex;align-items:center;gap:7px;width:100%;margin:0 0 3px;color:var(--accent);font:inherit;font-size:13px}
+#chat .wk-reference-jump{color:var(--accent);background:var(--field);border:1px solid var(--accent);border-radius:3px;font:600 11px/1.4 var(--mono);padding:0 4px}
+.tc-num{color:var(--annotation);font-size:12px}
+#chat .wk-reference-jump:disabled{color:var(--muted);border-color:var(--line-2)}
+#chat .wk-reference-card.is-active .wk-reference-jump{background:var(--accent);color:white}
+#chat .wk-original{padding:2px 1px;color:var(--muted);font-size:12px}
+#chat .tc-more{margin-left:auto;padding:0 4px;letter-spacing:2px;font-weight:bold;font-size:16px;line-height:1.45}
+.tc-flag{color:var(--plum);font-size:12px}
+#chat .tc-menu{border:1px solid var(--line);background:var(--field);width:100%;padding:5px;border-radius:5px}
+#chat .tc-menu>button{display:block;text-align:left;width:100%;padding:6px 8px}
+#chat .tc-menu .disp{padding:6px 8px 4px;border-top:1px solid var(--line)}
+#chat .tc-menu .disp button{border:1px solid var(--line-2)}
+#chat .tc-light{padding:2px 1px}
+#chat .tc-original,#chat blockquote{margin:4px 0;white-space:pre-wrap;overflow:auto;max-height:115px;font-size:12px;color:var(--muted)}
+#checkDesk{min-height:0;flex:1;overflow:auto;padding:12px 14px 20px;overflow-wrap:anywhere}
+.tc-back{padding:3px 0 12px}
+.tc-title{display:block;font:600 16px/1.5 var(--serif);margin:4px 0}
+#checkDesk .tc-panel{border:0;padding:4px 1px}
+.tc-panel .tc-query{color:white;background:var(--accent);margin:10px 10px 4px 0}
+.wk-ai .wk-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end}
+.wk-ai .wk-ask .wk-ask-quote{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+.wk-ai .wk-ask #clearReview{float:right;color:var(--accent);background:none;padding:1px 5px}
+.wk-ai .wk-ask #askInput{min-height:38px;field-sizing:content;max-height:25vh;margin:0}
+.wk-ai .wk-ask .row{display:contents}
+.wk-ai .wk-ask #btnAsk{height:38px}
+.wk-ai .wk-ask #tutorIntro{grid-column:1/-1;grid-row:1;font-size:12px}

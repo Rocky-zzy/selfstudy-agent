@@ -84,6 +84,9 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
 .tutor-excerpt .katex-display{overflow:auto}
 .tutor-edits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .tutor-edit-time{margin:9px 0 0}
+.tutor-judgment{color:var(--accent);margin-left:.6em;font-size:13px}
+.tutor-excerpt.tutor-check-note{border-left:3px solid var(--accent);overflow-wrap:anywhere}
+.tutor-check-note .muted{margin-top:5px}
 @media(max-width:640px){.tutor-edits{grid-template-columns:minmax(0,1fr);gap:0}}
 .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .table-scroll .anchors{min-width:640px}
@@ -119,6 +122,7 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
 
   {% if queue and queue.total %}
   <div class="queue">
+    {% if a.assignment_id %}<span>{{ 'This assignment' if EN else '本次作业' }}</span>{% endif %}
     {% if queue.prev %}
       <a href="{{ url_for('submission_detail', aid=queue.prev) }}?q={{ queue.code }}">← 上一份</a>
     {% else %}<span class="off">← 上一份</span>{% endif %}
@@ -129,6 +133,8 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
     {% if queue.next_pending %}
       <a class="primary" href="{{ url_for('submission_detail', aid=queue.next_pending) }}?q={{ queue.code }}">跳到下一份待批 →</a>
     {% endif %}
+    <a href="#answerReview">{{ 'Review decision' if EN else '复核结论' }}</a>
+    <a href="#interactionForm">{{ 'Interaction score' if EN else '交互评分' }}</a>
   </div>
   {% endif %}
 
@@ -152,7 +158,7 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
   </div>
 
   <div class="card">
-    <h2>作答<span class="hint">双击批注或点「复核」即可就地修改</span></h2>
+    <h2>作答<span class="hint">{{ 'Double-click a note or select Review to edit.' if EN else '双击批注或点「复核」即可就地修改' }}</span></h2>
     <div class="grade-view">
       <div class="answer" id="answer"></div>
       <aside class="notes">
@@ -357,13 +363,13 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
         <option value="partial" {% if rs == 'partial' %}selected{% endif %}>有偏差</option>
         <option value="wrong" {% if rs == 'wrong' %}selected{% endif %}>判错了</option>
       </select>
-      <input type="number" step="0.5" min="0" max="{{ final.body.max if final.body.max is not none else 3 }}" id="rPoints"
+      <input type="number" step="0.5" min="0" max="{{ final.body.max if final.body.max is not none else 3 }}" id="rPoints" aria-label="{{ 'Written score override' if EN else '正文覆盖分' }}"
              placeholder="整份正文分（留空＝逐项）"
              value="{{ final.review_answer_points if final.review_answer_points is not none else '' }}">
       <input type="text" id="rComment" placeholder="复核备注（可选）"
              value="{{ final.review_comment or '' }}">
       <button type="submit">保存复核</button>
-      <span id="rMsg" class="muted small"></span>
+      <span id="rMsg" role="status" class="muted small"></span>
     </form>
     <p class="muted small" style="margin-top:8px">
       {% if final.ai_status == 'completed' %}AI 已完成逐项判定；正文已知 {{ "%.1f"|format(final.body.known or 0) }} / {{ "%.0f"|format(final.body.max if final.body.max is not none else 3) }}。
@@ -394,17 +400,17 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
       <span>层级 {% if metrics.levels %}{{ metrics.levels|join(' → ') }}{% else %}—{% endif %}</span>
     </div>
     <form class="gradeform" id="interactionForm">
-      <input type="number" step="0.5" min="0" max="{{ q.interaction_points if q.interaction_points is not none else 3 }}" id="iPoints"
+      <input type="number" step="0.5" min="0" max="{{ q.interaction_points if q.interaction_points is not none else 3 }}" id="iPoints" aria-label="{{ 'Interaction score' if EN else '交互分' }}"
              placeholder="交互分 / {{ q.interaction_points if q.interaction_points is not none else 3 }}"
              value="{{ '%.1f'|format(final.interaction.points) if final.interaction.points is not none else '' }}">
       <input type="text" id="iComment" placeholder="交互评语（可选）" value="{{ final.interaction.comment or '' }}">
       <button type="submit">保存交互分</button>
-      <span id="iMsg" class="muted small"></span>
+      <span id="iMsg" role="status" class="muted small"></span>
     </form>
     <div class="tagrow" id="tagrow">
-      {% for t in tags %}
+      {% for t, english in tags %}
       <label><input type="checkbox" value="{{ t }}"
-        {% if t in (final.interaction.tags or []) %}checked{% endif %}>{{ t }}</label>
+        {% if t in (final.interaction.tags or []) %}checked{% endif %}>{{ english if EN else t }}</label>
       {% endfor %}
     </div>
   </div>
@@ -631,6 +637,18 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   /* ---------- 交互分 ---------- */
+  // Saving one part must not discard a second pending edit or advance to another student.
+  var unsaved = new Set();
+  ['interactionForm', 'reviewForm', 'tagrow'].forEach(function (key) {
+    var el = document.getElementById(key);
+    if (el) el.addEventListener('input', function () {
+      unsaved.add(key === 'tagrow' ? 'interactionForm' : key);
+    });
+  });
+  function saved(key) {
+    unsaved.delete(key);
+    if (!unsaved.size) location.reload();
+  }
   var form = document.getElementById('interactionForm');
   if (form) form.addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -647,8 +665,7 @@ document.addEventListener('DOMContentLoaded', function () {
       })
     }).then(function (r) { return r.json(); }).then(function (j) {
       msg.textContent = j.ok ? '已保存' : '保存失败';
-      var nxt = '{{ (url_for("submission_detail", aid=queue.next_pending) ~ "?q=" ~ queue.code) if queue and queue.next_pending else "" }}';
-      if (j.ok) setTimeout(function () { if (nxt) location.href = nxt; else location.reload(); }, 600);
+      if (j.ok) saved('interactionForm');
     }).catch(function () { msg.textContent = '保存失败'; });
   });
 
@@ -666,8 +683,7 @@ document.addEventListener('DOMContentLoaded', function () {
       })
     }).then(function (r) { return r.json(); }).then(function (j) {
       msg.textContent = j.ok ? '已保存' : (j.error || '保存失败');
-      var nxt = '{{ (url_for("submission_detail", aid=queue.next_pending) ~ "?q=" ~ queue.code) if queue and queue.next_pending else "" }}';
-      if (j.ok) setTimeout(function () { if (nxt) location.href = nxt; else location.reload(); }, 600);
+      if (j.ok) saved('reviewForm');
     }).catch(function () { msg.textContent = '保存失败'; });
   });
 

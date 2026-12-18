@@ -1,0 +1,53 @@
+{% extends "course_base.html" %}
+{% block title %}成绩总览 · Math for AI{% endblock %}
+{% block body %}
+<header class="course-head"><h1>成绩总览</h1>
+  <div class="course-actions">
+    <a class="btn" href="{{ url_for('course.roster') }}">导入班级名单</a>
+    <a class="btn" href="{{ url_for('course.bank') }}">纸质测试题库</a>
+  </div>
+</header>
+<div class="course-bar">
+  <form class="course-actions" method="get">
+    <label>班级 <select name="class"><option value="">全部班级</option>{% for code in classes %}
+      <option value="{{ code }}"{% if code == class_code %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
+    <label>考核 <select name="assessment"><option value="">全部考核</option>
+      {% for a in data.assignments + data.quizzes %}<option value="{{ a.id }}"{% if a.id == assessment_id %} selected{% endif %}>{{ a.title }}</option>{% endfor %}</select></label>
+    <button class="btn" type="submit">筛选</button>
+  </form>
+  <div class="course-actions">
+    <a class="btn" href="{{ url_for('course.export', format='xlsx', assessment=assessment_id, **{'class':class_code}) }}">成绩册 Excel</a>
+    <a class="btn" href="{{ url_for('course.export', format='zip', assessment=assessment_id, **{'class':class_code}) }}">分析数据 ZIP</a>
+  </div>
+</div>
+{% if data.students %}
+<div class="course-table course-grid" tabindex="0" aria-label="班级成绩册">
+  <table><thead><tr><th scope="col">学生</th><th scope="col">当前班级</th>
+  {% for a in data.assessments %}
+  <th scope="col"><small>{{ '作业' if a.kind == 'assignment' else '周测' }}</small>
+    <a href="{{ url_for('course.assessment', assessment_id=a.id, **{'class':class_code}) }}">{{ a.title }}</a></th>{% endfor %}
+  </tr></thead><tbody>
+  {% for student in data.students %}
+  <tr><th scope="row"><a href="{{ url_for('course.student', student_id=student.student_id, **{'class':class_code}) }}">{{ student.name or student.number }}</a>
+    {% if student.name %}<small>{{ student.number }}</small>{% endif %}</th><td>{{ student.class_code }}</td>
+    {% for a in data.assessments %}{% set score = lookup.get((student.student_id,a.id)) %}
+    <td>{% if score %}<a href="{{ url_for('course.student', student_id=student.student_id, **{'class':class_code}) }}#{{ a.id }}">
+      {% if score.score is not none %}{{ '%g'|format(score.score) }}/{{ '%g'|format(score.possible) }}
+      {% elif score.status == 'partial' %}已交 {{ score.submitted }}/{{ score.item_count }} 题
+      {% else %}{{ ui(status[score.status]) }}{% endif %}</a>{% else %}<span aria-label="未列入考核">—</span>{% endif %}</td>
+    {% endfor %}
+  </tr>{% endfor %}
+  </tbody></table>
+</div>
+{% else %}<p class="card">先导入班级名单，再为作业指定班级。</p>{% endif %}
+<details class="card course-section"{% if not data.totals %} open{% endif %}>
+  <summary>设置作业参加班级</summary>
+  <ul>{% for a in data.assignments %}<li><a href="{{ url_for('course.scope', aid=a.id) }}">{{ a.title }}</a></li>{% else %}<li>当前没有作业</li>{% endfor %}</ul>
+</details>
+{% if reviews %}
+<details class="card course-section">
+  <summary>待核对的历史作业记录（{{ reviews|length }}）</summary>
+  <ul>{% for row in reviews %}<li>{{ row.class_code }} · {{ row.number }} · {{ row.assignment_id }} · {{ row.question_id }} · {{ row.reason }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% endblock %}

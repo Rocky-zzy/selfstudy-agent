@@ -1,0 +1,27 @@
+{% extends "course_base.html" %}
+{% block title %}{{ quiz.title }} · 周测{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('course.bank') }}">纸质测试题库</a></p>
+<header class="course-head">
+  <div><h1>{{ quiz.title }}</h1><p>{{ quiz.day }} · {{ quiz.classes|join(' / ') }} · {{ '%g'|format(quiz['items']|sum(attribute='points')) }} 分</p></div>
+  <div class="course-actions">
+    <a class="btn primary" href="{{ url_for('course.paper', quiz_id=quiz.id) }}"{% if auto_download %} data-paper-download{% endif %}>下载学生卷 PDF</a>
+    <a class="btn" href="{{ url_for('course.bank', **{'from':quiz.id}) }}">另存新版</a>
+    <a class="btn" href="{{ url_for('course.assessment', assessment_id=quiz.id) }}">成绩分布</a>
+    {% if quiz['items']|selectattr('assignment_id')|list %}<a class="btn" href="{{ url_for('course.pairs', quiz_id=quiz.id) }}">父子题对照</a>{% endif %}
+  </div>
+</header>
+{% if error %}<p role="alert" class="course-error">{{ ui(error) }}</p>{% endif %}
+<div class="course-actions">{% for code in quiz.classes %}<a class="btn" href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=code) }}">录分 · {{ code }}</a>{% endfor %}</div>
+{% for it in quiz['items'] %}
+<details class="card course-section" id="paper-item-{{ it.position }}">
+  <summary>{{ it.position }}. {{ it.title }} · {{ '%g'|format(it.points) }} 分</summary>
+  {% if it.parent_question_id %}<p><a href="{{ url_for('question_teacher', qid=it.parent_question_id) }}">对应父题 {{ it.parent_code }}</a>
+    {% if it.assignment_id %} · <a href="{{ url_for('course.pairs', quiz_id=quiz.id, item=it.position) }}">查看本题成绩对照</a>{% endif %}</p>{% endif %}
+  <div class="md course-prewrap">{{ it.statement }}</div>
+  <p class="md">{{ it.delivery }}</p>
+  <h3>参考解答</h3><div class="md course-prewrap">{{ it.solution }}</div>
+  <ul>{% for row in it.rubric %}<li class="md">{{ row.criterion or row.label }}（{{ row.points }} 分）</li>{% endfor %}</ul>
+</details>
+{% endfor %}
+{% endblock %}

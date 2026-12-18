@@ -7,22 +7,24 @@ import re
 
 BT = chr(96)
 
-# 数学片段先"冻结"再处理：$...$ / $$...$$ 原样输出，交给浏览器端的 KaTeX。
-MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$", re.S)
+# 在 Markdown 处理上下标、强调和表格之前保护 TeX。
+MATH = (r"(?<!\\)(?:\$\$(?!\$).+?(?<!\\)\$\$(?!\$)|\\\[.+?(?<!\\)\\\]"
+        r"|\\\(.+?(?<!\\)\\\)|\$(?!\$).+?(?<!\\)\$(?!\$))")
+INLINE_SPAN = re.compile(r"\x60[^\x60\n]+\x60|" + MATH, re.S)
+BLOCK_SPAN = re.compile(r"^ *\x60{3}[^\n]*\n.*?(?:^ *\x60{3}[^\n]*(?=\n|$)|\Z)|" + INLINE_SPAN.pattern,
+                        re.M | re.S)
 
 
 def _inline(t: str) -> str:
     keep: list[str] = []
 
     def _hold(m):
-        # 数学片段先转义再冻结：浏览器解码实体后 KaTeX 仍看到 $...$，
-        # 但数学里的 < > & 不会变成可执行 HTML。
-        keep.append(html.escape(m.group(0)))
+        span = m.group(0)
+        keep.append('<code>' + html.escape(span[1:-1]) + '</code>' if span.startswith(BT) else html.escape(span))
         return "\x00%d\x00" % (len(keep) - 1)
 
-    t = MATH_RE.sub(_hold, t)
+    t = INLINE_SPAN.sub(_hold, t)
     t = html.escape(t)
-    t = re.sub(BT + "([^" + BT + "]+)" + BT, r"<code>\1</code>", t)
     # 下标 / 上标：e_A / x_0 / B^{T}
     t = re.sub(r"_\{([^}]+)\}", r"<sub>\1</sub>", t)
     t = re.sub(r"_([A-Za-z0-9α-ωΑ-Ω])", r"<sub>\1</sub>", t)
@@ -36,10 +38,10 @@ def _inline(t: str) -> str:
     return t
 
 
-def _flatten_display_math(t: str) -> str:
-    """$$ ... $$ 里的换行和缩进会让 markdown 当成代码块，先压成一行再往下走。"""
-    return re.sub(r"\$\$(.+?)\$\$", lambda m: "$$" + " ".join(m.group(1).split()) + "$$",
-                  t, flags=re.S)
+def _flatten_math(t: str) -> str:
+    """Markdown 按行解析，含换行的公式须保留在同一文本节点。"""
+    return BLOCK_SPAN.sub(
+        lambda m: m[0] if m[0].lstrip().startswith(BT) else re.sub(r"\s*\n\s*", " ", m[0]), t)
 
 
 def _split_row(line: str) -> list[str]:
@@ -50,16 +52,18 @@ def _split_row(line: str) -> list[str]:
     if s.endswith("|"):
         s = s[:-1]
     cells, buf = [], []
-    in_math = False
+    spans = {m.start(): m.end() for m in INLINE_SPAN.finditer(s)}
     i = 0
     while i < len(s):
+        end = spans.get(i)
+        if end is not None:
+            buf.append(s[i:end])
+            i = end
+            continue
         ch = s[i]
         if ch == "\\" and i + 1 < len(s):
             buf.append(ch); buf.append(s[i + 1]); i += 2; continue
-        if ch == "$":
-            in_math = not in_math
-            buf.append(ch); i += 1; continue
-        if ch == "|" and not in_math:
+        if ch == "|":
             cells.append("".join(buf).strip()); buf = []; i += 1; continue
         buf.append(ch); i += 1
     cells.append("".join(buf).strip())
@@ -79,8 +83,8 @@ def _is_table_sep(line: str) -> bool:
     return True
 
 
-def render(text: str) -> str:
-    text = _flatten_display_math(text or "")
+def render(text: str, *, draft_prose: bool = False) -> str:
+    text = _flatten_math(text or "")
     out: list[str] = []
     in_code = in_ul = in_ol = in_quote = in_table = False
     table_rows: list[list[str]] = []
@@ -120,7 +124,7 @@ def render(text: str) -> str:
     for raw in (text or "").splitlines():
         line = raw.rstrip()
 
-        if line.startswith(BT * 3):
+        if line.lstrip().startswith(BT * 3):
             close_lists()
             out.append("</pre>" if in_code else "<pre>")
             in_code = not in_code
@@ -128,6 +132,8 @@ def render(text: str) -> str:
         if in_code:
             out.append(html.escape(raw))
             continue
+        if draft_prose:
+            line = line.lstrip()
 
         if not line.strip():
             close_lists()
@@ -198,7 +204,8 @@ def render(text: str) -> str:
 
         close_lists()
         # 纯公式行（无中文、含等号或矩阵括号）单独成块，避免和正文混在一起
-        is_formula = (not re.search(r"[\u4e00-\u9fff]", line)
+        is_formula = (not draft_prose
+                      and not re.search(r"[\u4e00-\u9fff]", line)
                       and len(line) < 170
                       and ("=" in line or line.lstrip().startswith(("[[", "[", "(")))) 
         cls = ' class="formula"' if is_formula else ""

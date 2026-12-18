@@ -1,0 +1,56 @@
+{% extends "course_base.html" %}
+{% block title %}教师题库{% endblock %}
+{% block body %}
+<header class="course-head">
+  <h1>教师题库</h1>
+  <div class="course-actions"><a class="btn" href="{{ url_for('library.item') }}">录入传统题</a>
+    <a class="btn" href="{{ url_for('library.import_items') }}">导入 Word / PDF</a>
+    <a class="btn" href="{{ url_for('generate_page') }}">AI 出题</a>
+    <a class="btn" href="{{ url_for('library.assignments') }}">布置与管理作业</a>
+    <a class="btn primary" href="{{ url_for('course.bank') }}">组周测卷</a></div>
+</header>
+<nav class="course-actions" aria-label="题库分类">
+  {% for key,label in banks.items() %}<a class="btn{{ ' primary' if bank == key else '' }}"
+    {% if bank == key %}aria-current="page"{% endif %} href="{{ url_for('library.index', bank=key) }}">{{ ui(label) }} {{ count[key] }}</a>{% endfor %}
+</nav>
+<form class="card course-actions course-section library-filters">
+  <input type="hidden" name="bank" value="{{ bank }}">
+  <label>题号或标题 <input type="search" name="q" value="{{ request.args.get('q','') }}"></label>
+  <label>章节 <select name="chapter"><option value="">全部</option>{% for code in chapters %}<option{% if code == request.args.get('chapter') %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
+  <label>知识点 <input name="node" value="{{ request.args.get('node','') }}"></label>
+  <label>题型 <select name="kind"><option value="">全部</option>{% for key,label in types.items() %}<option value="{{ key }}"{% if key == request.args.get('kind') %} selected{% endif %}>{{ ui(label) }}</option>{% endfor %}</select></label>
+  <label>使用记录 <select name="used"><option value="">全部</option><option value="yes"{% if request.args.get('used') == 'yes' %} selected{% endif %}>已有记录</option><option value="no"{% if request.args.get('used') == 'no' %} selected{% endif %}>暂无记录</option></select></label>
+  <button class="btn">筛选</button>
+  {% if searching %}<a class="link" href="{{ url_for('library.index',bank=bank) }}">{{ 'Reset filters' if EN else '清空筛选' }}</a>{% endif %}
+</form>
+<div class="library-chapters" data-library-chapters>
+{% for chapter, rows in groups %}
+<details class="card library-chapter" data-library-chapter="{{ chapter }}"{% if searching %} open{% endif %}>
+  <summary><span class="chapter-number">{{ chapter }}</span>
+    <strong>{{ chapter_names.get(chapter, {}).get('en' if EN else 'cn', chapter) }}</strong>
+    <small>{{ rows|length }} {{ ('question' if rows|length == 1 else 'questions') if EN else '题' }}</small></summary>
+  <ul class="course-bank-list library-list">
+  {% for q in rows %}
+  <li><div>
+    <a href="{{ url_for('library.item', qid=q.id, back=request.script_root ~ request.full_path.rstrip("?")) }}"><strong>{{ q.title }}</strong></a>
+    <small>{{ q.chapter }} · {{ q.code or q.id }} · {{ ui(types[q.kind]) }}
+      {% if q.parent_question_id %} · <a class="relation-mark" href="{{ url_for('library.item', qid=q.parent_question_id, back=request.script_root ~ request.full_path.rstrip("?")) }}">{{ 'Parent question' if EN else '父题' }} {{ q.parent_code }}</a>
+      {% elif q.parent_code %} · {{ 'Parent question' if EN else '父题' }} {{ q.parent_code }}{% endif %}
+    </small>
+    {% if q.practice %}<a class="pill" href="{{ url_for('library.published', qid=q.id) }}">练习</a>{% endif %}
+    {% for release in q.releases %}<a class="pill" href="{{ url_for('library.published', qid=q.id, assignment=release.id) }}">作业 · {{ release.title }}{% if release.classes %} · {{ release.classes|join('、') }}{% endif %}</a>{% endfor %}
+    {% if q.children %}<small class="relation-mark">配套子题
+      {% for child in q.children %}<a href="{{ url_for('library.item', qid=child.id, back=request.script_root ~ request.full_path.rstrip("?")) }}">{{ child.title }}</a>{% if not loop.last %}、{% endif %}{% endfor %}
+    </small>{% endif %}
+    {% if q.usage %}<details><summary>使用记录</summary><ul>{% for use in q.usage %}<li>{{ use.label }} · {{ use.date }} {{ use.classes|join('、') }}</li>{% endfor %}</ul></details>
+    {% else %}<small>暂无可核实的使用记录</small>{% endif %}
+  </div></li>
+  {% endfor %}
+  </ul>
+</details>
+{% else %}<p class="card course-section">{% if searching %}{{ 'No matches. Try fewer filters.' if EN else '没有匹配的题目，请减少筛选条件。' }}
+{% elif bank == 'public' %}{{ 'No questions are open to students.' if EN else '当前没有向学生开放的题目。' }} <a class="link" href="{{ url_for('library.index',bank='draft') }}">{{ 'Review drafts' if EN else '去审核草稿' }} →</a>
+{% else %}{{ 'No questions in this bank yet.' if EN else '这个库里暂时没有题目。' }}{% endif %}</p>{% endfor %}
+</div>
+<script src="{{ asset_url('library.js') }}" defer></script>
+{% endblock %}

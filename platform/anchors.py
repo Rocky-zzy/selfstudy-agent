@@ -283,7 +283,6 @@ def _p5(a: dict) -> dict:
     Btx = [_dot([B[i][0] for i in range(3)], x), _dot([B[i][1] for i in range(3)], x)]
     lam = _matvec(Binv, Btx) if Binv else [0, 0]
     p = [_dot(B[i], lam) for i in range(3)]
-    r = [x[i] - p[i] for i in range(3)]
 
     pv = _vec(a.get("k1")) or []
     if len(pv) != 3:

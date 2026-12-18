@@ -1,0 +1,17 @@
+{% extends "course_base.html" %}
+{% block title %}导入班级名单{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('course.overview') }}">成绩总览</a></p>
+<h1>导入班级名单</h1>
+{% if error %}<p class="course-error" role="alert">{{ ui(error) }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="card course-form">
+  <label>班级 <input name="class" required pattern="[Ll][0-9]{2}" maxlength="3" value="{{ class_code }}" placeholder="L01"></label>
+  <label>从 Excel 粘贴两列 <span class="muted">第一列为八位学号，第二列可填姓名。</span>
+    <textarea name="content" rows="7">{{ content }}</textarea></label>
+  <label>或选择 UTF-8 CSV <input name="upload" type="file" accept=".csv,text/csv"></label>
+  <div class="course-actions"><button class="btn" name="action" value="preview">预览名单</button>
+  {% if preview %}<button class="btn primary" name="action" value="save">确认导入</button>{% endif %}</div>
+</form>
+{% if preview %}<div class="course-table"><table><thead><tr><th>学号</th><th>姓名</th><th>处理结果</th></tr></thead>
+  <tbody>{% for row in preview %}<tr><td>{{ row.number }}</td><td>{{ row.name }}</td><td>{{ row.status }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

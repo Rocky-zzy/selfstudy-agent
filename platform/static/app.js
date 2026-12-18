@@ -8,19 +8,7 @@
     return Promise.resolve(window.confirm ? window.confirm(message) : false);
   }
 
-  function mathIn(el) {
-    if (!el || !window.renderMathInElement) return;
-    renderMathInElement(el, {
-      delimiters: [
-        { left: "$$", right: "$$", display: true },
-        { left: "$", right: "$", display: false },
-        { left: "\\(", right: "\\)", display: false },
-        { left: "\\[", right: "\\]", display: true }
-      ],
-      throwOnError: false,
-      ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code"]
-    });
-  }
+  var mathIn = window.proseEditor.mathIn;
 
   // ---------- AI 出题（分步：题面 → 锚点 → 校验 → 入库） ----------
   var form = q("#gen-form");
@@ -197,6 +185,12 @@
       if (hit) { chapterSel.value = preselect; renderNodes(); }
     }
 
+    function requestError(data) {
+      var error = new Error(data.error || "请求失败");
+      if (Array.isArray(data.issues)) error.issues = data.issues;
+      return error;
+    }
+
     function postJSON(url, body) {
       return fetch(url, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -204,7 +198,7 @@
       }).then(function (r) {
         return r.json().then(function (j) { return [r, j]; });
       }).then(function (pair) {
-        if (!pair[0].ok) throw new Error(pair[1].error || "请求失败");
+        if (!pair[0].ok) throw requestError(pair[1]);
         return pair[1];
       });
     }
@@ -219,6 +213,9 @@
       anchors: ["Designing answer fields", "设计锚点"], checks: ["Designing verification checks", "设计校验"],
       rubric: ["Preparing the scoring guide", "生成评分依据"], options: ["Exploring Follow-up approaches", "设计子题候选方案"],
       followup: ["Writing the paper question", "生成纸面子题"], paper_check: ["Checking the paper draft", "核对子题草稿"],
+      paper_solve: ["Solving the paper question independently", "独立求解子题"],
+      paper_review: ["Reviewing the solution and scoring criteria", "复核解答与评分标准"],
+      paper_revise: ["Revising the flagged parts", "修订有疑问的部分"],
       save: ["Saving draft", "保存草稿"]
     };
     var streaming = false;
@@ -246,7 +243,7 @@
         });
         if (!(response.headers.get("content-type") || "").includes("application/x-ndjson")) {
           var data = await response.json();
-          if (!response.ok) throw new Error(data.error || "请求失败");
+          if (!response.ok) throw requestError(data);
           return data;
         }
         var reader = response.body.getReader(), decoder = new TextDecoder(), pending = "";
@@ -263,7 +260,7 @@
               var labels = progressStages[event.stage];
               if (labels) stage.textContent = labels[IS_EN ? 0 : 1];
             } else if (event.event === "result") {
-              if (event.status >= 400) throw new Error(event.data.error || "请求失败");
+              if (event.status >= 400) throw requestError(event.data);
               progressBar.value = 100;
               return event.data;
             }
@@ -287,7 +284,7 @@
       });
     }
 
-    function run(btn, wait, req, ok) {
+    function run(btn, wait, req, ok, errorMessage) {
       var old = btn ? btn.textContent : "";
       if (btn) { btn.disabled = true; btn.textContent = wait; }
       if (errBox) errBox.hidden = true;
@@ -297,10 +294,19 @@
         ok(j);
       }).catch(function (e) {
         if (btn) { btn.disabled = false; btn.textContent = old; }
-        if (errBox) { errBox.textContent = e.message; errBox.hidden = false; }
-        else alert(e.message);
+        var message = errorMessage ? errorMessage(e) : e.message;
+        if (errBox) { errBox.textContent = message; errBox.hidden = false; }
+        else alert(message);
         if (hint) hint.textContent = "出错了，看右边的红字。";
       });
+    }
+
+    function isAssertionIssue(message) {
+      return /^(?:第\s*\d+\s*条断言|断言只有|综合题的可验证断言只有)/.test(message);
+    }
+
+    function stepIssues(issues) {
+      return (issues || []).filter(function (issue) { return !isAssertionIssue(issue); });
     }
 
     function gates(issues, okText) {
@@ -311,14 +317,22 @@
         issues.map(function (x) { return "<li>" + escapeHtml(x) + "</li>"; }).join("") + "</ul></div>";
     }
 
-    function refreshStepGates(root, issues) {
-      if (!root) return;
-      var old = q(".gate-ok, .gate-bad", root);
-      if (!old) return;
-      var tmp = document.createElement("div");
-      tmp.innerHTML = gates(issues || [], IS_EN ? "Automated checks passed" : "机器检查通过");
-      var next = tmp.firstElementChild;
-      if (next) old.replaceWith(next);
+    function stepGates(issues, okText) {
+      return "<div class='gen-step-gates'>" + gates(stepIssues(issues), okText) + "</div>";
+    }
+
+    function refreshStepGates(root, issues, okText) {
+      var section = root && q(".gen-step-gates", root);
+      if (section) section.innerHTML = gates(stepIssues(issues), okText);
+    }
+
+    function refreshAssertionIssues(issues) {
+      var section = q("#gen-assertion-issues");
+      if (!section) return;
+      var assertions = (issues || []).filter(isAssertionIssue);
+      section.hidden = !assertions.length;
+      section.innerHTML = assertions.length ? "<h3>" +
+        (IS_EN ? "Solution assertions" : "解答断言") + "</h3>" + gates(assertions) : "";
     }
 
     function head(n, text) {
@@ -332,6 +346,7 @@
     }
 
     function updateStatus(step, issues) {
+      refreshAssertionIssues(issues);
       var box = q("#gen-status");
       if (!box) return;
       if (!step) { box.hidden = true; return; }
@@ -363,11 +378,6 @@
       }
     }
 
-    function textRows(s, min, max) {
-      var n = String(s || "").split("\n").length + 1;
-      return Math.max(min || 3, Math.min(max || 12, n));
-    }
-
     function parseTwoText(raw) {
       var s = String(raw || "").replace(/^\s+|\s+$/g, "");
       var i = s.indexOf("\n");
@@ -375,95 +385,7 @@
       return [s.slice(0, i).replace(/^\s+|\s+$/g, ""), s.slice(i + 1).replace(/^\s+|\s+$/g, "")];
     }
 
-    function sectionsFor(text) {
-      var blocks = String(text || "").split(/\n\s*\n+/).map(function (s) {
-        return s.replace(/^\s+|\s+$/g, "");
-      }).filter(Boolean);
-      if (!blocks.length) return [{ label: "Statement", text: "" }];
-      return blocks.map(function (b, i) {
-        var label = "Additional context";
-        if (/\|.*\|/m.test(b) || /\$\$/.test(b) || /\\begin\{/.test(b) || /\[\[/.test(b)) {
-          label = "Data / conditions";
-        } else if (/(determine|decide|verify|compute|find|give|write|submit|audit|judge|explain|your task)/i.test(b)) {
-          label = "Task";
-        } else if (i === 0) {
-          label = "Background";
-        }
-        return { label: label, text: b };
-      });
-    }
-
-    function previewField(label, value, attrs, rows) {
-      return "<label class='section-field preview-field'>" +
-        "<span>" + escapeHtml(label) + "</span>" +
-        "<div class='field-preview md' data-preview>" + escapeHtml(value) + "</div>" +
-        "<textarea " + attrs + " rows='" + rows + "' hidden>" + escapeHtml(value) + "</textarea>" +
-        "<span class='edit-tip'>Double-click to edit</span></label>";
-    }
-
-    function sectionField(sec, i) {
-      return previewField(sec.label, sec.text, "data-section='" + i + "'",
-        textRows(sec.text, 3, 10));
-    }
-
-    function startFieldEdit(field) {
-      var pre = q("[data-preview]", field);
-      var ta = q("textarea", field);
-      if (!pre || !ta) return;
-      ta.setAttribute("data-orig", ta.value);
-      pre.hidden = true;
-      ta.hidden = false;
-      ta.focus();
-    }
-
-    function endFieldEdit(field) {
-      var pre = q("[data-preview]", field);
-      var ta = q("textarea", field);
-      if (!pre || !ta || ta.hidden) return;
-      ta.hidden = true;
-      pre.hidden = false;
-      api("/api/gen/render", { texts: [ta.value] }).then(function (res) {
-        if (res.htmls && typeof res.htmls[0] === "string") {
-          pre.innerHTML = res.htmls[0];
-          mathIn(pre);
-        }
-      }).catch(function () {
-        pre.textContent = ta.value;
-      });
-    }
-
-    function previewFields(root) {
-      var fields = qa(".preview-field", root);
-      if (!fields.length) return;
-      var texts = [];
-      fields.forEach(function (f) {
-        var pre = q("[data-preview]", f);
-        var ta = q("textarea", f);
-        if (!pre || !ta) return;
-        texts.push(ta.value || "");
-        pre.addEventListener("dblclick", function () { startFieldEdit(f); });
-        ta.addEventListener("blur", function () { endFieldEdit(f); });
-        ta.addEventListener("keydown", function (ev) {
-          if (ev.key === "Escape") {
-            ta.value = ta.getAttribute("data-orig") || "";
-            endFieldEdit(f);
-          }
-        });
-      });
-      api("/api/gen/render", { texts: texts }).then(function (res) {
-        var htmls = res.htmls || [];
-        var i = 0;
-        fields.forEach(function (f) {
-          var pre = q("[data-preview]", f);
-          if (!pre) return;
-          if (typeof htmls[i] === "string") {
-            pre.innerHTML = htmls[i];
-            mathIn(pre);
-          }
-          i += 1;
-        });
-      }).catch(function () { /* leave the escaped raw text; editing still works */ });
-    }
+    var {draftSection, previewField, previewFields, textRows} = window.proseEditor;
 
     function alignmentHtml(q, j) {
       var al = q.alignment || [];
@@ -529,7 +451,6 @@
         stepChecks.hidden = true;
         state.edits = 0;
       }
-      var nClaims = (qq.solution_claims || []).length;
       var extra = "";
       if (j.mode === "composite") {
         var th = j.theme || {};
@@ -542,8 +463,6 @@
           (uses ? "<ul class='muted small'>" + uses + "</ul>" : "") +
           "<p class='muted small'>If one node is removed: " + escapeHtml(it.remove_test || "—") + "</p></div>";
       }
-      var secs = sectionsFor(qq.statement || "");
-      var secHtml = secs.map(sectionField).join("");
       stepDraft.hidden = false;
       var empty = q("#step-empty");
       if (empty) empty.hidden = true;
@@ -555,23 +474,20 @@
           escapeHtml((IS_EN ? "Initial " : "初次") + incompleteReviewText(j.mode) + " " +
             (IS_EN ? "Use AI review below to retry." : "可在下方点 AI 复核重试。")) + "</p>"
         : "";
-      stepDraft.innerHTML = head(1, "Question statement") + extra + reviewNotice +
-        "<p class='edit-note'>Double-click a rendered block to edit it; click elsewhere to render it again.</p>" +
+      stepDraft.innerHTML = head(1, IS_EN ? "Statement and solution" : "题面与解答") + extra + reviewNotice +
         "<div class='edit-block'>" +
-        "<label class='single-field'><span>Title</span><input id='edit-title' value='" +
+        "<label class='single-field'><span>" + (IS_EN ? "Title" : "标题") + "</span><input id='edit-title' value='" +
         escapeHtml(qq.title || "") + "'></label>" +
-        "<div class='section-editor'>" + secHtml + "</div>" +
-        previewField("Standard solution", qq.solution || "", "id='edit-solution'",
-          textRows(qq.solution || "", 6, 18)) +
-        previewField("Deliverable", qq.delivery || "", "id='edit-delivery'", 3) +
+        draftSection("statement", IS_EN ? "Problem" : "题目正文", qq.statement) +
+        previewField(IS_EN ? "Deliverable" : "交付要求", qq.delivery || "", "id='edit-delivery'", 3) +
+        draftSection("solution", IS_EN ? "Standard solution" : "标准解答", qq.solution) +
+        "<section id='gen-assertion-issues' hidden></section>" +
         "</div>" +
         (autoReview.action_evidence ? "<p class='field-note'><strong>" +
           (IS_EN ? "Evidence in the response " : "复核确认的作答证据 ") +
           "</strong>" + escapeHtml(autoReview.action_evidence) + "</p>" : "") +
         alignmentHtml(qq, j) + briefHtml(qq) +
-        gates(j.issues, IS_EN
-          ? "Automated checks passed" + (nClaims ? " (" + nClaims + " numeric claims in the solution)" : "")
-          : "机器检查通过" + (nClaims ? "（解答里 " + nClaims + " 个数值断言）" : "")) +
+        stepGates(j.issues, IS_EN ? "Statement checks passed" : "题面检查通过") +
         "<div class='preview-actions'>" +
         "<button class='btn primary' id='go-anchors'></button>" +
         "<button class='btn ghost' id='redo-draft'>Regenerate statement</button></div>";
@@ -595,7 +511,8 @@
       updateStatus("draft", j.issues || []);
       var gbtn = q("#gen-btn");
       if (gbtn) gbtn.textContent = "Regenerate with current choices";
-      if (hint) hint.textContent = "Edit any box directly; one Save button is at the bottom. Then move to anchors.";
+      if (hint) hint.textContent = IS_EN ? "After editing, use Save edits before moving to anchors."
+                                        : "修改后请先保存，再进入锚点设计。";
       previewFields(stepDraft);
       mathIn(stepDraft);
       stepDraft.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -619,7 +536,7 @@
         "<p class='edit-note'>One box per anchor. First line = anchor name; following lines = what to fill. " +
         "Clear a box to remove it; keep at least one.</p>" +
         (rows ? "<div class='edit-list'>" + rows + "</div>" : "<p class='muted'>No anchors yet.</p>") +
-        gates(j.step_issues || j.issues) +
+        stepGates(j.step_issues || j.issues) +
         "<div class='preview-actions'><button class='btn primary' id='go-checks'></button></div>";
       var hasChecks = !!(state.last && Object.prototype.hasOwnProperty.call(state.last, "checks"));
       q("#go-checks").textContent = hasChecks
@@ -634,7 +551,7 @@
       });
       syncBar("anchors");
       updateStatus("anchors", j.issues || []);
-      refreshStepGates(stepDraft, j.issues || []);
+      refreshStepGates(stepDraft, j.issues, IS_EN ? "Statement checks passed" : "题面检查通过");
       mathIn(stepAnchors);
       stepAnchors.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -657,15 +574,23 @@
         "Clear a box to remove that check.</p>" +
         (rows ? "<div class='edit-list'>" + rows + "</div>" :
           "<p class='muted'>No checks for this question — that is allowed; the anchors still count.</p>") +
-        gates(j.step_issues || j.issues) +
+        stepGates(j.step_issues || j.issues) +
         "<div class='preview-actions'><button class='btn primary' id='go-save'>Save to question bank</button></div>";
       q("#go-save").addEventListener("click", function () {
-        run(this, "Generating rubric and saving…", generateWithProgress(window.mathUrl("/api/gen/draft/" + state.id + "/save"), {}), showSaved);
+        run(this, "Generating rubric and saving…",
+          generateWithProgress(window.mathUrl("/api/gen/draft/" + state.id + "/save"), {}), showSaved, function (error) {
+            if (!error.issues || !error.issues.some(isAssertionIssue)) return error.message;
+            updateStatus("checks", error.issues);
+            var otherIssues = stepIssues(error.issues);
+            if (!otherIssues.length) q("#gen-assertion-issues").scrollIntoView({ behavior: "smooth", block: "center" });
+            var message = IS_EN ? "Review Solution assertions before saving." : "请处理「解答断言」中的问题后再入库。";
+            return [message].concat(otherIssues.slice(0, 3)).join(" ");
+          });
       });
       syncBar("checks");
       updateStatus("checks", j.issues || []);
-      refreshStepGates(stepDraft, j.issues || []);
-      refreshStepGates(stepAnchors, j.issues || []);
+      refreshStepGates(stepDraft, j.issues, IS_EN ? "Statement checks passed" : "题面检查通过");
+      refreshStepGates(stepAnchors, j.issues);
       mathIn(stepChecks);
       stepChecks.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -676,9 +601,10 @@
       setEmptyLayout(false);
       updateStatus("saved", []);
       stepFollowup.innerHTML = head(4, "Follow-up (paper exam)") +
+        (j3.rubric_warning ? "<p role='status' class='course-notice'>" + escapeHtml(j3.rubric_warning) + "</p>" : "") +
         "<div class='preview-actions'><a class='btn primary' href='" + window.mathUrl("/generate?parent=") +
         encodeURIComponent(j3.id) + "'>" + (IS_EN ? "Design a Follow-up" : "设计 Follow-up") +
-        "</a><a class='btn ghost' href='" + escapeHtml(j3.url || "#") + "'>" +
+        "</a><a class='btn ghost' href='" + escapeHtml(j3.library_url || j3.url || "#") + "'>" +
         (IS_EN ? "Open saved question" : "打开已入库题目") + "</a></div>";
       stepFollowup.scrollIntoView({ behavior: "smooth", block: "start" });
       mathIn(stepFollowup);
@@ -690,6 +616,13 @@
       var suggest = q("#fu-suggest"), generate = q("#fu-generate");
       var options = q("#fu-options"), feedback = q("#fu-status");
       function field(name) { return q("[name='" + name + "']", designer); }
+      function followupInputs() {
+        var body = {};
+        ["lang", "relation", "relationship", "focus", "evidence", "opinion"].forEach(function (name) {
+          body[name] = field(name).value.trim();
+        });
+        return body;
+      }
       function requestFollowup(url, body, done) {
         suggest.disabled = generate.disabled = true;
         feedback.textContent = IS_EN ? "Working…" : "处理中…";
@@ -703,33 +636,31 @@
         });
       }
       suggest.addEventListener("click", function () {
-        requestFollowup(designer.dataset.options, {
-          opinion: field("opinion").value, lang: field("lang").value
-        }, function (data) {
+        requestFollowup(designer.dataset.options, followupInputs(), function (data) {
           options.replaceChildren();
           (data.options || []).forEach(function (plan) {
             var card = document.createElement("div");
             card.className = "gen-recommendation";
             card.innerHTML = "<strong>" + (plan.relation === "similar" ? "Similar" : "Follow-up") +
               "</strong><p>" + escapeHtml(plan.relationship) + "</p><p>" + escapeHtml(plan.capability) +
+              "</p><p><b>" + (IS_EN ? "Evidence" : "作答证据") + "</b> " + escapeHtml(plan.evidence || "") +
               "</p><button class='btn' type='button'>" + (IS_EN ? "Use this approach" : "采用这一方案") + "</button>";
             q("button", card).addEventListener("click", function () {
               field("relation").value = plan.relation;
               field("relationship").value = plan.relationship;
               field("focus").value = plan.capability;
+              field("evidence").value = plan.evidence || "";
               field("relationship").focus();
             });
             options.appendChild(card);
           });
           options.hidden = !options.children.length;
+          mathIn(options);
         });
       });
       generate.addEventListener("click", function () {
-        var body = {};
-        ["lang", "relation", "relationship", "focus", "opinion"].forEach(function (name) {
-          body[name] = field(name).value.trim();
-        });
-        if (!body.relationship && !body.focus && !body.opinion) {
+        var body = followupInputs();
+        if (!body.relationship && !body.focus && !body.evidence && !body.opinion) {
           feedback.textContent = IS_EN ? "Choose an approach or describe what to assess." : "请选择候选方案，或填写出题要求。";
           return;
         }
@@ -742,7 +673,11 @@
         escapeHtml((r && r.criterion) || "") + "</textarea>" +
         "<input type='number' min='0' step='0.5' data-fu-points value='" +
         escapeHtml(String(r && r.points != null ? r.points : "")) + "'>" +
-        "<button type='button' class='btn ghost' data-fu-remove='1'>×</button></div>";
+        "<button type='button' class='btn ghost' data-fu-remove='1'>×</button>" +
+        "<label>" + (IS_EN ? "Full credit" : "完整得分") + "<textarea data-fu-correct rows='2'>" +
+        escapeHtml((r && r.correct) || "") + "</textarea></label>" +
+        "<label>" + (IS_EN ? "Partial credit" : "部分得分") + "<textarea data-fu-partial rows='2'>" +
+        escapeHtml((r && r.partial) || "") + "</textarea></label></div>";
     }
 
     function collectFollowupBody() {
@@ -752,10 +687,15 @@
         delivery: ((q("[data-fu-field='delivery'] textarea", stepFollowup) || {}).value || "").trim(),
         solution: ((q("[data-fu-field='solution'] textarea", stepFollowup) || {}).value || "").trim(),
         rubric: qa(".fu-rub-row", stepFollowup).map(function (row) {
-          return {
+          var rule = {
             criterion: ((q("[data-fu-criterion]", row) || {}).value || "").trim(),
             points: Number((q("[data-fu-points]", row) || {}).value || 0)
           };
+          ["correct", "partial"].forEach(function (key) {
+            var value = q("[data-fu-" + key + "]", row).value.trim();
+            if (value) rule[key] = value;
+          });
+          return rule;
         }).filter(function (r) { return r.criterion; })
       };
     }
@@ -769,6 +709,7 @@
         "<p class='edit-note'>" + (saved ? "已保存。" : "Follow-up 已生成并保存为 draft。") +
         " 父题 " + escapeHtml(f.parent_code || "") +
         "，独立 follow-up 库，无 AI 交互，学生看不到原题。双击渲染块可修改；改完保存。</p>" +
+        (j.review_html || "") +
         "<div class='edit-block'>" +
         "<label class='single-field'><span>Title</span><input id='fu-title' value='" +
         escapeHtml(f.title || "") + "'></label>" +
@@ -833,13 +774,14 @@
       var title = q("#edit-title");
       if (title) {
         body.title = title.value;
-        body.solution = (q("#edit-solution") || {}).value || "";
         body.delivery = (q("#edit-delivery") || {}).value || "";
-        var secs = qa("[data-section]", stepDraft);
-        if (secs.length) {
-          body.statement = secs.map(function (x) { return x.value.replace(/^\s+|\s+$/g, ""); })
-            .filter(Boolean).join("\n\n");
-        }
+        ["statement", "solution"].forEach(function (key) {
+          var parts = qa("[data-draft-text='" + key + "']", stepDraft);
+          // Automatic grouping is a view. Only write back text the teacher edited.
+          if (parts.some(function (part) { return part.value !== part.defaultValue; })) {
+            body[key] = parts.map(function (part) { return part.value.trim(); }).filter(Boolean).join("\n\n");
+          }
+        });
       }
       var aanchors = qa("[data-anchor-key]", stepAnchors);
       if (!stepAnchors.hidden) {
@@ -888,10 +830,11 @@
           var issues = j2.issues || [];
           if (msg) msg.textContent = issues.length ? "Saved with " + issues.length + " issue(s)." : "Saved.";
           if (note) {
-            note.hidden = !issues.length;
-            if (issues.length) {
+            var localIssues = stepIssues(issues);
+            note.hidden = !localIssues.length;
+            if (localIssues.length) {
               note.innerHTML = "<b>Machine checks still need attention:</b><ul>" +
-                issues.map(function (x) { return "<li>" + escapeHtml(x) + "</li>"; }).join("") + "</ul>";
+                localIssues.map(function (x) { return "<li>" + escapeHtml(x) + "</li>"; }).join("") + "</ul>";
             }
           }
           state.last = j2;
@@ -1243,32 +1186,6 @@
     if (initialDraft) resumeDraft(initialDraft);
     else setEmptyLayout(true);
   }
-
-  // ---------- 题目页操作 ----------
-  qa("[data-action]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var id = b.getAttribute("data-id");
-      var action = b.getAttribute("data-action");
-      if (action === "status") {
-        fetch(window.mathUrl("/api/questions/" + id + "/status"), {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: b.getAttribute("data-status") })
-        }).then(function (r) { return r.json(); }).then(function (j) {
-          if (j.error) throw new Error(j.error);
-          window.location.reload();
-        }).catch(function (e) { alert(e.message); });
-      } else if (action === "delete") {
-        askConfirm("确定删除这道题？", {okText: IS_EN ? "Delete" : "删除", danger: true}).then(function (ok) {
-          if (!ok) return;
-          fetch(window.mathUrl("/api/questions/" + id + "/delete"), { method: "POST" })
-            .then(function (r) { return r.json(); }).then(function (j) {
-              if (j.error) throw new Error(j.error);
-              window.location.href = window.mathUrl("/");
-            }).catch(function (e) { alert(e.message); });
-        });
-      }
-    });
-  });
 
   function escapeHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {

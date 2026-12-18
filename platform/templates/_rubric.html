@@ -1,0 +1,26 @@
+{% macro breakdown(q) %}
+<div class="rubric-breakdown">
+  <span>{{ 'Written answer' if EN else '正文' }} <b>{{ '%g'|format(q.answer_points or 0) }}</b></span>
+  <span>{{ 'Anchors' if EN else '锚点' }} <b>{{ '%g'|format(q.anchor_points or 0) }}</b></span>
+  <span>{{ 'Interaction' if EN else '交互' }} <b>{{ '%g'|format(q.interaction_points or 0) }}</b></span>
+</div>
+{% endmacro %}
+{% macro rubric_rows(rows) %}
+<ol class="rubric-rows">
+{% for row in rows %}
+  <li><div class="rubric-row-head"><strong class="math-text">{{ row.label or row.criterion }}</strong><span>{{ row.points }} {{ 'pts' if EN else '分' }}</span></div>
+  {% if row.correct %}<p class="math-text"><b>{{ 'Full credit' if EN else '完整得分' }}</b> {{ row.correct }}</p>{% endif %}
+  {% if row.partial %}<p class="math-text"><b>{{ 'Partial credit' if EN else '部分得分' }}</b> {{ row.partial }}</p>{% endif %}</li>
+{% endfor %}
+</ol>
+{% endmacro %}
+{% macro manual_rules(rows) %}
+{% if rows %}
+<details class="manual-rules"><summary>人工判断锚点（计入锚点分）</summary>
+{% for row in rows %}
+<p class="math-text"><strong>{{ row.key }}</strong> {{ row.correct }} {{ row.partial }}</p>
+{% endfor %}
+</details>
+{% endif %}
+{% endmacro %}
+

@@ -5,12 +5,14 @@
 """
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import json
 import sqlite3
+import secrets
+import os
 import time
 import uuid
-from pathlib import Path
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -22,6 +24,18 @@ ANSWERS = DATA / "answers"
 
 class RevisionConflict(RuntimeError):
     """教师写评分时发现当前提交版本已变化。"""
+
+FEDERATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS federation_identity_map (
+    issuer TEXT NOT NULL,
+    identity_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('student','teacher')),
+    local_account_id TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (issuer, identity_id, role),
+    UNIQUE (role, local_account_id)
+);
+"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS students (
@@ -284,9 +298,10 @@ def conn() -> sqlite3.Connection:
 
 
 def init() -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.executescript(SCHEMA)
+        if os.environ.get("MATH_SSO_CLIENT_SECRET"):
+            c.executescript(FEDERATION_SCHEMA)
         cols = {r[1] for r in c.execute("PRAGMA table_info(submissions)").fetchall()}
         if "auto_score" not in cols:
             c.execute("ALTER TABLE submissions ADD COLUMN auto_score REAL NOT NULL DEFAULT 0")
@@ -326,6 +341,13 @@ def init() -> None:
         if "assignment_id" not in acols:
             c.execute("ALTER TABLE attempts ADD COLUMN assignment_id TEXT NOT NULL DEFAULT ''")
             c.execute("UPDATE attempts SET assignment_id = COALESCE(paper_id, '')")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_attempt_scope"
+                  " ON attempts(student_id, assignment_id, question_id)")
+        c.execute("UPDATE attempts SET locked=1 WHERE locked=0 AND assignment_id<>''"
+                  " AND student_id NOT GLOB '__tryout__:*'"
+                  " AND EXISTS (SELECT 1 FROM assignment_items i"
+                  " WHERE i.assignment_id=attempts.assignment_id AND i.question_id=attempts.question_id)"
+                  " AND EXISTS (SELECT 1 FROM submissions s WHERE s.attempt_id=attempts.id)")
         # 作业复核：教师对 AI 判定的复核结论（作答分可改）
         if "answer_points" not in gcols:
             c.execute("ALTER TABLE grades ADD COLUMN answer_points REAL")
@@ -334,8 +356,6 @@ def init() -> None:
         if "review_comment" not in gcols:
             c.execute("ALTER TABLE grades ADD COLUMN review_comment TEXT NOT NULL DEFAULT ''")
         c.commit()
-    finally:
-        c.close()
     # 学生端“错题与复盘”只新增自己的表，幂等；不影响既有评分/提交 schema。
     try:
         import review_store
@@ -353,14 +373,11 @@ def ensure_student(external_id: str) -> dict:
     external_id = (external_id or "").strip()[:32]
     if not external_id:
         raise ValueError("empty student id")
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
         student = _ensure_student(c, external_id)
         c.commit()
         return dict(student)
-    finally:
-        c.close()
 
 
 def _ensure_student(c, external_id):
@@ -374,8 +391,7 @@ def _ensure_student(c, external_id):
 
 
 def authenticate_student(external_id: str, password: str, demo: bool = False) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         row = c.execute("SELECT s.id, s.external_id, p.password_hash, p.session_key FROM students s"
                         " LEFT JOIN student_credentials p ON p.student_id=s.id WHERE s.external_id=?",
                         (external_id,)).fetchone()
@@ -392,13 +408,10 @@ def authenticate_student(external_id: str, password: str, demo: bool = False) ->
             return None
         c.commit()
         return {"id": student["id"], "external_id": student["external_id"], "session_key": ""}
-    finally:
-        c.close()
 
 
 def valid_student_session(student_id: str, session_key: str, demo: bool) -> bool:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         row = c.execute("SELECT p.session_key FROM students s LEFT JOIN student_credentials p ON p.student_id=s.id"
                         " WHERE s.id=?", (student_id,)).fetchone()
         if not row:
@@ -406,14 +419,11 @@ def valid_student_session(student_id: str, session_key: str, demo: bool) -> bool
         if row["session_key"]:
             return row["session_key"] == session_key
         return demo and not session_key
-    finally:
-        c.close()
 
 
 def issue_student_credentials(password_hashes: dict[str, str], *, reset=False) -> None:
     """Provision against existing student identities and invalidate sessions on reset."""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
         for external_id, password_hash in password_hashes.items():
             student = _ensure_student(c, external_id)
@@ -425,17 +435,12 @@ def issue_student_credentials(password_hashes: dict[str, str], *, reset=False) -
                       " ON CONFLICT(student_id) DO UPDATE SET password_hash=excluded.password_hash,"
                       " session_key=excluded.session_key", (sid, password_hash, uuid.uuid4().hex))
         c.commit()
-    finally:
-        c.close()
 
 
 def get_student(sid: str) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM students WHERE id=?", (sid,)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
 
 
 # ---------------------------------------------------------------- 教师账号
@@ -445,8 +450,7 @@ def create_teacher(username: str, password: str, display_name: str = "") -> dict
     password = password or ""
     if not username or not password:
         raise ValueError("empty teacher username/password")
-    c = conn()
-    try:
+    with closing(conn()) as c:
         tid = _id("tea")
         c.execute("INSERT INTO teachers(id, username, password_hash, display_name, created_at)"
                   " VALUES(?,?,?,?,?)",
@@ -455,32 +459,24 @@ def create_teacher(username: str, password: str, display_name: str = "") -> dict
         c.commit()
         return dict(c.execute("SELECT id, username, display_name, created_at"
                               " FROM teachers WHERE id=?", (tid,)).fetchone())
-    finally:
-        c.close()
 
 
 def ensure_default_teacher(username: str = "teacher1", *, password: str) -> dict:
     """首次启动建 teacher1；已有账号时绝不再写密码。"""
     username = (username or "").strip().lower()
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT id, username, display_name, created_at"
                       " FROM teachers WHERE username=?", (username,)).fetchone()
-    finally:
-        c.close()
     if r:
         return dict(r)
     try:
         return create_teacher(username, password, username)
     except sqlite3.IntegrityError:
         # 另一个进程刚好建过了
-        c = conn()
-        try:
+        with closing(conn()) as c:
             r = c.execute("SELECT id, username, display_name, created_at"
                           " FROM teachers WHERE username=?", (username,)).fetchone()
             return dict(r) if r else {}
-        finally:
-            c.close()
 
 
 def authenticate_teacher(username: str, password: str) -> dict | None:
@@ -488,36 +484,114 @@ def authenticate_teacher(username: str, password: str) -> dict | None:
     username = (username or "").strip().lower()
     if not username or not password:
         return None
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM teachers WHERE username=?", (username,)).fetchone()
         if not r or not check_password_hash(r["password_hash"], password):
             return None
         c.execute("UPDATE teachers SET last_login_at=? WHERE id=?", (now(), r["id"]))
         c.commit()
         return {k: r[k] for k in ("id", "username", "display_name", "created_at")}
-    finally:
-        c.close()
 
 
 def get_teacher_by_username(username: str) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT id, username, display_name, created_at, last_login_at"
                       " FROM teachers WHERE username=?", ((username or "").strip().lower(),)).fetchone()
         return dict(r) if r else None
+
+
+class PublicationClosed(RuntimeError):
+    pass
+
+
+def _require_publication(db, attempt):
+    from library_store import allowed
+    if not attempt or not allowed(attempt["question_id"], attempt["assignment_id"],
+                                  attempt["student_id"], db=db):
+        raise PublicationClosed()
+
+
+def get_student_by_id(student_id: str) -> dict | None:
+    with closing(conn()) as c:
+        row = c.execute(
+            "SELECT s.id, s.external_id, p.session_key FROM students s "
+            "LEFT JOIN student_credentials p ON p.student_id=s.id WHERE s.id=?",
+            (student_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def get_teacher_by_id(teacher_id: str) -> dict | None:
+    with closing(conn()) as c:
+        row = c.execute(
+            "SELECT id, username, display_name, created_at, last_login_at FROM teachers WHERE id=?",
+            (teacher_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def bind_federated_identity(issuer: str, identity_id: str, role: str, local_account_id: str,
+                            *, provision_sso_session: bool = False) -> bool:
+    """Bind a trusted shared identity to one existing Math account; never creates/merges accounts."""
+    issuer, identity_id = (issuer or "").strip(), (identity_id or "").strip()
+    local_account_id = (local_account_id or "").strip()
+    if not issuer or not identity_id or not local_account_id or role not in {"student", "teacher"} \
+            or (provision_sso_session and role != "student"):
+        return False
+    c = conn()
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        table = "students" if role == "student" else "teachers"
+        if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (local_account_id,)).fetchone():
+            c.rollback()
+            return False
+        existing = c.execute(
+            "SELECT local_account_id FROM federation_identity_map WHERE issuer=? AND identity_id=? AND role=?",
+            (issuer, identity_id, role),
+        ).fetchone()
+        if existing and existing["local_account_id"] != local_account_id:
+            c.rollback()
+            return False
+        if not existing:
+            c.execute(
+                "INSERT INTO federation_identity_map VALUES (?,?,?,?,?)",
+                (issuer, identity_id, role, local_account_id, now()),
+            )
+        if provision_sso_session and not c.execute(
+                "SELECT 1 FROM student_credentials WHERE student_id=?", (local_account_id,)).fetchone():
+            # Only generate a key for an existing account; no usable local password is shared.
+            c.execute("INSERT INTO student_credentials(student_id,password_hash,session_key) VALUES(?,?,?)",
+                      (local_account_id, generate_password_hash(secrets.token_urlsafe(32)), uuid.uuid4().hex))
+        c.commit()
+        return True
+    except sqlite3.IntegrityError:
+        c.rollback()
+        return False
     finally:
         c.close()
 
 
-def open_attempt(student_id: str, assignment_id: str, question_id: str) -> dict:
-    """同一学生在同一道题上只有一份作答：作业里做的和练习里做的是同一份。"""
-    c = conn()
-    try:
+def federated_account(issuer: str, identity_id: str, role: str) -> str | None:
+    with closing(conn()) as c:
+        row = c.execute(
+            "SELECT local_account_id FROM federation_identity_map WHERE issuer=? AND identity_id=? AND role=?",
+            ((issuer or "").strip(), (identity_id or "").strip(), role),
+        ).fetchone()
+        return row["local_account_id"] if row else None
+
+
+def open_attempt(student_id: str, assignment_id: str, question_id: str, *,
+                 publication_required=False) -> dict:
+    """复用同一作业内的草稿，空作业 ID 表示独立练习。"""
+    with closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
+        if publication_required:
+            _require_publication(c, {"question_id": question_id, "assignment_id": assignment_id,
+                                     "student_id": student_id})
         r = c.execute(
-            "SELECT * FROM attempts WHERE student_id=? AND question_id=?"
-            " ORDER BY started_at DESC LIMIT 1", (student_id, question_id)).fetchone()
+            "SELECT * FROM attempts WHERE student_id=? AND assignment_id=? AND question_id=?"
+            " ORDER BY submitted_at IS NOT NULL DESC, started_at DESC LIMIT 1",
+            (student_id, assignment_id, question_id)).fetchone()
         if r:
             return dict(r)
         aid = _id("at")
@@ -526,57 +600,44 @@ def open_attempt(student_id: str, assignment_id: str, question_id: str) -> dict:
                   (aid, student_id, assignment_id, question_id, now()))
         c.commit()
         a = dict(c.execute("SELECT * FROM attempts WHERE id=?", (aid,)).fetchone())
-    finally:
-        c.close()
     log_event(aid, "START_TASK", {"assignment": assignment_id, "question": question_id})
     return a
 
 
 def get_attempt(aid: str) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM attempts WHERE id=?", (aid,)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
 
 
-def attempt_states(student_id: str, question_ids: list[str]) -> dict:
+def attempt_states(student_id: str, question_ids: list[str], assignment_id: str = "") -> dict:
     """学生在若干题上的状态：{qid: {attempt_id, status, submitted_at}}（作业页用）。"""
     if not question_ids:
         return {}
-    c = conn()
-    try:
+    with closing(conn()) as c:
         marks = ",".join("?" * len(question_ids))
         rows = c.execute(
             f"SELECT id, question_id, status, submitted_at, locked FROM attempts"
-            f" WHERE student_id=? AND question_id IN ({marks})", (student_id, *question_ids)).fetchall()
+            f" WHERE student_id=? AND assignment_id=? AND question_id IN ({marks})"
+            " ORDER BY submitted_at IS NOT NULL, started_at", (student_id, assignment_id, *question_ids)).fetchall()
         return {r["question_id"]: {"attempt_id": r["id"], "status": r["status"],
                                    "submitted_at": r["submitted_at"], "locked": r["locked"]}
                 for r in rows}
-    finally:
-        c.close()
 
 
 def paper_attempts(paper_id: str) -> list[dict]:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         rows = c.execute(
             "SELECT a.*, s.external_id, s.anon FROM attempts a JOIN students s ON s.id=a.student_id"
             " WHERE a.paper_id=? ORDER BY a.started_at", (paper_id,)).fetchall()
         return [dict(r) for r in rows]
-    finally:
-        c.close()
 
 
 # ---------------------------------------------------------------- 事件
 def log_event(attempt_id: str, etype: str, payload: dict | None = None, version: str = "") -> str:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         row = _insert_event(c, attempt_id, etype, payload, version)
         c.commit()
-    finally:
-        c.close()
     _mirror_event(row)
     return row["event_id"]
 
@@ -616,50 +677,43 @@ def _snapshot_view(row) -> dict:
 
 
 def last_snapshot(attempt_id: str) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM snapshots WHERE attempt_id=? AND kind != 'after_ai' ORDER BY id DESC LIMIT 1",
                       (attempt_id,)).fetchone()
         return _snapshot_view(r) if r else None
-    finally:
-        c.close()
 
 
 def first_snapshot(attempt_id: str, kind: str) -> dict | None:
     """某类快照的第一条（例如第一次提问前的稿子）。"""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM snapshots WHERE attempt_id=? AND kind=? ORDER BY id LIMIT 1",
                       (attempt_id, kind)).fetchone()
         return _snapshot_view(r) if r else None
-    finally:
-        c.close()
 
 
 def snapshots_of(attempt_id: str) -> list[dict]:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         return [dict(r) for r in c.execute(
             "SELECT id, ts, kind, text FROM snapshots WHERE attempt_id=? ORDER BY id",
             (attempt_id,))]
-    finally:
-        c.close()
 
 
 def add_snapshot(attempt_id: str, kind: str, blocks: dict, text: str,
-                 force: bool = False, *, anchors: dict | None = None) -> int | None:
+                 force: bool = False, *, anchors: dict | None = None, respect_lock: bool = False,
+                 publication_required=False) -> int | None:
     """保存快照。
 
     第 5 个位置参数仍是 force，保持旧调用语义；anchors 只能按关键字传。
     """
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
+        if publication_required:
+            _require_publication(c, c.execute("SELECT * FROM attempts WHERE id=?", (attempt_id,)).fetchone())
+        if respect_lock and c.execute("SELECT 1 FROM attempts WHERE id=? AND locked=1", (attempt_id,)).fetchone():
+            raise AlreadySubmitted(attempt_id)
         sid = _insert_snapshot(c, attempt_id, kind, blocks, text, anchors, force)
         c.commit()
         return sid
-    finally:
-        c.close()
 
 
 def _insert_snapshot(c, attempt_id, kind, blocks, text, anchors, force=False):
@@ -692,22 +746,16 @@ def _insert_snapshot(c, attempt_id, kind, blocks, text, anchors, force=False):
 
 
 def snapshot_count(attempt_id: str) -> int:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         return int(c.execute("SELECT COUNT(*) FROM snapshots WHERE attempt_id=?", (attempt_id,)).fetchone()[0])
-    finally:
-        c.close()
 
 
 # ---------------------------------------------------------------- 对话
 def add_message(attempt_id: str, role: str, content: str, meta: dict | None = None) -> int:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         mid = _insert_message(c, attempt_id, role, content, meta or {})
         c.commit()
         return mid
-    finally:
-        c.close()
 
 
 def _insert_message(c, attempt_id, role, content, meta):
@@ -722,15 +770,17 @@ def _insert_message(c, attempt_id, role, content, meta):
     return int(cur.lastrowid)
 
 
-def record_tutor_ask(attempt_id, message, blocks, text, anchors, scope, limit, after_reply):
+def record_tutor_ask(attempt_id, message, blocks, text, anchors, scope, limit, after_reply, *,
+                     publication_required=False):
     """Bind each accepted question to its exact draft in the same write."""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
         history = [dict(r) for r in c.execute(
             "SELECT * FROM messages WHERE attempt_id=? ORDER BY seq", (attempt_id,))]
         asked = sum(m["role"] == "user" for m in history)
-        row = c.execute("SELECT locked FROM attempts WHERE id=?", (attempt_id,)).fetchone()
+        row = c.execute("SELECT * FROM attempts WHERE id=?", (attempt_id,)).fetchone()
+        if publication_required:
+            _require_publication(c, row)
         if not row or row["locked"]:
             raise RevisionConflict("attempt is locked")
         if asked >= limit:
@@ -742,15 +792,12 @@ def record_tutor_ask(attempt_id, message, blocks, text, anchors, scope, limit, a
             "snapshot_id": snid, "scope": scope, "after_reply_id": after_reply,
         })
         c.commit()
-    finally:
-        c.close()
     _mirror_event(event)
     return asked + 1, mid, history
 
 
 def record_tutor_reply(attempt_id, user_message_id, result):
-    c = conn()
-    try:
+    with closing(conn()) as c:
         mid = _insert_message(c, attempt_id, "assistant", result["text"], result)
         event = _insert_event(c, attempt_id, "AI_REPLY", {
             "level": result["level"], "model": result["model"],
@@ -759,16 +806,13 @@ def record_tutor_reply(attempt_id, user_message_id, result):
             "error": result.get("error") or "", "stub": bool(result.get("stub")),
         })
         c.commit()
-    finally:
-        c.close()
     _mirror_event(event)
     return mid
 
 
 def record_tutor_seen(attempt_id, reply_id, blocks, text, anchors, after_reply):
     """Save the draft when this reply was first displayed in the work page."""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
         reply = c.execute("SELECT id FROM messages WHERE attempt_id=? AND id=? AND role='assistant'",
                           (attempt_id, reply_id)).fetchone()
@@ -784,16 +828,13 @@ def record_tutor_seen(attempt_id, reply_id, blocks, text, anchors, after_reply):
             "message_id": reply_id, "snapshot_id": snid, "after_reply_id": after_reply,
         })
         c.commit()
-    finally:
-        c.close()
     _mirror_event(event)
     return snid
 
 
 def tutor_visibility(attempt_id: str) -> dict:
     """Restore the most recent visible and still-unobserved reply on page reload."""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         seen = set()
         last_seen = None
         latest_reply = None
@@ -809,16 +850,13 @@ def tutor_visibility(attempt_id: str) -> dict:
                    and not latest_reply.get("stub") and not latest_reply.get("error") else None)
         return {"last_seen_reply": last_seen,
                 "pending_reply": pending if pending not in seen else None}
-    finally:
-        c.close()
 
 
 def tutor_references(attempt_id: str) -> list[dict]:
     """Read student-facing references from the existing Tutor round events."""
     from tutor_evidence import selection_reference
 
-    c = conn()
-    try:
+    with closing(conn()) as c:
         asks, out = {}, []
         for row in c.execute("SELECT type, payload FROM events WHERE attempt_id=?"
                              " AND type IN ('ASK_AI','AI_REPLY') ORDER BY seq", (attempt_id,)):
@@ -837,28 +875,20 @@ def tutor_references(attempt_id: str) -> list[dict]:
                 if reference:
                     out.append(reference)
         return out
-    finally:
-        c.close()
 
 
 def messages(attempt_id: str) -> list[dict]:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM messages WHERE attempt_id=? ORDER BY seq", (attempt_id,)).fetchall()]
-    finally:
-        c.close()
 
 
 def last_tutor_hint_level(attempt_id: str, message: dict) -> int | None:
     """Only a previous hint can raise the next hint's disclosure level."""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         row = c.execute(
             "SELECT payload FROM events WHERE attempt_id=? AND type='AI_REPLY' ORDER BY seq DESC LIMIT 1",
             (attempt_id,)).fetchone()
-    finally:
-        c.close()
     if not row:
         return None
     event = json.loads(row["payload"])
@@ -869,12 +899,17 @@ def last_tutor_hint_level(attempt_id: str, message: dict) -> int | None:
 
 
 # ---------------------------------------------------------------- 提交
+class AlreadySubmitted(Exception):
+    pass
+
+
 def save_submission(attempt_id: str, blocks: dict, anchors: dict, text: str,
                     verdict: dict, missing: list[str], auto_score: float = 0,
                     lock: bool = True, question: dict | None = None,
                     rubric: dict | None = None, rubric_version: str = "",
                     rubric_hash: str = "", checks: dict | None = None,
-                    policy: dict | None = None) -> str:
+                    policy: dict | None = None, *, with_snapshot: bool = False,
+                    publication_required=False) -> str | tuple[str, int]:
     """交卷并冻结一份 revision。返回 revision id。
 
     重交不会覆盖旧 revision；旧批改任务标记 stale，旧教师分因 revision 不符自然失效。
@@ -894,6 +929,17 @@ def save_submission(attempt_id: str, blocks: dict, anchors: dict, text: str,
     c = conn()
     try:
         c.execute("BEGIN IMMEDIATE")
+        attempt = c.execute("SELECT * FROM attempts WHERE id=?", (attempt_id,)).fetchone()
+        if publication_required:
+            _require_publication(c, attempt)
+        if not attempt or attempt["locked"] or (
+            lock and attempt["assignment_id"] and c.execute(
+                "SELECT 1 FROM attempts a JOIN submissions s ON s.attempt_id=a.id"
+                " WHERE a.student_id=? AND a.assignment_id=? AND a.question_id=?",
+                (attempt["student_id"], attempt["assignment_id"], attempt["question_id"])).fetchone()
+        ):
+            raise AlreadySubmitted(attempt_id)
+        snapshot_id = _insert_snapshot(c, attempt_id, "final", blocks, text, anchors, True) if with_snapshot else None
         seq = int(c.execute("SELECT COALESCE(MAX(seq),0)+1 FROM submission_revisions"
                             " WHERE attempt_id=?", (attempt_id,)).fetchone()[0])
         c.execute(
@@ -930,12 +976,11 @@ def save_submission(attempt_id: str, blocks: dict, anchors: dict, text: str,
         raise
     finally:
         c.close()
-    return rev_id
+    return (rev_id, snapshot_id) if with_snapshot else rev_id
 
 
 def get_submission(attempt_id: str) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM submissions WHERE attempt_id=?", (attempt_id,)).fetchone()
         if not r:
             return None
@@ -946,29 +991,21 @@ def get_submission(attempt_id: str) -> dict | None:
             except Exception:
                 d[k] = {} if k in ("blocks", "anchors", "verdict") else []
         return d
-    finally:
-        c.close()
 
 
 def latest_revision(attempt_id: str) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM submission_revisions WHERE attempt_id=?"
                       " ORDER BY seq DESC LIMIT 1", (attempt_id,)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
 
 
 def get_revision(rev_id: str) -> dict | None:
     if not rev_id:
         return None
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM submission_revisions WHERE id=?", (rev_id,)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
 
 
 def ensure_revision(attempt_id: str, question: dict | None = None,
@@ -994,8 +1031,7 @@ def ensure_revision(attempt_id: str, question: dict | None = None,
     q_raw = json.dumps(q, ensure_ascii=False, sort_keys=True)
     q_hash = hashlib.sha256(("question:" + q_raw).encode("utf-8")).hexdigest()[:16]
     rid = _id("rev")
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute(
             "INSERT INTO submission_revisions(id, attempt_id, seq, created_at, question_id,"
             " question_code, question_hash, content_hash, rubric_version, rubric_hash,"
@@ -1014,8 +1050,6 @@ def ensure_revision(attempt_id: str, question: dict | None = None,
              json.dumps(checks, ensure_ascii=False), float(sub.get("auto_score") or 0)))
         c.execute("UPDATE submissions SET revision_id=? WHERE attempt_id=?", (rid, attempt_id))
         c.commit()
-    finally:
-        c.close()
     return rid
 
 
@@ -1026,8 +1060,7 @@ def add_ai_run(attempt_id: str, revision_id: str, status: str, items: list,
                accepted: bool = True) -> str:
     """追加一条 AI 结果；绝不覆盖历史。队列发布走 accepted=True 的原子函数。"""
     rid = _id("airun")
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute(
             "INSERT INTO ai_review_runs(id, attempt_id, revision_id, created_at, status, model,"
             " prompt_version, rubric_version, rubric_hash, body_score, summary, items_json, raw, error,"
@@ -1038,56 +1071,34 @@ def add_ai_run(attempt_id: str, revision_id: str, status: str, items: list,
              (raw or "")[:12000], (error or "")[:1000], job_id or "", lease_token or "",
              1 if accepted else 0))
         c.commit()
-    finally:
-        c.close()
     return rid
 
 
-def latest_ai_run(revision_id: str, accepted_only: bool = True) -> dict | None:
+def latest_ai_run(revision_id: str, *, accepted_only: bool = False) -> dict | None:
+    """Default includes rejected runs for the teacher audit. Filter only on explicit request."""
     if not revision_id:
         return None
-    c = conn()
-    try:
+    with closing(conn()) as c:
         where = " AND accepted=1" if accepted_only else ""
         r = c.execute("SELECT * FROM ai_review_runs WHERE revision_id=?" + where +
                       " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
-
-
-def latest_ai_run(revision_id: str) -> dict | None:
-    if not revision_id:
-        return None
-    c = conn()
-    try:
-        r = c.execute("SELECT * FROM ai_review_runs WHERE revision_id=?"
-                      " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
-        return dict(r) if r else None
-    finally:
-        c.close()
 
 
 def ai_runs(revision_id: str) -> list[dict]:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM ai_review_runs WHERE revision_id=? ORDER BY created_at",
             (revision_id,)).fetchall()]
-    finally:
-        c.close()
 
 
 def item_grade_map(revision_id: str, kinds: tuple[str, ...] = ("answer", "manual")) -> dict[str, dict]:
     if not revision_id:
         return {}
-    c = conn()
-    try:
+    with closing(conn()) as c:
         rows = c.execute("SELECT * FROM item_grades WHERE revision_id=?",
                          (revision_id,)).fetchall()
         return {str(r["item_id"]): dict(r) for r in rows if r["kind"] in kinds}
-    finally:
-        c.close()
 
 
 def set_item_grade(revision_id: str, kind: str, item_id: str, verdict: str,
@@ -1118,31 +1129,24 @@ def set_item_grade(revision_id: str, kind: str, item_id: str, verdict: str,
 
 
 def clear_item_grade(revision_id: str, kind: str, item_id: str) -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("DELETE FROM item_grades WHERE revision_id=? AND kind=? AND item_id=?",
                   (revision_id, kind, item_id))
         c.commit()
-    finally:
-        c.close()
 
 
 def get_teacher_review(revision_id: str) -> dict | None:
     if not revision_id:
         return None
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM teacher_reviews WHERE revision_id=?",
                       (revision_id,)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
 
 
 def set_teacher_review(revision_id: str, status: str, comment: str,
                        answer_points, grader: str, superseded: int = 0) -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute(
             "INSERT INTO teacher_reviews(revision_id, status, comment, answer_points, grader, ts, superseded)"
             " VALUES(?,?,?,?,?,?,?) ON CONFLICT(revision_id) DO UPDATE SET status=excluded.status,"
@@ -1151,8 +1155,6 @@ def set_teacher_review(revision_id: str, status: str, comment: str,
             (revision_id, status, (comment or "")[:500], answer_points, grader or "",
              now(), int(superseded)))
         c.commit()
-    finally:
-        c.close()
 
 
 def invalidate_review_confirmation(attempt_id: str) -> None:
@@ -1160,75 +1162,110 @@ def invalidate_review_confirmation(attempt_id: str) -> None:
     rev = latest_revision(attempt_id) or {}
     rid = rev.get("id") or ""
     if rid:
-        c = conn()
-        try:
+        with closing(conn()) as c:
             c.execute("UPDATE teacher_reviews SET status='', superseded=1, ts=? WHERE revision_id=?",
                       (now(), rid))
             c.execute("UPDATE grades SET review_status='' WHERE attempt_id=? AND"
                       " (revision_id=? OR revision_id='')", (attempt_id, rid))
             c.commit()
-        finally:
-            c.close()
 
 
 def latest_job_for_revision(revision_id: str) -> dict | None:
     if not revision_id:
         return None
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM grading_jobs WHERE revision_id=?"
                       " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
 
 
-# ---------------------------------------------------------------- 记忆库
+# ---------------------------------------------------------------- 学生核对助教回复
+# A check note is a student's interpretation, never a grade or a helpfulness vote.
+def tutor_notes(attempt_id, *, as_of=None):
+    with closing(conn()) as c:
+        return _tutor_notes(c, attempt_id, as_of)
+
+
+def _tutor_notes(c, aid, as_of=None):
+    notes = {}
+    for row in c.execute("SELECT event_id, ts, payload FROM events"
+                         " WHERE attempt_id=? AND type='TUTOR_CHECK_NOTE' ORDER BY seq", (aid,)):
+        if as_of is not None and row["ts"] > as_of:
+            continue
+        data = json.loads(row["payload"])
+        notes[data["message_id"]] = dict(data, version=row["event_id"], ts=row["ts"])
+    return notes
+
+
+def save_tutor_note(aid, mid, judgment, reason, run_id, version, *, publication_required):
+    """Pin only explicitly saved evidence. Serialize with submit and reject stale tabs."""
+    with closing(conn()) as c:
+        c.execute("BEGIN IMMEDIATE")
+        attempt = c.execute("SELECT * FROM attempts WHERE id=?", (aid,)).fetchone()
+        if publication_required:
+            _require_publication(c, attempt)
+        if not attempt or attempt["locked"]:
+            raise AlreadySubmitted(aid)
+        reply = c.execute("SELECT model FROM messages WHERE attempt_id=? AND id=? AND role='assistant'",
+                          (aid, mid)).fetchone()
+        if not reply or reply["model"] == "stub" or "(error)" in (reply["model"] or ""):
+            raise ValueError("reply")
+        for row in c.execute("SELECT payload FROM events WHERE attempt_id=? AND type='AI_REPLY'", (aid,)):
+            meta = json.loads(row["payload"])
+            if meta.get("message_id") == mid and (meta.get("error") or meta.get("stub")):
+                raise ValueError("reply")
+        run = None
+        if run_id is not None:
+            # Use the exact historical run, including failed attempts. Never rerun a graded card here.
+            record = c.execute("SELECT id, check_id, ts, ok, detail FROM check_runs"
+                               " WHERE attempt_id=? AND id=?", (aid, run_id)).fetchone()
+            if record is None:
+                raise ValueError("run")
+            run = dict(record)
+        note = dict(message_id=mid, judgment=judgment, reason=reason, run=run)
+        old = _tutor_notes(c, aid).get(mid, {})
+        if old and all(old[k] == v for k, v in note.items()):
+            return old  # idempotent retry after a lost response
+        if old.get("version", "") != version:
+            raise RevisionConflict("stale check note")
+        event = _insert_event(c, aid, "TUTOR_CHECK_NOTE", note)
+        c.commit()
+    _mirror_event(event)
+    return dict(note, version=event["event_id"], ts=event["ts"])
+
+
 # ---------------------------------------------------------------- 回复处置（B 层）
 def set_disposition(attempt_id: str, message_id: int, action: str) -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("INSERT INTO dispositions(attempt_id, message_id, action, ts) VALUES(?,?,?,?)"
                   " ON CONFLICT(attempt_id, message_id) DO UPDATE SET action=excluded.action,"
                   " ts=excluded.ts", (attempt_id, int(message_id), action, now()))
         c.commit()
-    finally:
-        c.close()
 
 
 def dispositions(attempt_id: str) -> dict:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         return {int(r["message_id"]): r["action"] for r in c.execute(
             "SELECT message_id, action FROM dispositions WHERE attempt_id=?", (attempt_id,))}
-    finally:
-        c.close()
 
 
 def message_belongs(attempt_id: str, message_id: int) -> dict | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM messages WHERE id=? AND attempt_id=?",
                       (int(message_id), attempt_id)).fetchone()
         return dict(r) if r else None
-    finally:
-        c.close()
 
 
 # ---------------------------------------------------------------- 学生自接模型
 def get_ai(student_id: str) -> dict:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM student_ai WHERE student_id=?", (student_id,)).fetchone()
         return dict(r) if r else {}
-    finally:
-        c.close()
 
 
 def set_ai(student_id: str, base_url: str, api_key: str, model: str,
            gen_model: str = "", review_model: str = "") -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("INSERT INTO student_ai(student_id, base_url, api_key, model, gen_model,"
                   " review_model, updated_at) VALUES(?,?,?,?,?,?,?)"
                   " ON CONFLICT(student_id) DO UPDATE SET base_url=excluded.base_url,"
@@ -1237,34 +1274,25 @@ def set_ai(student_id: str, base_url: str, api_key: str, model: str,
                   (student_id, base_url.strip(), api_key.strip(), model.strip(),
                    gen_model.strip(), review_model.strip(), now()))
         c.commit()
-    finally:
-        c.close()
 
 
 def clear_ai(student_id: str) -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("DELETE FROM student_ai WHERE student_id=?", (student_id,))
         c.commit()
-    finally:
-        c.close()
 
 
 # ---------------------------------------------------------------- 教师出题模型
 def get_teacher_ai(scope: str = "default") -> dict:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM teacher_ai WHERE scope=?", (scope or "default",)).fetchone()
         return dict(r) if r else {}
-    finally:
-        c.close()
 
 
 def set_teacher_ai(base_url: str, api_key: str, model: str,
                    gen_model: str = "", review_model: str = "",
                    scope: str = "default") -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("INSERT INTO teacher_ai(scope, base_url, api_key, model, gen_model,"
                   " review_model, updated_at) VALUES(?,?,?,?,?,?,?)"
                   " ON CONFLICT(scope) DO UPDATE SET base_url=excluded.base_url,"
@@ -1273,35 +1301,26 @@ def set_teacher_ai(base_url: str, api_key: str, model: str,
                   (scope or "default", base_url.strip(), api_key.strip(), model.strip(),
                    gen_model.strip(), review_model.strip(), now()))
         c.commit()
-    finally:
-        c.close()
 
 
 def clear_teacher_ai(scope: str = "default") -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("DELETE FROM teacher_ai WHERE scope=?", (scope or "default",))
         c.commit()
-    finally:
-        c.close()
 
 
 # ---------------------------------------------------------------- 教师端
 def set_grade(attempt_id: str, points, comment: str = "", grader: str = "") -> None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute("INSERT INTO grades(attempt_id, points, comment, grader, ts) VALUES(?,?,?,?,?)"
                   " ON CONFLICT(attempt_id) DO UPDATE SET points=excluded.points,"
                   " comment=excluded.comment, grader=excluded.grader, ts=excluded.ts",
                   (attempt_id, points, comment, grader, now()))
         c.commit()
-    finally:
-        c.close()
 
 
 def get_grade(attempt_id: str):
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM grades WHERE attempt_id=?", (attempt_id,)).fetchone()
         if not r:
             return None
@@ -1311,8 +1330,6 @@ def get_grade(attempt_id: str):
         except Exception:
             d["interaction_tags"] = []
         return d
-    finally:
-        c.close()
 
 
 def _current_revision_id(c, attempt_id: str) -> str:
@@ -1404,8 +1421,7 @@ def set_ai_review(attempt_id: str, score, verdict: dict, model: str, prompt_vers
                   revision_id: str = "", status: str = "") -> None:
     rev = latest_revision(attempt_id) or {}
     rid = revision_id or rev.get("id") or ""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         c.execute(
             "INSERT INTO ai_reviews(attempt_id, ts, model, prompt_version, score, verdict, raw, error,"
             " anchor_score, answer_score, revision_id, status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
@@ -1418,13 +1434,10 @@ def set_ai_review(attempt_id: str, score, verdict: dict, model: str, prompt_vers
              json.dumps(verdict or {}, ensure_ascii=False), raw[:6000], error[:500],
              anchor_score, answer_score, rid, status or ""))
         c.commit()
-    finally:
-        c.close()
 
 
 def get_ai_review(attempt_id: str):
-    c = conn()
-    try:
+    with closing(conn()) as c:
         r = c.execute("SELECT * FROM ai_reviews WHERE attempt_id=?", (attempt_id,)).fetchone()
         if not r:
             return None
@@ -1434,17 +1447,14 @@ def get_ai_review(attempt_id: str):
         except Exception:
             d["verdict"] = {}
         return d
-    finally:
-        c.close()
 
 
 def question_submissions(question_id: str) -> list[dict]:
     """一道题的全部作答（不分套题/散题）。"""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         rows = c.execute(
             """SELECT a.id AS attempt_id, a.status, a.started_at, a.submitted_at, a.locked,
-                      a.paper_id, s.external_id, s.anon, q.code, q.title, q.points,
+                      a.assignment_id, a.paper_id, s.external_id, s.anon, q.code, q.title, q.points,
                       sub.ts AS sub_ts, sub.missing, sub.verdict, sub.auto_score,
                       sub.text AS sub_text,
                       sub.revision_id AS revision_id,
@@ -1457,8 +1467,6 @@ def question_submissions(question_id: str) -> list[dict]:
                LEFT JOIN grades g ON g.attempt_id = a.id
                LEFT JOIN ai_reviews r ON r.attempt_id = a.id
                WHERE a.question_id = ? ORDER BY a.started_at DESC""", (question_id,)).fetchall()
-    finally:
-        c.close()
     out = []
     for r in rows:
         d = dict(r)
@@ -1472,11 +1480,10 @@ def question_submissions(question_id: str) -> list[dict]:
 
 
 def _submissions_where(where: str, args: tuple) -> list[dict]:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         rows = c.execute(
             """SELECT a.id AS attempt_id, a.status, a.started_at, a.submitted_at, a.locked,
-                      a.assignment_id, a.paper_id, a.question_id,
+                      a.student_id, a.assignment_id, a.paper_id, a.question_id,
                       s.external_id, s.anon, q.code, q.title, q.points, q.chapter,
                       q.anchor_points AS q_anchor_points, q.answer_points AS q_answer_points,
                       q.interaction_points AS q_interaction_points,
@@ -1507,8 +1514,6 @@ def _submissions_where(where: str, args: tuple) -> list[dict]:
                     d[k] = [] if k == "missing" else {}
             out.append(d)
         return out
-    finally:
-        c.close()
 
 
 def assignment_submissions(aid: str) -> list[dict]:
@@ -1516,16 +1521,13 @@ def assignment_submissions(aid: str) -> list[dict]:
 
 
 def demo_submission_id(external_id: str, question_code: str) -> str | None:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         row = c.execute(
             "SELECT a.id FROM attempts a JOIN students s ON s.id=a.student_id"
             " JOIN questions q ON q.id=a.question_id JOIN submissions sub ON sub.attempt_id=a.id"
             " WHERE s.external_id=? AND q.code=? AND a.assignment_id=''"
             " ORDER BY sub.ts DESC, a.id LIMIT 1", (external_id, question_code)).fetchone()
         return row["id"] if row else None
-    finally:
-        c.close()
 
 
 def paper_submissions(paper_id: str) -> list[dict]:
@@ -1534,22 +1536,16 @@ def paper_submissions(paper_id: str) -> list[dict]:
 
 
 def events_of(attempt_id: str) -> list[dict]:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM events WHERE attempt_id=? ORDER BY seq", (attempt_id,)).fetchall()]
-    finally:
-        c.close()
 
 
 def memory_for(student_id: str, limit: int = 20) -> list[dict]:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM memory WHERE student_id=? AND active=1 ORDER BY id DESC LIMIT ?",
             (student_id, limit)).fetchall()]
-    finally:
-        c.close()
 
 
 
@@ -1557,8 +1553,7 @@ def memory_for(student_id: str, limit: int = 20) -> list[dict]:
 def add_check_run(attempt_id: str, check_id: str, inputs: dict, ok, detail: str = "",
                   evaluator: str = "") -> int:
     """一次「验证」一行，不覆盖；重试就是多行。ok: True / False / None(需复核)。"""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         cur = c.execute(
             "INSERT INTO check_runs(attempt_id, check_id, ts, inputs, ok, detail, evaluator)"
             " VALUES(?,?,?,?,?,?,?)",
@@ -1566,18 +1561,13 @@ def add_check_run(attempt_id: str, check_id: str, inputs: dict, ok, detail: str 
              None if ok is None else (1 if ok else 0), (detail or "")[:500], evaluator or ""))
         c.commit()
         return cur.lastrowid
-    finally:
-        c.close()
 
 
 def check_runs(attempt_id: str) -> list[dict]:
     """全部运行记录（按时间正序）。"""
-    c = conn()
-    try:
+    with closing(conn()) as c:
         rows = c.execute("SELECT * FROM check_runs WHERE attempt_id=? ORDER BY id",
                          (attempt_id,)).fetchall()
-    finally:
-        c.close()
     out = []
     for r in rows:
         d = dict(r)
@@ -1590,23 +1580,22 @@ def check_runs(attempt_id: str) -> list[dict]:
     return out
 
 
-def check_summary(attempt_id: str) -> dict:
+def check_summary(attempt_id: str, *, include_run_id=False) -> dict:
     """{check_id: {ok, detail, ts, n}} —— 取最后一次结果 + 跑了几次。"""
     out: dict[str, dict] = {}
     for r in check_runs(attempt_id):
         cur = out.setdefault(r["check_id"], {"ok": None, "detail": "", "ts": 0, "n": 0})
         cur.update(ok=r["ok"], detail=r["detail"], ts=r["ts"], n=cur["n"] + 1)
+        if include_run_id:
+            cur["run_id"] = r["id"]
     return out
 
 def memory_add(student_id: str, statement: str, source_kind: str, source_event_id: str = "",
                node: str = "", confidence: float = 0.6) -> int:
-    c = conn()
-    try:
+    with closing(conn()) as c:
         cur = c.execute(
             "INSERT INTO memory(student_id, node, statement, source_kind, source_event_id, confidence,"
             " active, created_at) VALUES(?,?,?,?,?,?,1,?)",
             (student_id, node, statement[:500], source_kind, source_event_id, confidence, now()))
         c.commit()
         return int(cur.lastrowid)
-    finally:
-        c.close()

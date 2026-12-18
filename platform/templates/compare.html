@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_followup_links.html" import followup_links %}
+{% from '_rubric.html' import rubric_rows, breakdown, manual_rules with context %}
 {% block title %}{{ q.title }} · 对照{% endblock %}
 {% block body %}
 <nav class="crumbs">
@@ -31,7 +32,7 @@
   </div>
   <div class="compare-tools">
     {% if q.status == 'draft' %}
-    <button class="btn primary" data-action="status" data-id="{{ q.id }}" data-status="active">启用</button>
+    <a class="btn primary" href="{{ url_for('library.item', qid=q.id) }}">审核与发布</a>
     {% endif %}
     <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">开始做题</a>
     <a class="btn ghost" href="{{ url_for('question_submissions_page', qid=q.id) }}">作答记录</a>
@@ -52,30 +53,14 @@
   <section class="compare-col teacher-col">
     <div class="compare-label">教师视图 <span>评分依据 / 答案 / 设计</span></div>
 
-    {% if q.requirements %}
-    <h3>评分依据</h3>
-    <ol class="req-list">
-      {% for r in q.requirements %}<li class="math-text">{{ r }}</li>{% endfor %}
-    </ol>
-    {% if q.design and q.design.scoring %}
-    <div class="score-suggest">
-      <b>建议分值</b>
-      <span class="muted small">{% if EN %}Total {{ q.design.scoring | sum(attribute='points') }} pts (reference only; adjust per student){% else %}合计 {{ q.design.scoring | sum(attribute='points') }} 分（仅供参考，可按学生表现调整）{% endif %}</span>
-      <table><thead><tr><th>交付物</th><th>建议</th></tr></thead><tbody>
-      {% for s in q.design.scoring %}<tr><td class="math-text">{{ s.text }}</td><td>{% if EN %}{{ s.points }} pts{% else %}{{ s.points }} 分{% endif %}</td></tr>{% endfor %}
-      </tbody></table>
-    </div>
-    {% elif q.requirements %}
-    {% set n = q.requirements | length %}
-    <div class="score-suggest">
-      <b>建议分值</b>
-      <span class="muted small">{% if EN %}Total 10 pts (even split across {{ n }} items; reference only){% else %}合计 10 分（按 {{ n }} 条均分，仅供参考）{% endif %}</span>
-      <table><thead><tr><th>评分依据</th><th>建议</th></tr></thead><tbody>
-      {% for r in q.requirements %}<tr><td>{{ r }}</td><td>{% if EN %}{{ (10 / n) | round(1) }} pts{% else %}{{ (10 / n) | round(1) }} 分{% endif %}</td></tr>{% endfor %}
-      </tbody></table>
-    </div>
-    {% endif %}
-    {% endif %}
+    <section class="prose actual-rubric">
+      <h3>评分标准</h3>
+      {{ breakdown(q) }}
+      {% if q.design.get('rubric_needs_review') %}<p class="course-notice">题目已修改，请复核评分标准。</p>{% endif %}
+      {% if rubric_table.answer_items %}{{ rubric_rows(rubric_table.answer_items) }}
+      {% else %}<p class="muted">当前题目还没有评分标准。</p>{% endif %}
+      {{ manual_rules(rubric_table.manual_anchors) }}
+    </section>
 
     {% if q.solution %}
     <details class="solution" open>
@@ -102,5 +87,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ asset_url('app.js') }}"></script>
+<script src="{{ asset_url('question-actions.js') }}"></script>
 {% endblock %}

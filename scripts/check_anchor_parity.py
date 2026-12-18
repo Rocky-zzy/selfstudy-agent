@@ -45,7 +45,7 @@ def compare(code: str, spec: list[dict], values: dict, label: str, diffs: list, 
         if not v:
             continue
         o = (old.get(key) or {}).get("ok")
-        n = verdict(lambda: validators.check(v, values.get(key), values))
+        n = verdict(lambda v=v, key=key: validators.check(v, values.get(key), values))
         tally["n"] += 1
         if o != n:
             diffs.append((code, key, label, o, n,

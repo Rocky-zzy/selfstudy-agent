@@ -4,9 +4,6 @@
 {% if followup_parent %}
 <section class="gen-head">
   <h1>{{ 'Design a Follow-up' if EN else '设计 Follow-up' }}</h1>
-  <p>{{ 'Parent question' if EN else '父题' }}
-    <a href="{{ url_for('question_teacher', qid=followup_parent.id) }}">{{ followup_parent.code }} · {{ followup_parent.title }}</a>
-  </p>
 </section>
 {% endif %}
 <div id="gen-standard"{% if followup_parent %} hidden{% endif %}>
@@ -190,13 +187,18 @@
 <script id="gen-preselect" type="application/json">{{ preselect | tojson }}</script>
 </div>
 {% if followup_parent %}
+<div class="followup-design-layout">
+  <aside class="card followup-parent" aria-labelledby="followup-parent-title">
+    <p class="eyebrow">{{ 'Parent question' if EN else '父题' }}</p>
+    <h2 id="followup-parent-title">
+      <a href="{{ url_for('question_teacher', qid=followup_parent.id) }}">{{ followup_parent.code }} · {{ followup_parent.title }}</a>
+    </h2>
+    <div class="md">{{ followup_parent.statement_html | safe }}</div>
+  </aside>
+  <div class="followup-design-work">
 <section class="card gen-form" id="followup-designer"
          data-options="{{ url_for('api_followup_options', qid=followup_parent.id) }}"
          data-generate="{{ url_for('api_question_followup', qid=followup_parent.id) }}">
-  <details>
-    <summary>{{ 'View parent statement' if EN else '查看父题题面' }}</summary>
-    <div class="prose">{{ followup_parent.statement_html | safe }}</div>
-  </details>
   <label>{{ 'Language' if EN else '出题语言' }}
     <select name="lang">
       <option value="en" {% if gen_lang == 'en' %}selected{% endif %}>English</option>
@@ -217,10 +219,16 @@
   <label>{{ 'What ability should the student demonstrate?' if EN else '想进一步考察的能力' }}
     <textarea name="focus" rows="2" maxlength="1000"></textarea>
   </label>
+  <label>{{ 'Evidence to look for (optional)' if EN else '作答证据（选填）' }}
+    <textarea name="evidence" rows="2" maxlength="1000"
+              placeholder="{{ 'What should the student write to demonstrate this ability?' if EN else '学生写出哪一步，才能说明掌握了这项能力？' }}"></textarea>
+  </label>
   <button class="btn primary" type="button" id="fu-generate">{{ 'Generate paper draft' if EN else '生成纸面题草稿' }}</button>
   <p id="fu-status" role="status" class="muted small"></p>
 </section>
 <div class="card step" id="followup-preview" hidden></div>
+  </div>
+</div>
 {% endif %}
 <div id="gen-progress" class="gen-progress" hidden>
   <div><strong id="gen-progress-stage" role="status"></strong>

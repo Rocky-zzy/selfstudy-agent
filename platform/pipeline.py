@@ -480,6 +480,7 @@ def stage_draft_composite(theme_id: str, pairs: list[list[str]], intent: str,
             "- 题面 markdown + LaTeX，" + _len_rule(True) + "，任务式陈述；读题仍要有建模过程（情境必须先于公式）；\n"
             "- **要打到两讲各自的常见错上**：题面要能暴露勾中节点里至少两条「学生常犯的错」，标准解答里要把错示范出来；\n"
             "- 标准解答必须是最终稿（不许「等等 / 算错了」），且长度要撑得起两个知识点；\n"
+            "- 解答按推导阶段分段，每段只解释一个关键步骤，用空行隔开。行内公式用 $...$，独立推导及矩阵用 $$...$$，不要用缩进或代码块包公式。\n"
             "- 具体数值断言 ≥4 条，写进 solution_claims，必须能独立验证（不要用 residual_check / linear_combo / "
             "pair_difference / closest_point_witness 这类要引用同题别的对象的判法）；\n"
             "- 行列式用 determinant；特征值 / 迹 / 逆矩阵没有校验器，别写成断言；\n"
@@ -799,6 +800,7 @@ def stage_draft(chapter: str, nodes: list[str], intent: str, titles: dict,
             "- **要打到学生常犯的错上**：上面列了这节课的「学生常犯的错」，题面情境必须能真的暴露其中"
             "至少一条（不是点到名字就算），标准解答里也要把这条错示范出来；\n"
             "- **标准解答必须是最终稿**：分步、结论明确，不许出现「等等 / 算错了 / 重新找」这类草稿痕迹；\n"
+            "- 解答按推导阶段分段，用空行隔开。独立推导及矩阵用 $$...$$，不要用缩进或代码块包公式。\n"
             "- 解答里每一个具体数值断言（反例、维数、某个点是否满足条件）都要写进 solution_claims，至少 3 条；\n"
             "- 断言必须**能独立验证**：不要用 residual_check / linear_combo / pair_difference / "
             "closest_point_witness 这类要引用同题别的对象的判法（这时还没有别的对象）；\n"
@@ -1596,170 +1598,6 @@ def check_meta(got: dict, anchors: list[dict], checks: list[dict], chapter: str,
         if w in hint:
             bad.append(f"ui.hint 含方法名「{w}」")
     return bad
-
-
-FOLLOWUP_PROMPT_VERSION = "followup-v2"
-
-
-def suggest_followup(parent: dict, feedback: str = "") -> list[dict]:
-    prompt = ("为下面的父题提出三组教师可选择的纸面子题设计。只提出设计，不写题面或答案。"
-              "relation 只能是 follow_up（保留核心判断并改变一个结构性条件）或 similar（同流程换数据）。"
-              "relationship 具体解释保留什么、改变什么；capability 写学生要展现的一项可观察能力。"
-              "至少两组是具有实质差异的 follow_up。学生看不到原题，最多增加一个同章已学知识点，不引入新定理。\n"
-              f"父题：{parent.get('title') or ''}\n{parent.get('statement') or ''}\n"
-              f"公开交付：{parent.get('delivery') or ''}\n"
-              f"已审解答：{(parent.get('solution') or '')[:5000]}\n教师意见：{feedback}\n"
-              '只输出 JSON：{"options":[{"relation":"follow_up","relationship":"...","capability":"..."}]}')
-    for _ in range(2):
-        try:
-            options = jparse(ask(prompt, max_tokens=3600)).get("options")
-            if not isinstance(options, list):
-                continue
-            result = []
-            for row in options[:3]:
-                if not isinstance(row, dict) or row.get("relation") not in ("similar", "follow_up"):
-                    continue
-                relationship, capability = row.get("relationship"), row.get("capability")
-                if all(isinstance(value, str) and value.strip() for value in (relationship, capability)):
-                    result.append({"relation": row["relation"], "relationship": relationship.strip()[:700],
-                                   "capability": capability.strip()[:700]})
-            distinct = {row["relationship"] for row in result}
-            if len(distinct) == len(result) and sum(row["relation"] == "follow_up" for row in result) >= 2:
-                return result
-        except (ValueError, RuntimeError, AttributeError, TypeError, OSError):
-            continue
-    raise ValueError("未能生成可用的子题建议；可以重试或由教师直接填写。")
-
-
-def check_followup(got: dict, parent: dict, relation: str) -> list[str]:
-    """纸面 Follow-up 的机器可查部分；数学正确性仍由教师最终负责。"""
-    bad = []
-    if not isinstance(got, dict):
-        return ["输出不是 JSON 对象"]
-    title = (got.get("title") or "").strip()
-    stmt = (got.get("statement") or "").strip()
-    delivery = (got.get("delivery") or "").strip()
-    sol = (got.get("solution") or "").strip()
-    if not title:
-        bad.append("缺标题")
-    if not (80 <= len(stmt) <= 3000):
-        bad.append(f"题面 {len(stmt)} 字（建议 80–3000）")
-    if not delivery:
-        bad.append("缺作答要求")
-    if not (80 <= len(sol) <= 6000):
-        bad.append(f"标准答案 {len(sol)} 字（建议 80–6000）")
-    if re.search(r"\bAI\b|assistant|tutor", stmt, re.I):
-        bad.append("纸面题面不能出现 AI/assistant/tutor")
-    rubric = got.get("rubric")
-    if not isinstance(rubric, list) or not (3 <= len(rubric) <= 5):
-        bad.append("rubric 要 3–5 条")
-    else:
-        total = 0.0
-        for i, r in enumerate(rubric):
-            if not isinstance(r, dict) or not (r.get("criterion") or "").strip():
-                bad.append(f"rubric 第 {i + 1} 条缺 criterion")
-                continue
-            try:
-                pts = float(r.get("points"))
-            except (TypeError, ValueError):
-                bad.append(f"rubric 第 {i + 1} 条 points 不是数字")
-                continue
-            if pts <= 0:
-                bad.append(f"rubric 第 {i + 1} 条 points 必须为正")
-            total += pts
-        if abs(total - 10.0) > 0.01:
-            bad.append(f"rubric 合计 {total:g} 分（要 10 分）")
-    design = got.get("design") or {}
-    if not isinstance(design, dict):
-        bad.append("design 不是对象")
-        design = {}
-    for k in ("preserved_core", "changed_dimension", "why_parent_needed", "anti_copy"):
-        if not (design.get(k) or "").strip():
-            bad.append("design 缺 " + k)
-    new_nodes = design.get("new_nodes") or []
-    if not isinstance(new_nodes, list) or len(new_nodes) > 1:
-        bad.append("new_nodes 最多 1 个（本项目 v1 默认 0 个）")
-    else:
-        ch = chapters.get(parent.get("chapter") or "")
-        known = {n.get("id") for n in (ch.get("nodes") if ch else [])}
-        for n in new_nodes:
-            if n not in known:
-                bad.append(f"新节点 {n} 不在父题同章知识点里")
-    if design.get("new_theorems"):
-        bad.append("v1 不允许引入新定理")
-    try:
-        delta = float(design.get("difficulty_delta"))
-    except (TypeError, ValueError):
-        bad.append("design.difficulty_delta 不是数字")
-    else:
-        if delta < 0 or delta > 1.0:
-            bad.append("difficulty_delta 要在 0–1")
-    try:
-        mins = int(design.get("estimated_minutes"))
-    except (TypeError, ValueError):
-        bad.append("design.estimated_minutes 不是整数")
-    else:
-        if not 8 <= mins <= 25:
-            bad.append("estimated_minutes 建议 8–25 分钟")
-    if (got.get("statement") or "").strip() == (parent.get("statement") or "").strip():
-        bad.append("新题不能和原题题面完全相同")
-    return bad
-
-
-def stage_followup(parent: dict, relation: str = "follow_up", focus: str = "", *,
-                   relationship: str = "", opinion: str = "") -> dict:
-    """从已入库的交互题生成一道纸面小测 Follow-up（v1 规则）。"""
-    relation = "similar" if (relation or "").strip().lower() == "similar" else "follow_up"
-    parent_code = (parent.get("code") or "").strip()
-    chapter = (parent.get("chapter") or "").strip()
-    pdesign = parent.get("design") or {}
-    focus = (focus or "").strip()
-    rel_text = ("Similar Question：保留原题的任务模式和解法流程，只改变对象/参数/具体数值"
-                if relation == "similar"
-                else "Follow-up Question：保留原题的核心数学原则和核心判断，改变一个结构性条件/对象/问题方向")
-    prompt = (
-        "你是《人工智能中的数学》课程的出题老师。下面是一道已经入库的交互题；"
-        "请为它生成一道纸面小测用的 " + ("Similar" if relation == "similar" else "Follow-up") + " 题。\n\n"
-        "【已确认的 v1 规则】\n"
-        "- 纸面考试题：没有 AI 交互、没有锚点、没有校验输入框；\n"
-        "- 小测时学生看不到原题，只能看到 parent code；题面要自足，但不要复述原题全文或原题答案；\n"
-        "- 保留原题的核心数学原则与核心判断；只改变一个结构性维度；\n"
-        f"- {rel_text}；\n"
-        "- 最多引入 1 个同章知识点；不引入新定理；\n"
-        "- 允许简短证明（约 4–5 步以内）；\n"
-        "- 10 分，rubric 3–5 条，合计正好 10 分；\n"
-        "- 按教师选择的输出语言写作；不要求 AI 判分。\n\n"
-        "【父题】\n"
-        f"code: {parent_code}\nchapter: {chapter}\ntitle: {parent.get('title') or ''}\n"
-        f"题面：\n{(parent.get('statement') or '')[:5000]}\n\n"
-        f"标准解答：\n{(parent.get('solution') or '')[:5000]}\n\n"
-        f"评分依据：\n{json.dumps(parent.get('requirements') or [], ensure_ascii=False)[:3000]}\n\n"
-        "【父题设计信息（只作参考）】\n"
-        f"{json.dumps({k: pdesign.get(k) for k in ('capability','cognitive','knowledge_type','judgment','ai_help','student_judgment','risks','shortcut_audit','hidden_test') if pdesign.get(k)}, ensure_ascii=False)[:4000]}\n"
-        + f"【教师选定的父子关系】\n{relationship}\n【进一步考察的能力】\n{focus}\n【总体意见】\n{opinion}\n"
-        + "\n请输出 JSON（不要输出其他文字）：\n"
-        '{"title": "...", "statement": "...", "delivery": "...", "solution": "...", '
-        '"rubric": [{"criterion": "...", "points": 3}], '
-        '"design": {"preserved_core": "...", "changed_dimension": "...", '
-        '"new_nodes": [], "new_theorems": [], "why_parent_needed": "...", '
-        '"anti_copy": "...", "difficulty_delta": 0.5, "estimated_minutes": 12}}'
-    )
-    issues: list[str] = []
-    last = {}
-    for _ in range(2):
-        try:
-            last = jparse(ask(prompt, max_tokens=6000))
-        except Exception as exc:
-            issues = ["没有解析出 JSON：" + str(exc)[:120]]
-        else:
-            report_progress("paper_check", 69)
-            issues = check_followup(last, parent, relation)
-            if not issues:
-                return last
-        prompt = prompt.split("\n\n【上一版的问题")[0] + (
-            "\n\n【上一版的问题，逐条改掉】\n" + "\n".join("- " + x for x in issues)
-            + "\n\n上一版：\n" + json.dumps(last, ensure_ascii=False)[:5000])
-    raise ValueError("生成 Follow-up 没过规则检查：" + "；".join(issues[:4]))
 
 
 def anchor_ctx(anchors: list[dict]) -> dict:

@@ -1,0 +1,54 @@
+{% extends "course_base.html" %}
+{% block title %}纸质测试题库{% endblock %}
+{% block body %}
+<header class="course-head"><h1>纸质测试题库</h1><a class="btn" href="{{ url_for('library.index', bank='paper') }}">查看已审核试题</a></header>
+{% if error %}<p role="alert" class="course-error">{{ ui(error) }}</p>{% endif %}
+<form method="post" class="course-builder" data-paper-builder>
+  <section class="card">
+    <div class="course-actions">
+      <label>题目或父题 <input type="search" data-filter-text></label>
+      <label>章节 <select data-filter-section><option value="">全部</option>{% for chapter in options|map(attribute='chapter')|unique|sort %}<option>{{ chapter }}</option>{% endfor %}</select></label>
+      <label>题类 <select data-filter-relation><option value="">全部</option><option value="follow_up">Follow-up</option><option value="similar">Similar</option><option value="ordinary">普通题</option></select></label>
+      <label><input type="checkbox" data-filter-unused> 隐藏有使用记录的题</label>
+    </div>
+    <ul class="course-bank-list">
+      {% for f in options %}
+      <li data-question="{{ f.id }}" data-section="{{ f.chapter }}" data-relation="{{ f.relation_type }}" data-label="{{ f.title }}" data-points="{{ f.points }}" data-search="{{ f.title }} {{ f.code }} {{ f.parent_code }}" data-used="{{ 1 if f.usage else 0 }}">
+        <label for="select-{{ f.id }}"><input id="select-{{ f.id }}" type="checkbox" data-select-question{% if f.id in chosen %} checked{% endif %}> 选题</label>
+        <div><a href="{{ url_for('library.item', qid=f.id) }}">{{ f.title }}</a>
+          <small>{{ f.chapter }} · {{ f.parent_code or f.code }} · {{ f.label }} · {{ '%g'|format(f.points) }} 分</small>
+          {% if f.usage %}<small>{% for use in f.usage %}{{ use.label }} · {{ use.date }} {{ use.classes|join('、') }}{% if not loop.last %}；{% endif %}{% endfor %}</small>{% endif %}
+          {% if f.sources|length > 1 %}
+          <label>来源作业 <select name="source_{{ f.id }}"><option value="">选择作业</option>
+            {% for src in f.sources %}<option value="{{ src.id }}"{% if src.id == f.source %} selected{% endif %}>{{ src.title }}</option>{% endfor %}</select></label>
+          {% elif f.sources %}<small>来源作业 {{ f.sources[0].title }}</small>
+          {% elif f.relation_type != 'ordinary' %}<small>暂无对应作业</small>{% endif %}
+        </div>
+      </li>{% else %}<li>还没有已审核的纸质测试题。</li>{% endfor %}
+    </ul>
+    <p class="muted" data-bank-empty hidden>没有符合条件的题。</p>
+  </section>
+  <aside class="card course-section">
+    <h2>{{ '另存试卷版本' if previous else '组周测卷' }}</h2>
+    <input type="hidden" name="key" value="{{ key }}">
+    <input type="hidden" name="previous" value="{{ previous }}">
+    <label>周测名称 <input name="title" maxlength="100" value="{{ title }}" required></label>
+    <label>日期 <input type="date" name="day" value="{{ day }}" required></label>
+    <fieldset><legend>参加班级</legend>
+      {% for code in classes %}<label><input type="checkbox" name="classes" value="{{ code }}"{% if code in class_codes %} checked{% endif %}> {{ code }}</label>
+      {% else %}<a href="{{ url_for('course.roster') }}">先导入班级名单</a>{% endfor %}
+    </fieldset>
+    <p data-paper-total aria-live="polite"></p>
+    <ol data-paper-order></ol>
+    <script type="application/json" data-paper-selection>{{ chosen|tojson }}</script>
+    <button class="btn primary" data-paper-submit>下载学生卷 PDF</button>
+    <p class="course-error" role="alert" data-paper-error hidden></p>
+    <p class="muted">试卷定稿后可在下方重下载或录分。</p>
+  </aside>
+</form>
+{% if quizzes %}
+<section class="card course-section">
+  <h2>已保存周测</h2>
+  <ul>{% for quiz in quizzes %}<li><a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}">{{ quiz.title }}</a> · {{ quiz.day }}</li>{% endfor %}</ul>
+</section>{% endif %}
+{% endblock %}

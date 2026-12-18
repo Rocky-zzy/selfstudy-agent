@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 import time
 import unittest
@@ -18,7 +17,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-TEST_DIR = ROOT / "outputs" / "dsh" / ("grading-test-" + uuid.uuid4().hex[:8])
+TEST_DIR = ROOT / "work" / ("grading-test-" + uuid.uuid4().hex[:8])
 os.makedirs(TEST_DIR, exist_ok=True)
 os.environ["MATH_DATA"] = str(TEST_DIR)
 os.environ["MATH_DB"] = str(TEST_DIR / "question_bank.db")
@@ -87,13 +86,6 @@ def setUpModule():
                         solution="Changed solution", anchors=[], checks=[],
                         code="TST-P1", status="active")
     STU = work_store.ensure_student("90000001")["id"]
-
-
-def tearDownModule():
-    try:
-        shutil.rmtree(TEST_DIR, ignore_errors=True)
-    except Exception:
-        pass
 
 
 def new_attempt():
@@ -419,7 +411,7 @@ class CanonicalFinalTest(unittest.TestCase):
 
     def test_pending_not_zero_and_same_canonical(self):
         aid = new_attempt()
-        rev = submit(aid, verdict={"k1": {"ok": True, "detail": "机器对"}})
+        submit(aid, verdict={"k1": {"ok": True, "detail": "机器对"}})
         set_interaction(aid)
         fin = grading.compute_final(aid, include_items=True)
         self.assertIsNone(fin["total"])

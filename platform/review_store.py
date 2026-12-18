@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
 
 SCHEMA = """
@@ -249,7 +248,6 @@ def failed_count(owner_id: str, attempt_id: str, base_hash: str, input_hash: str
 def _insert_correction_tx(c, owner_id: str, attempt_id: str, base_revision_id: str,
                          base_hash: str, payload: dict, input_hash: str,
                          max_attempts: int, status: str, result: dict | None) -> dict:
-    import work_store
     ts = now()
     cid = _id("corr")
     jid = _id("corrjob")

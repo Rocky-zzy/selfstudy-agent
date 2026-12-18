@@ -1,53 +1,43 @@
 {% extends "base.html" %}
-{% block title %}Math for AI · 题目库{% endblock %}
+{% block title %}{{ 'Teaching overview' if EN else '教学概览' }} · Math for AI{% endblock %}
 {% block body %}
-<section class="hero">
-  <p class="eyebrow">Mathematics for AI · 课程题库</p>
-  <h1>把数学题，<br>&nbsp;摆在该被判断的地方。</h1>
-  <p class="lede">按章节组织的核心题。每题都要求你交出自己的判断与验证，而不只是一个答案。</p>
-  <div class="hero-actions">
-    <a class="btn primary" href="{{ url_for('grading') }}">批改</a>
-    <a class="btn ghost" href="{{ url_for('generate_page') }}">用 AI 出一道新题</a>
-    <a class="btn ghost" href="{{ url_for('chapter', code='L01') }}">从 L01 开始</a>
-  </div>
-  <div class="stats">
-    <div><b>{{ lecture_count }}</b><span>讲正课</span></div>
-    <div><b>{{ total }}</b><span>题目</span></div>
-    <div><b>{{ chapters|map(attribute='node_count')|sum }}</b><span>知识节点</span></div>
-  </div>
-</section>
-
-{% if assignments %}
-<section class="paper-feature">
-  {% for a in assignments %}
-  <a class="paper-banner" href="{{ url_for('grading_assignment', aid=a.id) }}">
-    <div>
-      <span class="paper-kicker">作业 · {{ a.chapters|join(' + ') if a.chapters else '综合' }}</span>
-      <h2>{{ a.title }}</h2>
-      <p>{{ a.description }}</p>
+<div class="teaching">
+  <header class="teach-head">
+    <div><p class="eyebrow">Mathematics for AI</p>
+      <h1>{{ 'Teaching overview' if EN else '教学概览' }}</h1></div>
+    <a class="btn primary" href="{{ url_for('library.assignments') }}">{{ 'Manage assignments' if EN else '布置与管理作业' }} →</a>
+  </header>
+  <nav class="teach-tools" aria-label="{{ 'Teaching tools' if EN else '教学工具' }}">
+    {% for title, count, link in [
+      ('Drafts to review' if EN else '待审核草稿', drafts, url_for('library.index',bank='draft')),
+      ('Published questions' if EN else '已公开题目', published, url_for('library.index',bank='public')),
+      ('Class rosters' if EN else '班级名单', classes|length, url_for('course.roster'))] %}
+      <a href="{{ link }}"><b>{{ count }}</b>{{ title }} <span>→</span></a>
+    {% endfor %}
+  </nav>
+  {% if not published %}
+    <p class="teach-note">{{ 'No questions are open to students. Review a draft, then open it for practice or include it in an assignment.' if EN else '学生端暂无开放题目。审核草稿后，可开放练习或将题目编入作业。' }}</p>
+  {% endif %}
+  <section class="teach-section">
+    <header><h2>{{ 'Assignments' if EN else '作业' }}</h2>
+      <a class="link" href="{{ url_for('grading') }}">{{ 'All grading' if EN else '全部批改' }} →</a></header>
+    {% for a in assignments %}
+      <article class="teach-row">
+        <span class="teach-status {{ 'open' if a.status=='open' }}">{{ ('Open' if EN else '开放中') if a.status=='open' else ('Paused' if EN else '已暂停') }}</span>
+        <div><h3>{{ a.title }}</h3>
+          <small>{{ a.classes|join(' · ') or ('No class assigned' if EN else '未指定班级') }} · {{ a.submitted }} {{ 'question submissions' if EN else '题次已交' }}</small>
+        </div>
+        <a href="{{ url_for('grading_assignment',aid=a.id) }}">{{ 'Grade' if EN else '逐题批改' }}</a>
+        <a href="{{ url_for('course.assessment',assessment_id=a.id) }}">{{ 'Scores & review' if EN else '成绩与复核' }} →</a>
+      </article>
+    {% else %}<p class="muted">{{ 'Add a class roster and select reviewed questions to publish your first assignment.' if EN else '导入班级名单并选用已审核的题目，即可发布作业。' }}</p>{% endfor %}
+  </section>
+  <section class="teach-section">
+    <header><h2>{{ 'Course chapters' if EN else '课程章节' }}</h2>
+      <a class="link" href="{{ url_for('course.bank') }}">{{ 'Build a quiz' if EN else '组周测卷' }} →</a></header>
+    <div class="teach-chapters">
+      {% for c in chapters %}<a href="{{ url_for('chapter',code=c.code) }}"><span>{{ c.code }}</span>{{ labels[c.code].en if EN else labels[c.code].cn }}</a>{% endfor %}
     </div>
-    <span class="paper-open">进复核批改 →</span>
-  </a>
-  {% endfor %}
-</section>
-{% endif %}
-
-<section class="chapters">
-  {% for c in chapters %}
-  <a class="chapter-card" href="{{ url_for('chapter', code=c.code) }}">
-    <div class="chapter-top">
-      <span class="chapter-code">{{ c.code }}</span>
-      <span class="arrow">→</span>
-    </div>
-    <h2>{{ c.cn }}</h2>
-    <p class="chapter-sum">{{ c.summary }}</p>
-  </a>
-  {% endfor %}
-</section>
-
-<section class="note-card">
-  <h2>题目从哪来</h2>
-  <p>题库按 L01–L09 九讲组织；跨讲综合题放在 MIX（跨讲综合）里。每一讲都可以用「AI 出题」先生成草稿，再人工审阅、启用；也可以手动录入。</p>
-  <p class="muted">新章节目前没有默认题：生成后入库的题先是草稿，启用后才出现在学生练习区。</p>
-</section>
+  </section>
+</div>
 {% endblock %}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src {{ origin }}; style-src 'unsafe-inline' {{ origin }}; font-src {{ origin }}">
+<title>{{ quiz.title }}</title>
+<link rel="stylesheet" href="{{ origin }}/katex.min.css">
+<script src="{{ origin }}/katex.min.js"></script>
+<script src="{{ origin }}/contrib/auto-render.min.js"></script>
+<style>
+@page { size: A4; margin: 18mm 18mm 19mm; @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt } }
+html { font: 11pt/1.55 "Noto Sans CJK SC", "Microsoft YaHei", Arial, sans-serif; color: #161b22 }
+body { margin: 0; width: 174mm }
+h1 { margin: 0 0 2mm; font-size: 21pt }
+header { margin-bottom: 8mm; border-bottom: 1pt solid; padding-bottom: 4mm }
+.metadata { margin: 0 0 4mm }
+.identity { display: flex; gap: 15mm }
+h2 { margin: 5mm 0 1mm; font-size: 13pt; break-after: avoid }
+.source { font-size: 9pt; margin: 0 0 3mm; break-after: avoid }
+p, li { orphans: 2; widows: 2; overflow-wrap: anywhere }
+pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.katex-display { break-inside: avoid }
+.katex-display .katex-html { display: inline-block }
+.answer-space { break-inside: avoid; min-height: 23mm; margin: 4mm 0 }
+.answer-space div { border-bottom: .4pt solid #8b9198; height: 7mm }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ quiz.title }}</h1>
+  <p class="metadata">{{ quiz.day }} · {{ quiz.classes|join(' / ') }} · {{ '%g'|format(points) }} {{ 'points' if EN else '分' }}</p>
+  <div class="identity">
+    <span>{{ 'Class' if EN else '班级' }} __________</span>
+    <span>{{ 'Name' if EN else '姓名' }} __________</span>
+    <span>{{ 'Student ID' if EN else '学号' }} __________</span>
+  </div>
+</header>
+{% for item in items %}
+<section>
+  <h2>{{ item.position }}. {{ item.title }}（{{ '%g'|format(item.points) }} {{ 'pts' if EN else '分' }}）</h2>
+  {% if item.parent_code %}<p class="source">{{ 'Follow-up to' if EN else '对应父题' }} {{ item.parent_code }}</p>{% endif %}
+  <div>{{ item.statement_html|safe }}</div>
+  <div>{{ item.delivery_html|safe }}</div>
+  <div class="answer-space" aria-hidden="true"><div></div><div></div><div></div></div>
+</section>
+{% endfor %}
+</body>
+</html>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_rubric.html" import rubric_rows with context %}
 {% block title %}{{ f.title }} · Follow-up{% endblock %}
 {% block body %}
 <nav class="crumbs">
@@ -16,8 +17,11 @@
       {% if parent %}<a class="btn ghost" href="{{ url_for('question', qid=parent.id) }}">打开父题</a>{% endif %}
     </div>
     <h1>{{ f.title }}</h1>
+    <a class="btn" href="{{ url_for('library.item', qid=f.id) }}">审核与入库</a>
     <p class="muted small">纸面题；无 AI 交互；学生看不到原题。状态：{{ f.status }}。</p>
   </header>
+
+  {% include "_followup_review.html" %}
 
   <section class="prose">
     <h2>题面（纸面考试用）</h2>
@@ -28,19 +32,14 @@
   <section class="prose">
     <h2>标准答案 / 评分标准（教师侧）</h2>
     <div class="md">{{ solution_html | safe }}</div>
-    {% if f.rubric %}
-    <table>
-      <thead><tr><th>评分点</th><th>分值</th></tr></thead>
-      <tbody>{% for r in f.rubric %}<tr><td>{{ r.criterion }}</td><td>{{ r.points }}</td></tr>{% endfor %}</tbody>
-    </table>
-    {% endif %}
+    {% if f.rubric %}{{ rubric_rows(f.rubric) }}{% endif %}
   </section>
 
   {% if f.design %}
   <details class="prose design" open>
     <summary>父子关联 / 设计依据</summary>
     <div class="design-grid">
-      {% for k, v in f.design.items() %}
+      {% for k, v in f.design.items() if k != 'content_review' %}
       <div class="design-row"><span class="design-key">{{ k }}</span><span class="design-val">{{ v }}</span></div>
       {% endfor %}
     </div>

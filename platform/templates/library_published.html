@@ -1,0 +1,13 @@
+{% extends "course_base.html" %}
+{% block title %}{{ q.title }} · 已发布版本{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('library.index', bank='public') }}">已公开题库</a></p>
+<header class="course-head"><h1>{{ q.title }}</h1><span>{{ '作业' if aid else '练习' }} · 已发布版本</span></header>
+<section class="card course-section">
+  <div class="md">{{ statement|safe }}</div>
+  <div class="md">{{ delivery|safe }}</div>
+  {% if options %}<ol>{% for option in options %}<li class="md">{{ option|safe }}</li>{% endfor %}</ol>{% endif %}
+  {% if q.design.get('traditional',{}).get('blanks') %}
+  <ul>{% for blank in q.design.traditional.blanks %}<li>{{ blank.label }}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,119 @@
+{% extends "course_base.html" %}
+{% from '_rubric.html' import rubric_rows, breakdown, manual_rules with context %}
+{% macro prose_field(name, label, rendered) %}
+<section class="draft-text-section library-prose" data-library-prose="{{ name }}">
+  <h2>{{ label }}</h2>
+  <div class="section-editor"><div class="md">{{ rendered|safe }}</div></div>
+  <textarea name="{{ name }}" hidden>{{ q.get(name, '') or '' }}</textarea>
+</section>
+{% endmacro %}
+{% block title %}{{ q.title or '录入传统题' }}{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ back }}">教师题库</a></p>
+<header class="course-head">
+  <h1>{{ q.title or '录入传统题' }}</h1>
+  {% if kind == 'interactive' %}<a class="btn" href="{{ url_for('question', qid=q.id) }}">交互题对照</a>{% endif %}
+  {% if kind in ('follow_up','similar') %}<a class="btn" href="{{ url_for('followup_detail', fid=q.id) }}">查看父子题及 AI 复核</a>{% endif %}
+</header>
+{% if error %}<p role="alert" class="course-error" data-library-error tabindex="-1">{{ error }}</p>{% endif %}
+<form method="post" class="card course-section course-form library-editor" data-library-editor
+      data-question="{{ q.id or '' }}" data-suggest="{{ url_for('library.suggest_rubric') }}"
+      data-answer-points="{{ q.answer_points or '' }}">
+  {% if q.id and kind != 'interactive' %}<a href="{{ url_for('library.paper_preview', qid=q.id) }}">预览 A4 学生卷</a>{% endif %}
+  {% for source in q.design.get('import_sources',[]) %}<a href="{{ url_for('library.source', source_id=source.id) }}">原稿 {{ source.filename }}</a>{% endfor %}
+  <input type="hidden" name="action" value="save"><input type="hidden" name="version" value="{{ version }}">
+  {% if kind in ('choice','fill','short','paper') %}
+  <label>题型 <select name="kind" data-library-kind>{% for key in ('choice','fill','short','paper') %}<option value="{{ key }}"{% if key == (request.form.get('kind') or kind) %} selected{% endif %}>{{ ui(types[key]) }}</option>{% endfor %}</select></label>
+  {% else %}<input type="hidden" name="kind" value="{{ kind }}" data-library-kind>{% endif %}
+  <label>章节 <select name="chapter">{% for code in chapters %}<option{% if code == q.chapter %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
+  {% if kind in ('choice','fill','short','paper') %}<label>满分 <input type="number" name="points" step="any" min="0.01" max="1000" value="{{ q.points }}" required></label>{% endif %}
+  {% if kind in ('choice','fill','short','paper') %}<label>知识点（每行一项） <textarea name="nodes" rows="2">{{ request.form.get('nodes', q.design.get('nodes',[])|join('\n')) }}</textarea></label>{% endif %}
+  <label>标题 <input name="title" value="{{ q.title or '' }}" required></label>
+  {{ prose_field('statement', 'Statement' if EN else '题面', statement) }}
+  {{ prose_field('delivery', 'Submission requirements' if EN else '作答要求', delivery) }}
+  {{ prose_field('solution', 'Reference solution' if EN else '参考解答', answer) }}
+  {% if kind in ('choice','fill','short','paper') %}
+  <fieldset data-library-fields="choice"><legend>选择题</legend>
+    {% if choice_preview %}
+    <ol class="objective-preview">{% for rendered, correct in choice_preview %}
+      <li><div class="md">{{ rendered|safe }}</div>{% if correct %}<span class="pill">{{ 'Correct option' if EN else '正确选项' }}</span>{% endif %}</li>
+    {% endfor %}</ol>
+    {% endif %}
+    <label>选项，每行一项 <textarea name="options" rows="4">{{ fields.options }}</textarea></label>
+    <label>正确选项编号，从 1 开始，多个用逗号隔开 <input name="correct" value="{{ fields.correct }}"></label>
+    <p class="muted">选项完全匹配时得满分。</p>
+  </fieldset>
+  <fieldset data-library-fields="fill"><legend>填空题</legend>
+    {% if blanks_preview %}
+    <ul class="objective-preview">{% for blank in blanks_preview %}
+      <li><strong class="math-text">{{ blank.label }}</strong> · <span class="math-text">{{ blank.accepted|join(' / ') }}</span>
+        {% if blank.get('tolerance') is not none %}<small>{{ 'Tolerance' if EN else '容差' }} ±{{ '%g'|format(blank.tolerance) }}</small>{% endif %}</li>
+    {% endfor %}</ul>
+    {% endif %}
+    <label>每空一行，格式为 标签｜答案（多个用分号）｜可选数值容差 <textarea name="blanks" rows="4">{{ fields.blanks }}</textarea></label>
+    <p class="muted">各空等分。等值分数与小数按同一答案处理。</p>
+  </fieldset>
+  {% endif %}
+  <fieldset class="library-rubric" data-library-fields="short paper follow_up similar interactive">
+    <legend>评分标准</legend>
+    {% if kind == 'interactive' %}{{ breakdown(q) }}{{ manual_rules(rubric_table.manual_anchors) }}{% endif %}
+    {% if q.design.get('rubric_needs_review') %}<p class="course-notice" role="status">题目已修改，请复核评分标准。</p>{% endif %}
+    <div data-rubric-current>{{ rubric_rows(rubric) }}</div>
+    <p class="muted" data-rubric-empty{% if rubric %} hidden{% endif %}>当前题目还没有评分标准。</p>
+    <div class="course-actions">
+      <button type="button" class="btn" data-rubric-edit>编辑评分标准</button>
+      <button type="button" class="btn" data-rubric-suggest>AI 推荐评分标准</button>
+    </div>
+    <div data-rubric-edit-panel hidden>
+      <div data-rubric-edit-rows></div>
+      <button type="button" class="btn" data-rubric-add>添加评分点</button>
+    </div>
+    <p role="status" data-rubric-status></p>
+    <section data-rubric-proposal hidden>
+      <div class="rubric-comparison">
+        <div data-rubric-before><h3>现有评分表</h3><div data-rubric-existing-rows></div></div>
+        <div><h3>AI 建议</h3><div data-rubric-proposed-rows></div></div>
+      </div>
+      <button type="button" class="btn primary" data-rubric-accept>采用建议</button>
+      <button type="button" class="btn" data-rubric-dismiss>保留现有评分表</button>
+    </section>
+    <template data-rubric-row>
+      <fieldset class="rubric-edit-row">
+        <label>评分点 <input data-rubric-key="label"></label>
+        <label>分值 <input data-rubric-key="points" type="number" step="any" min="0"></label>
+        <label>完整得分条件 <textarea data-rubric-key="correct" rows="2"></textarea></label>
+        <label>部分得分条件 <textarea data-rubric-key="partial" rows="2"></textarea></label>
+        <button type="button" class="btn" data-rubric-remove>移除评分点</button>
+      </fieldset>
+    </template>
+    <input type="hidden" name="rubric_json" value="{{ rubric|tojson|forceescape }}">
+    <input type="hidden" name="manual_json" value="{{ request.form.get('manual_json', '') }}">
+    <label class="rubric-confirm"><input name="rubric_confirmed" type="checkbox" value="1"
+      {% if request.form.get('rubric_confirmed') %}checked{% endif %}> 已核对评分标准与当前题目一致</label>
+  </fieldset>
+  <p class="course-notice" data-content-changed hidden>题目已修改，请复核评分标准。</p>
+  <button class="btn primary">保存题目</button>
+</form>
+{% if q.id %}
+<form method="post" class="card course-section course-form">
+  <h2>审核</h2><input type="hidden" name="version" value="{{ version }}">
+  {% if review %}<p>{{ ('Approved by ' if EN else '已审核，教师 ') ~ review.teacher }}</p>{% else %}<p>当前版本待审核。</p>{% endif %}
+  {% if kind in ('choice','fill','short') %}
+  <fieldset><legend>允许用途</legend>
+    <label><input type="checkbox" name="uses" value="homework"{% if review and 'homework' in review.uses %} checked{% endif %}> 线上作业</label>
+    <label><input type="checkbox" name="uses" value="paper"{% if review and 'paper' in review.uses %} checked{% endif %}> 纸质测试</label>
+  </fieldset>
+  {% endif %}
+  {% if q.design.get('import_sources') %}<label><input type="checkbox" name="verified_source" required> 已核对原稿上的小问、公式和图表</label>{% endif %}
+  <button class="btn primary" name="action" value="approve">审核当前版本</button>
+</form>
+{% if kind in ('interactive','choice','fill','short') %}
+<form method="post" class="card course-section">
+  <h2>练习发布</h2>
+  <button class="btn" name="action" value="practice">开放当前审核版本</button>
+  <button class="btn" name="action" value="pause">暂停练习</button>
+</form>
+{% endif %}
+{% endif %}
+<script src="{{ asset_url('library.js') }}" defer></script>
+{% endblock %}

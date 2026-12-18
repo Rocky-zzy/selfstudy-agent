@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ a.title }} · Math for AI{% endblock %}
 {% block body %}
-{% set roles = {'l01': 'L01 基础', 'l02': 'L02 基础', 'fusion': 'L01 × L02 融合'} %}
 <div style="max-width:1000px;margin:30px auto;padding:0 22px">
   <p class="eyebrow" style="margin:0">作业</p>
   <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">{{ a.title }}</h1>
@@ -16,15 +15,15 @@
         {% if it.done %}<span class="status active">已交</span>
         {% elif it.state and it.state.status == 'open' %}<span class="status draft">草稿</span>
         {% else %}<span class="status">未开始</span>{% endif %}
-        {% if it.role %}<span class="chip">{{ roles.get(it.role, it.role) }}</span>{% endif %}
+        {% if it.role %}<span class="chip">{{ it.role|upper }}</span>{% endif %}
       </span>
       <span class="muted small">{{ it.q.code or '' }}</span>
     </div>
-    <h3 style="margin:6px 0 8px">{{ it.q.title }}</h3>
+    <h3 style="margin:6px 0 8px">{{ loop.index }}. {{ it.q.title }}</h3>
     <p class="qcard-preview">{{ it.q.preview }}</p>
     <div class="qcard-foot">
       <a class="link" href="{{ url_for('work_in_assignment', aid=a.id, qid=it.q.id) }}">
-        {{ '再看一遍 →' if it.done else '开始做 →' }}</a>
+        {% if it.done %}{{ 'View submission' if EN else '查看提交' }}{% elif it.state %}{{ 'Continue' if EN else '继续作答' }}{% else %}{{ 'Start' if EN else '开始作答' }}{% endif %} →</a>
     </div>
   </div>
   {% endfor %}

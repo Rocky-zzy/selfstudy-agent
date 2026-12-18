@@ -1,0 +1,26 @@
+{% extends "course_base.html" %}
+{% block title %}导入电子试卷{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('library.index', bank='draft') }}">题库草稿箱</a></p>
+<h1>导入电子试卷</h1>
+{% if error %}<p class="course-error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="card course-section course-form">
+  <label>试卷 <input type="file" name="worksheet" accept=".docx,.pdf" required></label>
+  <label>单独的答案文件（选填） <input type="file" name="answers" accept=".docx,.pdf"></label>
+  <p>支持 Word DOCX 和可选中文字的 PDF。</p>
+  <button class="btn primary" name="action" value="extract">提取并预览</button>
+</form>
+{% if questions or sources %}
+<form method="post" class="card course-section course-form">
+  <h2>核对分题</h2>
+  {% for note in notes %}<p>{{ note }}</p>{% endfor %}
+  {% for source in sources %}<input type="hidden" name="sources" value="{{ source.id }}">
+  <p><a href="{{ url_for('library.source', source_id=source.id) }}">查看原稿 {{ source.filename }}</a></p>{% endfor %}
+  <p>每道题以独立一行 <code>=== 题号 ===</code> 开始。调整这些标记可以合并或拆分题目。使用相同题号匹配答案。</p>
+  <label>章节 <select name="chapter">{% for code in chapters %}<option{% if code == request.form.get('chapter') %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
+  <label>题面 <textarea name="questions" rows="14" required>{{ questions }}</textarea></label>
+  <label>答案 <textarea name="answers" rows="12">{{ answers }}</textarea></label>
+  <button class="btn primary" name="action" value="save">存入草稿箱</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,74 @@
+{% extends "course_base.html" %}
+{% block title %}{{ assignment.title }} · 作业复核{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('course.assessment', assessment_id=assignment.id) }}">作业成绩</a></p>
+<h1>{{ assignment.title }} · {{ ui(status.get('audit_' ~ review.status, status.get(review.status))) }}</h1>
+{% if error %}<p class="course-error" role="alert">{{ error }}</p>{% endif %}
+{% if review.status == 'failed' %}
+<form method="post" class="card course-section">
+  <p>{{ review.result.error }}</p><input type="hidden" name="version" value="{{ review.updated_at }}">
+  <button class="btn primary" name="action" value="retry">重新复核</button>
+</form>
+{% endif %}
+{% for row in review.initial %}
+{% set key = row.position|string %}
+{% set issue = review.result.get('issues',{}).get(key) %}
+{% set decision = review.result.get('decisions',{}).get(key) %}
+<section class="card course-section">
+  <h2>{{ row.position }}. {{ row.title }}</h2>
+  <p>初分 {{ row.initial if row.initial is not none else '待评' }} / {{ row.possible }}
+    {% if decision %} · 裁决 {{ decision.score }} / {{ row.possible }} · {{ decision.teacher }}{% endif %}</p>
+  {% if issue %}
+    <div class="review-question">
+      <strong>{{ 'Review requested' if EN else '待核对依据' }}</strong>
+      <p>{{ issue.reason }}</p>
+      {% if issue.suggested_score is not none %}{{ 'Suggested score' if EN else '建议分数' }} {{ issue.suggested_score }} / {{ row.possible }}{% endif %}
+    </div>
+  {% endif %}
+  <details class="review-evidence"{% if issue and not decision %} open{% endif %}>
+    <summary>{{ 'Student response and scoring evidence' if EN else '学生原答与评分依据' }}</summary>
+    {% if row.attempt_id and row.kind == 'interactive' %}
+      <a class="link" href="{{ url_for('submission_detail', aid=row.attempt_id) }}">{{ 'Open detailed grading' if EN else '查看逐项批改' }} →</a>
+    {% endif %}
+    {% if row.initial_components %}
+      <div class="course-actions">
+        {% for key, label in [('body','Written answer' if EN else '正文'),('anchor','Anchors' if EN else '锚点'),('interaction','Interaction' if EN else '交互')] %}
+          {% set part = row.initial_components.get(key) %}
+          {% if part %}<span>{{ label }} <b>{{ part.score if part.score is not none else '—' }}</b> / {{ part.maximum }}</span>{% endif %}
+        {% endfor %}
+      </div>
+    {% endif %}
+    <h3>{{ 'Student response' if EN else '学生原答' }}</h3>
+    {% if row.kind == 'choice' %}
+      {% for i in row.answer.choices %}<p class="md">{{ i }}. {{ row.rules.options[i-1] }}</p>{% endfor %}
+    {% elif row.kind == 'fill' %}
+      {% for entry in row.answer.entries %}<p class="md">{{ row.rules.blanks[loop.index0].label }} · {{ entry or '—' }}</p>{% endfor %}
+    {% else %}<div class="md course-prewrap">{{ row.answer or '—' }}</div>{% endif %}
+    {% for key, value in (row.anchors or {}).items() %}
+      <div class="review-anchor">
+        <b class="math-text">{{ key }} · {{ row.labels.get(key) or ('Anchor' if EN else '锚点') }}</b>
+        <div class="md course-prewrap">{{ (value|fmt) if value is not none and value != '' else '—' }}</div>
+      </div>
+    {% endfor %}
+    {% if row.initial_items %}<ul>{% for item,mark in row.initial_items.items() %}
+      <li>{{ item }} · {{ mark.get('score', validation_message(mark.get('detail', ''))) }} {{ mark.get('reason','') }}
+        {% if mark.evidence %}<q>{{ mark.evidence }}</q>{% endif %}</li>
+    {% endfor %}</ul>{% endif %}
+    <details><summary>{{ 'Question and reference solution' if EN else '题面与参考解答' }}</summary>
+      <div class="md">{{ row.statement_html|safe }}</div>
+      <p class="math-text">{{ row.delivery }}</p>
+      <h3>{{ 'Reference solution' if EN else '参考解答' }}</h3><div class="md">{{ row.solution_html|safe }}</div>
+    </details>
+  </details>
+  {% if decision %}<p>裁决依据 {{ decision.reason }}</p>
+  {% elif issue and review.status == 'disputed' %}
+  <form method="post" class="course-actions">
+    <input type="hidden" name="position" value="{{ key }}"><input type="hidden" name="version" value="{{ review.updated_at }}">
+    <label>最终分（留空保留初分） <input type="number" name="score" value="{{ request.form.get('score','') if request.form.get('position')==key else '' }}" step="any" min="0" max="{{ row.possible }}"></label>
+    <label>裁决依据 <textarea rows="2" name="reason" maxlength="3000" required>{{ request.form.get('reason','') if request.form.get('position')==key else '' }}</textarea></label>
+    <button class="btn primary" name="action" value="decide">确定本题得分</button>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

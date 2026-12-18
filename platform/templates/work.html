@@ -58,17 +58,17 @@
       </button>
     </div>
 
-    {% if not tryout %}
-    <h2 class="wk-draft-title" id="draftTitle">{{ 'Working notes' if EN else '推导草稿' }}</h2>
+    <div id="quickAsk" role="group" aria-label="{{ 'Ask about selection' if EN else '就选段提问' }}" hidden>
+      <button type="button" id="quickCheck">{{ 'Check this step' if EN else '核对这步' }}</button>
+      <button type="button" id="quickHint">{{ 'Give a hint' if EN else '给个提示' }}</button>
+    </div>
+    <h2 class="wk-draft-title" id="draftTitle"><span id="draftStatus" class="draft-status"></span>{{ 'Working notes' if EN else '推导草稿' }}</h2>
     <div class="wk-draft">
-    {% endif %}
-      <div class="wk-editor" id="editor" contenteditable="true"
+      <div class="wk-editor" id="editor" contenteditable="false"
            role="textbox" aria-multiline="true" aria-label="{{ 'Working notes' if EN else '推导草稿' }}"
            data-placeholder="在这里写你的解答：中文直接打，公式点「插入公式」。"></div>
-    {% if not tryout %}
       <div class="wk-reference-layer" id="referenceLayer"></div>
     </div>
-    {% endif %}
 
     <div class="wk-anchors" id="anchors">
       <h3>本题必须交出的对象</h3>
@@ -83,10 +83,19 @@
     </div>
 
     <div class="wk-submit">
-      <button id="btnSubmit">提交本题</button>
-      <span class="state" id="saveState"></span>
+      {% if assignment.id and not tryout %}
+      <p class="anchor-note">{{ 'You may revise your draft before submitting. Each assignment question can be submitted once.' if EN else '每道作业题只能正式提交一次，提交前可以保存和修改草稿。' }}</p>
+      {% endif %}
+      <button id="btnSubmit" disabled>提交本题</button>
+      <span class="state" id="saveState" role="status"></span>
+      <button type="button" id="retrySave" hidden>{{ 'Retry save' if EN else '重新保存' }}</button>
       <span class="confirm-bar" id="confirmBar" hidden>
+        <strong id="submissionSummary"></strong>
+        {% if lock_on_submit %}
+        {{ 'Submit this question now? Your answer will be locked.' if EN else '确定提交本题？提交后本题会锁定。' }}
+        {% else %}
         提交后会记录一份提交版本；测试期可继续修改再交。标准解答会立刻显示。
+        {% endif %}
         <button id="btnConfirm">确定提交</button>
         <button id="btnCancel" class="ghost">再改改</button>
       </span>
@@ -123,9 +132,10 @@
   </section>
 
   <aside class="wk-ai">
-    <header><b>问助教</b><span id="askCount">已问 0 / {{ ask_limit }} 轮</span></header>
+    <header><b>问助教</b>{% if tryout %}<a href="{{ model_url }}" class="small">出题模型</a>{% endif %}<span id="askCount">已问 0 / {{ ask_limit }} 轮</span></header>
     <div id="askWarning" class="wk-ask-warning" hidden></div>
-    <div id="chat"></div>
+    <div id="chat" role="log"></div>
+    <div id="checkDesk" hidden></div>
     <div class="wk-ask">
       <div id="askQuote" class="wk-ask-quote" aria-live="polite" hidden>
         <span>{{ 'Selected excerpt' if work_lang == 'en' else '引用片段' }}</span>
@@ -133,10 +143,10 @@
                 aria-label="{{ 'Remove excerpt' if work_lang == 'en' else '移除引用' }}">×</button>
         <div id="askQuoteText" class="wk-ask-quote-text"></div>
       </div>
-      <textarea id="askInput" placeholder="问你想问的（例如：我这一步为什么不对？）"></textarea>
+      <div id="reviewQuote" class="wk-ask-quote" hidden><button type="button" id="clearReview" aria-label="{{ 'Cancel follow-up' if EN else '取消追问' }}">×</button><span></span></div>
+      <textarea id="askInput" rows="1" aria-label="{{ 'Ask Tutor' if EN else '问助教' }}" placeholder="{{ 'Ask Tutor…' if EN else '问助教…' }}"></textarea>
       <div class="row">
-        <span class="tip">助教不会直接给答案，会看你的思路回答。
-          {% if tryout %}<a href="{{ model_url }}" target="_blank" rel="noopener">出题模型</a>{% endif %}</span>
+        <span class="tip" id="tutorIntro" hidden>{{ 'Select a step for a check or a hint. Tutor leaves the solution to you.' if EN else '选中推导就能核对或要提示。助教会把关键步骤留给你。' }}</span>
         <button id="btnAsk">发送</button>
       </div>
     </div>
@@ -173,14 +183,10 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/mathlive/mathlive.min.js') }}"></script>
-{% if not tryout %}<script src="{{ asset_url('work-references.js', work_lang) }}"></script>{% endif %}
-{% if work_lang == 'zh' %}
-<script src="{{ asset_url('numparse.js', 'zh') }}"></script>
-<script src="{{ asset_url('mathlite.js', 'zh') }}"></script>
-<script src="{{ asset_url('work.js', 'zh') }}"></script>
-{% else %}
-<script src="{{ asset_url('numparse.js') }}"></script>
-<script src="{{ asset_url('mathlite.js') }}"></script>
-<script src="{{ asset_url('work.js') }}"></script>
-{% endif %}
+<script src="{{ asset_url('work-references.js', work_lang) }}"></script>
+<script src="{{ asset_url('tutor-check.js', 'zh') }}"></script>
+<script src="{{ asset_url('work-feedback.js', work_lang) }}"></script>
+<script src="{{ asset_url('numparse.js', work_lang) }}"></script>
+<script src="{{ asset_url('mathlite.js', work_lang) }}"></script>
+<script src="{{ asset_url('work.js', work_lang) }}"></script>
 {% endblock %}

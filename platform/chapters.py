@@ -258,6 +258,8 @@ def _apply_en() -> None:
             c["key_points"] = list(en[1])
 
 
+# Preserve both labels before the legacy student locale projection.
+CHAPTER_LABELS = {c["code"]: dict(cn=c["cn"], en=c.get("en") or c["cn"]) for c in SITE_CHAPTERS}
 _apply_en()
 
 

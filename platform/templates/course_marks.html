@@ -1,0 +1,43 @@
+{% extends "course_base.html" %}
+{% block title %}{{ quiz.title }} · {{ class_code }} 录分{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}">{{ quiz.title }}</a></p>
+<header class="course-head"><h1>{{ class_code }} 周测录分</h1>
+  <a class="btn" href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=class_code, template='csv') }}">下载录分 CSV</a>
+</header>
+{% if error %}<p role="alert" class="course-error">{{ ui(error) }}</p>{% endif %}
+{% if saved %}<p role="status">成绩已保存。</p>{% endif %}
+<p>空白为未录，0 为实际零分。缺考时清空该生的逐题得分。</p>
+{% if students %}
+<form method="post">
+<input type="hidden" name="version" value="{{ version }}">
+<div class="course-table" tabindex="0" aria-label="周测录分表"><table><thead><tr><th>学生</th><th>缺考</th>
+  {% for it in quiz['items'] %}<th>第 {{ it.position }} 题<small>{{ '%g'|format(it.points) }} 分</small></th>{% endfor %}<th>总分</th></tr></thead>
+  <tbody>{% for student in students %}
+  {% set sid = student.student_id %}
+  <tr><th scope="row">{{ student.number }} {{ student.name }}</th>
+    <td><input type="checkbox" name="absent_{{ sid }}" value="是"{% if (entered.get('absent_'~sid) if entered else student.status == 'absent') %} checked{% endif %} aria-label="{{ student.number }} 缺考"></td>
+    {% for it in quiz['items'] %}{% set r=points[(sid,it.position)] %}
+    <td><input class="course-score-input" type="number" min="0" max="{{ it.points }}" step="any" name="score_{{ sid }}_{{ it.position }}" value="{{ entered.get('score_'~sid~'_'~it.position, r.score if r.score is not none else '') }}"
+               aria-label="{{ student.number }} 第 {{ it.position }} 题"></td>{% endfor %}
+    <td>{{ '%g'|format(student.score) if student.score is not none else status[student.status] }}</td>
+  </tr>{% endfor %}</tbody></table></div>
+  <p><button class="btn primary" name="action" value="grid">保存录分</button></p>
+</form>
+<form method="post" enctype="multipart/form-data" class="card course-form">
+  <input type="hidden" name="version" value="{{ version }}">
+  <label>粘贴录分表 <span class="muted">按模板列顺序粘贴，可只更新其中几名学生。</span>
+    <textarea name="content" rows="6">{{ content }}</textarea></label>
+  <label>或选择 UTF-8 CSV <input type="file" name="upload" accept=".csv,text/csv"></label>
+  <div class="course-actions"><button class="btn" name="action" value="preview">预览导入</button>
+  {% if preview %}<button class="btn primary" name="action" value="save">确认导入</button>{% endif %}</div>
+</form>
+{% if preview %}
+<div class="course-table"><table><thead><tr><th>学号</th><th>缺考</th>
+  {% for it in quiz['items'] %}<th>第 {{ it.position }} 题</th>{% endfor %}<th>总分</th></tr></thead><tbody>
+  {% for row in preview %}<tr><td>{{ row.number }}</td><td>{{ '是' if row.absent else '否' }}</td>
+  {% for score in row.scores %}<td>{{ '%g'|format(score) if score is not none else '—' }}</td>{% endfor %}
+  <td>{{ '%g'|format(row.total) if row.total is not none else '—' }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% else %}<p class="card">这份试卷没有该班的参加学生。</p>{% endif %}
+{% endblock %}

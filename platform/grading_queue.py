@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import logging
 import json
 import os
 import threading
@@ -307,6 +308,7 @@ def _loop(worker: str, review_fn) -> None:
         try:
             job = claim_next(worker)
         except Exception:
+            logging.exception("worker=%s stage=claim_next", worker)
             _stop.wait(1.0)
             continue
         if job:
@@ -315,6 +317,7 @@ def _loop(worker: str, review_fn) -> None:
                 process_job(job, review_fn)
             except Exception:
                 # 绝不让异常静默杀死线程；下一轮继续 claim。
+                logging.exception("worker=%s stage=process_job", worker)
                 _stop.wait(1.0)
         # 每轮最多再处理一条学生订正；与上面的原批改共用同一固定 worker 数，
         # 两条队列都有机会被 claim，不会互相饿死。
@@ -324,6 +327,14 @@ def _loop(worker: str, review_fn) -> None:
             if out is not None:
                 did = True
         except Exception:
+            logging.exception("worker=%s stage=review_queue", worker)
+            _stop.wait(1.0)
+        try:
+            import library_review
+            if library_review.run_one() is not None:
+                did = True
+        except Exception:
+            logging.exception("worker=%s stage=library_review", worker)
             _stop.wait(1.0)
         if not did:
             _stop.wait(0.5)

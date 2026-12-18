@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
-import sys
 import tarfile
 import tempfile
 import time
@@ -102,8 +100,8 @@ def main() -> int:
     # 没有 sudo，用 crontab 代替 systemd：开机自启 + 每 5 分钟保活
     cron = (
         "cd ~ && ( crontab -l 2>/dev/null | grep -v 'mathforai/scripts' ; "
-        f"echo '@reboot sleep 30; sh $HOME/mathforai/scripts/run_server.sh >/dev/null 2>&1' ; "
-        f"echo '*/5 * * * * sh $HOME/mathforai/scripts/watchdog.sh' ) | crontab - && "
+        "echo '@reboot sleep 30; sh $HOME/mathforai/scripts/run_server.sh >/dev/null 2>&1' ; "
+        "echo '*/5 * * * * sh $HOME/mathforai/scripts/watchdog.sh' ) | crontab - && "
         "crontab -l | tail -3"
     )
     print("定时任务：", run(cron)[:300])

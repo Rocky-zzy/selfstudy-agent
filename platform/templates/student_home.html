@@ -5,28 +5,14 @@
   <header class="student-hero">
     <div class="student-hero-copy">
       <p class="eyebrow">Mathematics for AI · {{ 'Learning path' if EN else '学习路径' }}</p>
-      <h1>{{ 'Hello' if EN else '你好' }}，{{ stu.external_id }}</h1>
-      <p class="lede">{{ 'One next step at a time. Finish it, then come back to the path.' if EN else '一次只做下一步；做完，再回到路径。' }}</p>
+      <h1>{{ 'Hello, ' if EN else '你好，' }}{{ stu.external_id }}</h1>
     </div>
     <dl class="student-stats">
-      <div><dt>{{ 'Done' if EN else '已完成' }}</dt><dd>{{ total_done }}</dd></div>
-      <div><dt>{{ 'Available' if EN else '可做题' }}</dt><dd>{{ total_questions }}</dd></div>
-      <div><dt>{{ 'In progress' if EN else '进行中' }}</dt><dd>{{ total_started }}</dd></div>
+      <div><dt>{{ 'Homework submitted' if EN else '作业已交题数' }}</dt><dd>{{ hw_done }}/{{ hw_total }}</dd></div>
+      <div><dt>{{ 'Practice submitted' if EN else '练习已交题数' }}</dt><dd>{{ total_done }}/{{ total_questions }}</dd></div>
       <div><dt>{{ 'To review' if EN else '待复盘' }}</dt><dd>{{ review_todo }}</dd></div>
     </dl>
   </header>
-
-  <a class="review-entry" href="{{ url_for('student_review_list') }}">
-    <span class="review-entry-main">
-      <b>{{ 'Mistakes & review' if EN else '错题与复盘' }}</b>
-      <small>{{ 'Corrections from submitted assignments and practice, with machine/AI/teacher feedback.' if EN else '作业与练习的已交提交：看批改反馈、订正错误、保留订正记录。' }}</small>
-    </span>
-    <span class="review-entry-count">
-      <b>{{ review_todo }}</b>
-      <small>{{ 'open' if EN else '待订正/待复核' }}</small>
-    </span>
-    <span class="review-entry-arrow">→</span>
-  </a>
 
   {% if next_step %}
   <section class="next-step" id="next">
@@ -51,22 +37,39 @@
   </section>
   {% else %}
   <section class="next-step next-done">
-    <div class="next-kicker">{{ 'All clear' if EN else '暂时没有待办' }}</div>
+    <div class="next-kicker">{{ 'Course status' if EN else '课程状态' }}</div>
     <div class="next-body">
       <div class="next-copy">
-        <h2>{{ 'Nothing left to submit' if EN else '当前没有待完成的题目' }}</h2>
-        <p>{{ 'The questions currently available are all submitted. You can still review them from the path below.' if EN else '当前开放的题都已提交；可以在下面的路径里回看。' }}</p>
+        {% if hw_total or total_questions %}
+        <h2>{{ 'All open questions submitted' if EN else '当前开放的题目已全部提交' }}</h2>
+        <p>{{ 'Open a submitted question below to read your work and any available feedback.' if EN else '可从下方打开已交题，查看原稿和已有反馈。' }}</p>
+        {% else %}
+        <h2>{{ 'No questions available yet' if EN else '暂时没有开放的题目' }}</h2>
+        <p>{{ 'If your class has an assignment, check the student ID above and ask your teacher to verify the roster.' if EN else '如果班上已布置作业，请核对上方学号，并联系老师确认班级名单。' }}</p>
+        {% endif %}
       </div>
     </div>
   </section>
   {% endif %}
 
-  {% if assignments %}
+  <a class="review-entry" href="{{ url_for('student_review_list') }}">
+    <span class="review-entry-main">
+      <b>{{ 'Mistakes & review' if EN else '错题与复盘' }}</b>
+      <small>{{ 'Corrections from submitted assignments and practice, with machine/AI/teacher feedback.' if EN else '作业与练习的已交提交：看批改反馈、订正错误、保留订正记录。' }}</small>
+    </span>
+    <span class="review-entry-count">
+      <b>{{ review_todo }}</b>
+      <small>{{ 'open' if EN else '待订正/待复核' }}</small>
+    </span>
+    <span class="review-entry-arrow">→</span>
+  </a>
+
+
   <section class="home-section" id="assignments">
     <div class="section-head">
       <div>
         <h2>{{ 'Assignments' if EN else '作业' }}</h2>
-        <p>{{ 'The graded track. Questions are also marked in the path below.' if EN else '计入作业的那条线；题目标记在下面的章节路径里。' }}</p>
+        <p>{{ 'Submit each question once. Practice does not count toward homework.' if EN else '每道作业题单独提交一次，练习记录不计入作业。' }}</p>
       </div>
     </div>
     <div class="assignment-list">
@@ -84,16 +87,16 @@
         <span class="assignment-track"><i style="width: {{ (a.done * 100 / a.total) if a.total else 0 }}%"></i></span>
         <span class="assignment-arrow">→</span>
       </a>
+      {% else %}<p class="muted">{{ 'No open assignments for this account.' if EN else '此账号暂无开放的作业。' }}</p>
       {% endfor %}
     </div>
   </section>
-  {% endif %}
 
   <section class="home-section path-section" id="path">
     <div class="section-head">
       <div>
-        <h2>{{ 'Learning path' if EN else '学习路径' }}</h2>
-        <p>{{ 'L01–L09. Open a chapter to see the questions; submitted questions stay visible for review.' if EN else 'L01–L09；点开章节看题目，已交的题仍可回看。' }}</p>
+        <h2>{{ 'Practice by chapter' if EN else '章节练习' }}</h2>
+        <p>{{ 'Practice has its own draft and submission history.' if EN else '同一道题的练习草稿和作业提交分别保存。' }}</p>
       </div>
       <span class="path-total">{{ total_done }}/{{ total_questions }} {{ 'done' if EN else '已完成' }}</span>
     </div>
@@ -104,11 +107,11 @@
             <span class="path-node">{{ c.code }}</span>
             <span class="path-main">
               <b>{{ c.cn }}</b>
-              <small class="path-sum" title="{{ c.summary }}">{{ c.summary }}</small>
+              <small class="path-sum">{{ c.summary }}</small>
             </span>
             <span class="path-progress">
               <b>{{ c.done }}/{{ c.total }}</b>
-              <small>{% if c.started %}{{ c.started }} {{ 'in progress' if EN else '进行中' }}{% else %}{{ 'Not started' if EN else '未开始' }}{% endif %}</small>
+              <small>{% if c.done == c.total %}{{ 'Submitted' if EN else '已交齐' }}{% elif c.started %}{{ c.started }} {{ 'in progress' if EN else '进行中' }}{% elif c.done %}{{ 'In progress' if EN else '进行中' }}{% else %}{{ 'Not started' if EN else '未开始' }}{% endif %}</small>
             </span>
             <span class="path-track"><i style="width: {{ c.pct }}%"></i></span>
             <span class="path-chevron">⌄</span>

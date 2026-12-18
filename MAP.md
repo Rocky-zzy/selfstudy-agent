@@ -4,7 +4,23 @@
 
 | 路径 | 是什么 |
 |---|---|
-| `platform/app.py` | Flask 路由：登录、学生作答、教师批改、出题、导出 |
+| `platform/app.py` | 应用启动、登录、请求权限、语言、静态资源与错误页 |
+| `platform/web_runtime.py` | Flask 实例、挂载前缀、会话与页面共用函数 |
+| `platform/shared_login.py` | 共同入口的票据兑换、会话检查和退出。仅配置桥接服务的实例启用 |
+| `platform/home_views.py` | 首页、章节、题目、作业入口及数据集导出 |
+| `platform/work_views.py` | 作答页、保存、校验、提交和锁定 |
+| `platform/tutor_views.py` | Tutor 逐轮问答、指定回复复核、学生核对笔记 |
+| `platform/review_views.py` | 学生复盘、收藏与订正接口 |
+| `platform/grading_views.py` | 教师批改、按版本复核、提交详情与成绩 CSV |
+| `platform/generation_views.py` | AI 出题、流式进度、续出与入库 |
+| `platform/draft_views.py` | 修改题面、锚点、验证项以及审核出题结果 |
+| `platform/followup_views.py`、`followup.py` | 子题接口与子题生成、独立求解和内容复核 |
+| `platform/ai_settings.py` | 学生和教师的模型配置、连接测试与模型列表 |
+| `platform/library_views.py`、`library_store.py` | 题库、审核、发布和冻结版本 |
+| `platform/course_views.py`、`course_store.py` | 班级、成绩、组卷与导出 |
+| `platform/static/work-feedback.js` | 学生端提交后的评分轮询与反馈渲染 |
+| `platform/static/question-actions.js` | 题目详情页的发布状态与删除操作 |
+| `scripts/check_platform.py` | 隔离测试路由签名、模拟共同登录、身份隔离、配置与评分历史 |
 | `platform/work_store.py` | 作答库：students / teachers / attempts / events / snapshots / messages / submissions / grades |
 | `platform/student_review.py` | 学生端错题与复盘：安全反馈投影、assessment_hash、订正输入/核验 |
 | `platform/review_store.py` | 复盘新表：收藏/笔记/草稿、订正版本、核验任务（不进原评分表） |

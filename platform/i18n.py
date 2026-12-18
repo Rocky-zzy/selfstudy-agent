@@ -11,6 +11,10 @@ import re
 from pathlib import Path
 
 from jinja2 import FileSystemLoader
+from flask import has_request_context, request, session
+from hashlib import sha256
+from functools import cached_property
+from flask import Flask
 
 _HERE = Path(__file__).resolve().parent
 
@@ -20,11 +24,10 @@ EN = LANG.startswith("en")
 _HAN = re.compile(r"[\u3400-\u9fff]")
 
 _TABLE: dict = {}
-if EN:
-    try:
-        _TABLE = json.loads((_HERE / "i18n_en.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        _TABLE = {}
+try:
+    _TABLE = json.loads((_HERE / "i18n_en.json").read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    _TABLE = {}
 
 # 长的先换，短的留到后面（“题”不能把“题目”吃掉）
 _KEYS = sorted(_TABLE, key=len, reverse=True)
@@ -48,9 +51,24 @@ def _guarded(text: str, key: str, val: str) -> str:
         i = j + len(key)
 
 
-def t(text):
+def language():
+    if has_request_context() and session.get("role") == "teacher":
+        return teacher_preference()
+    return "en" if EN else "zh"
+
+
+def teacher_preference():
+    return "zh" if request.cookies.get(teacher_language_cookie()) == "zh" else "en"
+
+
+def teacher_language_cookie():
+    account = session.get("teacher_id") or session.get("teacher_username") or ""
+    return "mathforai_teacher_lang_" + sha256(account.encode()).hexdigest()[:16]
+
+
+def t(text, lang=None):
     """把界面中文换成英文；zh 模式（开发版）原样返回。"""
-    if not EN or not text:
+    if (lang or language()) != "en" or not text:
         return text
     if text in _TABLE:
         return _TABLE[text]
@@ -64,8 +82,39 @@ def t(text):
 class TemplateLoader(FileSystemLoader):
     """英文模式下，模板加载时就把界面上中文换掉（Jinja 逻辑一行没动）。"""
 
+    def __init__(self, searchpath, lang):
+        super().__init__(searchpath)
+        self.lang = lang
+
     def get_source(self, environment, template):
         source, filename, uptodate = super().get_source(environment, template)
-        if not EN:
+        if self.lang != "en":
             return source, filename, uptodate
-        return t(source), filename, uptodate
+        return t(source, self.lang), filename, uptodate
+
+
+class LocalizedFlask(Flask):
+    @cached_property
+    def _localized_templates(self):
+        env = super().jinja_env
+        return {lang: env.overlay(loader=TemplateLoader(self.template_folder, lang))
+                for lang in ("en", "zh")}
+
+    @property
+    def jinja_env(self):
+        # Each locale has its own compiled-template cache. Globals and filters are shared.
+        return self._localized_templates[language()]
+
+
+def validation_message(message, lang=None):
+    lang = lang or language()
+    if lang != "en" or not message:
+        return message
+    match = re.fullmatch(r"(\d+) 个输入代进去都得到 (.+)", message)
+    if match:
+        return f"All {match[1]} inputs give {match[2]}"
+    match = re.fullmatch(r"要至少 (\d+) 个不同的输入，你给了 (\d+) 个", message)
+    if match:
+        return f"Enter at least {match[1]} different inputs. You provided {match[2]}."
+    translated = t(message, lang)
+    return message if re.search(r"[\u3400-\u9fff]", translated) else translated

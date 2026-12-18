@@ -1,0 +1,33 @@
+{% extends "course_base.html" %}
+{% block title %}布置与管理作业{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('library.index') }}">教师题库</a></p>
+<h1>布置与管理作业</h1>
+{% if error %}<p class="course-error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="card course-section course-form" data-publish-homework>
+  <h2>发布线上作业</h2>
+  <label>作业名称 <input name="title" required maxlength="100" value="{{ request.form.get('title','') }}"></label>
+  <fieldset><legend>参与班级</legend>{% for code in classes %}<label><input type="checkbox" name="classes" value="{{ code }}"{% if code in request.form.getlist('classes') %} checked{% endif %}> {{ code }}</label>
+  {% else %}<a href="{{ url_for('course.roster') }}">先导入班级名单</a>{% endfor %}</fieldset>
+  {% if options %}<label>{{ 'Find a question by code or title' if EN else '按题号或标题查找' }}<input type="search" data-pick-search></label>{% endif %}
+  <fieldset class="assignment-picks"><legend>选题</legend>
+    {% for q in options %}<label data-pick><input type="checkbox" name="choices" value="{{ q.id }}"{% if q.id in selected %} checked{% endif %}>
+      <span><b>{{ q.code }}</b> · {{ q.title }} <small>{{ ui(types[q.kind]) }} · {{ '%g'|format(q.points or 10) }} {{ 'pts' if EN else '分' }}</small></span></label>{% else %}<p>没有已审核且可用于作业的题。 <a class="link" href="{{ url_for('library.index',bank='draft') }}">{{ 'Review drafts' if EN else '去审核草稿' }} →</a></p>{% endfor %}
+  </fieldset>
+  <p hidden data-no-picks>{{ 'No matching questions' if EN else '没有匹配的题目' }}</p>
+  <div class="course-actions"><strong data-picked role="status"></strong>
+    <button class="btn primary" name="action" value="create" disabled>{{ 'Review & publish' if EN else '核对并发布' }}</button></div>
+</form>
+<section class="card course-section"><h2>现有作业</h2>
+  {% for a in assignments %}
+  <form method="post" class="course-actions" data-toggle-homework="{{ a.title }}">
+    <input type="hidden" name="assignment" value="{{ a.id }}">
+    <a href="{{ url_for('course.assessment', assessment_id=a.id) }}">{{ a.title }}</a>
+    <a class="link" href="{{ url_for('grading_assignment',aid=a.id) }}">{{ 'Grade' if EN else '批改' }}</a>
+    <span>{{ '开放' if a.status == 'open' else '已暂停' }}</span>
+    <button class="btn" name="action" value="{{ 'pause' if a.status == 'open' else 'resume' }}">{{ '暂停' if a.status == 'open' else '恢复' }}</button>
+  </form>
+  {% endfor %}
+</section>
+<script src="{{ asset_url('library.js') }}" defer></script>
+{% endblock %}

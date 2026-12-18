@@ -14,7 +14,6 @@ import html
 import re
 import sqlite3
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -60,7 +59,6 @@ def load(db: Path) -> dict:
                 " ORDER BY a.started_at").fetchall()
             for r in rows:
                 attempts.append(dict(r))
-        by_id = {a["id"]: a for a in attempts}
 
         def bucket(table: str, key: str = "attempt_id") -> dict:
             if not _table_exists(c, table):

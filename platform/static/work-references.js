@@ -43,12 +43,23 @@
       card.className = 'wk-reference-card';
       var heading = document.createElement('div');
       heading.className = 'wk-reference-heading';
-      heading.append(note, document.createTextNode(english ? 'Tutor note' : '助教旁注'));
+      heading.append(note);
+      const original = document.createElement('button');
+      original.type = 'button';
+      original.className = 'wk-original';
+      original.textContent = english ? 'Excerpt' : '原文';
+      original.setAttribute('aria-expanded', 'false');
+      heading.append(original);
       var quote = document.createElement('blockquote');
       quote.textContent = citation.quote.replace(/⟦([^⟧]*)⟧/g, function (_, tex) {
         return '\\(' + tex + '\\)';
       });
-      renderMath(quote);
+      quote.hidden = true;
+      original.onclick = function () {
+        quote.hidden = !quote.hidden;
+        original.setAttribute('aria-expanded', String(!quote.hidden));
+        if (!quote.hidden) renderMath(quote);
+      };
       card.append(heading, quote);
       var message = wrap.querySelector('.msg');
       message.prepend(card);

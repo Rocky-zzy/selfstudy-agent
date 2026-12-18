@@ -187,8 +187,6 @@ def _teacher_overall(rev: dict) -> dict | None:
 
 def _normalized_items(fin: dict, rubric: dict, q: dict) -> list[dict]:
     """把 compute_final 的已确定逐项结果压成稳定的公开投影。"""
-    answer_ids = {str(x.get("id")) for x in (rubric.get("answer_items") or [])}
-    manual_keys = {str(x.get("key")) for x in (rubric.get("manual_anchors") or [])}
     check_ids = {str(c.get("id")) for c in (q.get("checks") or []) if isinstance(c, dict)}
     out = []
     for row in fin.get("body", {}).get("items") or []:
@@ -409,6 +407,8 @@ def assessment(attempt_id: str, owner_id: str | None = None,
         return _legacy_feedback(attempt, sub, owner_id or attempt.get("student_id") or "")
     q_current = store.get(attempt.get("question_id") or "") or {}
     q = _frozen_question(rev, q_current)
+    if (q.get("design") or {}).get("traditional"):
+        return {}
     q_display = _display_question(q) if display_zh else q
     rubric = _frozen_rubric(rev)
     fin = grading.compute_final(attempt_id, q, include_items=True)

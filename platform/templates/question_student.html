@@ -21,7 +21,7 @@
     <div class="q-actions">
       <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">开始做题</a>
       {% if q.status == 'draft' %}
-      <button class="btn ghost" data-action="status" data-id="{{ q.id }}" data-status="active">启用这道题</button>
+      <a class="btn" href="{{ url_for('library.item', qid=q.id) }}">审核与发布</a>
       <button class="btn danger" data-action="delete" data-id="{{ q.id }}">删除</button>
       {% endif %}
     </div>
@@ -42,5 +42,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ asset_url('app.js') }}"></script>
+<script src="{{ asset_url('question-actions.js') }}"></script>
 {% endblock %}

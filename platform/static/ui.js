@@ -23,6 +23,19 @@
     return (document.documentElement.lang || "").toLowerCase().indexOf("en") === 0;
   }
 
+  window.showAssignmentProgress = function (target, progress) {
+    if (!progress) return;
+    const row = document.createElement('div');
+    row.className = 'submission-progress';
+    const complete = progress.done === progress.total;
+    const link = document.createElement('a');
+    link.href = progress.href;
+    link.textContent = (complete ? (isEnglish() ? 'View assignment' : '查看作业')
+                                 : (isEnglish() ? 'Next question' : '下一题')) + ' →';
+    row.append((isEnglish() ? 'Submitted ' : '已提交 ') + progress.done + '/' + progress.total, link);
+    target.prepend(row);
+  };
+
   function ensure() {
     if (modal) return modal;
     modal = document.createElement("div");

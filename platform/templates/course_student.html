@@ -1,0 +1,32 @@
+{% extends "course_base.html" %}
+{% block title %}{{ student.name or student.number }} · 个人成绩{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('course.overview', **{'class':class_code}) }}">成绩总览</a></p>
+<header class="course-head"><div><h1>{{ student.name or student.number }}</h1><p>{{ student.class_code }} · {{ student.number }}</p></div></header>
+{% if assessments %}
+<section class="card course-section">
+  <h2>历次作业与周测</h2>
+  <p class="course-chart-legend">
+    <span><b aria-hidden="true" class="assignment-mark">●</b> {{ 'Assignments' if EN else '作业' }}</span>
+    <span><b aria-hidden="true" class="quiz-mark">■</b> {{ 'Quizzes' if EN else '周测' }}</span>
+  </p>
+  <canvas class="course-chart" data-course-trend aria-label="个人成绩得分率趋势" role="img"></canvas>
+  <script type="application/json" data-trend-data>[{% for a in assessments %}{{ {'label':a.title,'day':a.day,'kind':a.kind,'rate':totals[a.id].rate,'id':a.id}|tojson }}{{ '' if loop.last else ',' }}{% endfor %}]</script>
+</section>
+{% endif %}
+{% for a in assessments %}
+{% set row = totals[a.id] %}
+<details class="card course-section" id="{{ a.id }}">
+  <summary>{{ a.day }} · {{ a.title }} · {{ '作业' if a.kind == 'assignment' else '周测' }} ·
+    {% if row.score is not none %}{{ '%g'|format(row.score) }}/{{ '%g'|format(row.possible) }}
+    {% elif row.status == 'partial' %}已交 {{ row.submitted }}/{{ row.item_count }} 题
+    {% else %}{{ ui(status[row.status]) }}{% endif %}</summary>
+  {% if row.managed and row.status in ('graded','audit_running','audit_disputed','audit_failed') %}
+  <p><a href="{{ url_for('course.assignment_review', aid=a.id, sid=row.student_id) }}">查看作业复核</a></p>{% endif %}
+  <div class="course-table"><table><thead><tr><th>题目</th><th>得分</th><th>满分</th><th>状态</th></tr></thead>
+  <tbody>{% for item in details if item.assessment_id == a.id %}
+  <tr><th scope="row">{{ item.item_code }} · {{ item.item_title }}</th><td>{{ '%g'|format(item.score) if item.score is not none else '—' }}</td>
+    <td>{{ '%g'|format(item.possible) }}</td><td>{{ ui(status[item.status]) }}</td></tr>{% endfor %}</tbody></table></div>
+</details>
+{% else %}<p class="card">这名学生还没有考核记录。</p>{% endfor %}
+{% endblock %}

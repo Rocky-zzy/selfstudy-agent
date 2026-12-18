@@ -40,7 +40,7 @@ def build_mapping(rows):
     mapping = {}
     by_chapter = {}
     for row in rows:
-        qid, chapter, code = row[0], row[1], (row[2] or "")
+        chapter = row[1]
         by_chapter.setdefault(chapter, []).append(row)
     for chapter, items in by_chapter.items():
         prefix = "cross-P" if chapter == "MIX" else chapter + "-P"

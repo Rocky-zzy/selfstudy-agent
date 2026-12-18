@@ -11,6 +11,7 @@ import json
 import os
 import re
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
@@ -296,3 +297,34 @@ def frozen(rubric: dict) -> dict:
             for x in (rubric.get("manual_anchors") or [])
         ],
     }
+
+
+def display_table(binding, english=False):
+    """Translate only system-authored rubric copy, leaving the scoring binding intact."""
+    rubric = (binding or {}).get("rubric") or {}
+    if not english:
+        return rubric
+    try:
+        translations = _english_copy()
+    except (OSError, ValueError):
+        return rubric
+    result = dict(rubric)
+    for group in ("answer_items", "manual_anchors"):
+        result[group] = [
+            {key: translations.get(value, value) if key in ("label", "correct", "partial")
+             and isinstance(value, str) else value for key, value in row.items()}
+            for row in rubric.get(group, [])
+        ]
+    return result
+
+
+def display_label(value):
+    try:
+        return _english_copy().get(value, value)
+    except (OSError, ValueError):
+        return value
+
+
+@lru_cache(maxsize=1)
+def _english_copy():
+    return json.loads((APP_DIR / "grading_rubrics_en.json").read_text(encoding="utf-8"))

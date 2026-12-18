@@ -4,7 +4,7 @@
 Password is read from MATH_DEPLOY_PWD only; it is never written to disk.
 """
 from __future__ import annotations
-import json, os, sys, time
+import os, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

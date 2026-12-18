@@ -8,15 +8,23 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
-os.environ["MATH_STUDENT_DEMO"] = "1"   # isolated trial login exercised by this smoke test
+# The smoke suite creates and edits synthetic homework. Never use the application DB.
+work = APP_DIR.parent / "work"
+work.mkdir(exist_ok=True)
+fixture = Path(tempfile.mkdtemp(prefix="smoke-", dir=work))
+os.environ.update(MATH_DATA=str(fixture), MATH_DB=str(fixture / "question_bank.db"),
+                  MATH_GRADING_WORKER="0", MATH_AI="stub", MATH_STUDENT_DEMO="1",
+                  MATH_BOOTSTRAP_TEACHER_PASSWORD="12345678", MATH_URL_PREFIX="")
 
-from i18n import t as T   # noqa: E402  界面语言：断言跟着当前语言走
+
+from i18n import EN, t as T   # noqa: E402  界面语言：断言跟着当前语言走
 import ai_presets        # noqa: E402
 import app as A          # noqa: E402
 import pipeline          # noqa: E402
@@ -55,6 +63,7 @@ def main() -> int:
     check("教师错误密码被拒", r.status_code == 401)
     r = tc.post("/login/teacher", data={"username": "teacher1", "password": "12345678"})
     check("teacher1 登录成功", r.status_code == 302, str(r.status_code))
+    check("教师界面语言切换", tc.post("/teacher/language", json={"language": "en" if EN else "zh"}).status_code == 204)
     sid8 = "9%07d" % (int(time.time()) % 10_000_000)
     r = sc.post("/login/student", data={"student_id": sid8})
     check("8 位学号登录成功", r.status_code == 302, str(r.status_code))
@@ -162,7 +171,9 @@ def main() -> int:
     check("清空回平台", r.status_code == 200 and not work_store.get_ai(sid))
 
     print("== 2b. 作业 ==")
-    assigns = store.list_assignments()
+    test_qid = store.list_by_chapter("L02")[0]["id"]
+    store.save_assignment("smoke", "Homework 1", [(test_qid, "required")], seq=0)
+    assigns = [a for a in store.list_assignments() if a["id"] == "smoke"]
     check("有一份作业", len(assigns) >= 1, str(len(assigns)))
     if assigns:
         a = assigns[0]
@@ -187,20 +198,20 @@ def main() -> int:
     body = r.get_data(as_text=True)
     check("对照页 200", r.status_code == 200)
     check("对照页含学生栏", T("学生视图") in body and T("交付") in body)
-    check("对照页含教师栏", T("教师视图") in body and T("评分依据") in body)
+    check("对照页含教师栏及实际评分表", "compare-label" in body and "actual-rubric" in body)
     check("对照页含标准解答", T("标准解答") in body)
     # 纯学生页：不能出现教师内容
     r = tc.get("/questions/" + qs[0]["id"] + "/student")
     sbody = r.get_data(as_text=True)
     check("学生视图 200", r.status_code == 200)
-    check("学生视图不含评分依据", T("评分依据") not in sbody)
+    check("学生视图不含评分依据", "actual-rubric" not in sbody and T("评分依据") not in sbody)
     check("学生视图不含标准解答", T("标准解答") not in sbody)
     check("学生视图含题面与交付", T("题面") in sbody and T("交付") in sbody)
     # 纯教师页
     r = tc.get("/questions/" + qs[0]["id"] + "/teacher")
     tbody = r.get_data(as_text=True)
     check("教师视图 200", r.status_code == 200)
-    check("教师视图含评分依据", T("评分依据") in tbody)
+    check("教师视图含评分依据", "actual-rubric" in tbody)
     check("教师视图含标准解答", T("标准解答") in tbody)
 
     print("== 4. 出题页 ==")
@@ -215,7 +226,7 @@ def main() -> int:
           and 'id="gen-preselect" type="application/json">"L04"<' in r.get_data(as_text=True))
     r = tc.get("/")
     _home = r.get_data(as_text=True)
-    check("教师章节卡片有标题和一句说明", "chapter-sum" in _home and "chapter-nodes" not in _home)
+    check("教师主页有课程章节和教学工具", "teach-chapters" in _home and "teach-tools" in _home and "/chapters/L01" in _home)
 
     print("== 4a. 出题编辑器 / 锚点同步 ==")
     r = tc.post("/api/gen/render", json={"texts": ["**bold** $a^2$"]})
@@ -241,52 +252,41 @@ def main() -> int:
     check("助教上下文不带轮数进度", "第 10 / 15 轮" not in _ctx)
 
     print("== 4b. 草稿暂存 / 续出 ==")
-    dids = []
-    try:
-        check("出题页有「继续上次」容器", 'id="gen-drafts"' in body)
-        check("出题页有「暂存并返回」按钮", 'id="gen-stash"' in body)
-        q_smoke = {"title": "自检草稿：续出", "statement": "这是一段自检用的题面。",
-                   "solution": "", "delivery": "", "anchors": [], "checks": []}
-        did = pipeline.new_draft({"mode": "single", "chapter": "L01", "nodes": ["subspace"],
-                                  "intent": "自检续出", "rules": [], "lang": "zh",
-                                  "question": q_smoke})
-        dids.append(did)
-        r = tc.get("/api/gen/drafts")
-        js = r.get_json() or {}
-        check("草稿列表包含新草稿", any(x.get("id") == did for x in js.get("drafts") or []))
-        r = tc.get("/api/gen/draft/" + did + "/resume")
-        jr = r.get_json() or {}
-        check("续出接口 200 且返回题面", r.status_code == 200 and jr.get("id") == did
-              and (jr.get("question") or {}).get("statement") == "这是一段自检用的题面。")
-        check("续出阶段为 A（题面）", jr.get("stage") == "A", str(jr.get("stage")))
-        check("续出返回原表单输入", (jr.get("brief") or {}).get("nodes") == ["subspace"])
+    check("出题页有「继续上次」容器", 'id="gen-drafts"' in body)
+    check("出题页有「暂存并返回」按钮", 'id="gen-stash"' in body)
+    q_smoke = {"title": "自检草稿：续出", "statement": "这是一段自检用的题面。",
+               "solution": "", "delivery": "", "anchors": [], "checks": []}
+    did = pipeline.new_draft({"mode": "single", "chapter": "L01", "nodes": ["subspace"],
+                              "intent": "自检续出", "rules": [], "lang": "zh",
+                              "question": q_smoke})
+    r = tc.get("/api/gen/drafts")
+    js = r.get_json() or {}
+    check("草稿列表包含新草稿", any(x.get("id") == did for x in js.get("drafts") or []))
+    r = tc.get("/api/gen/draft/" + did + "/resume")
+    jr = r.get_json() or {}
+    check("续出接口 200 且返回题面", r.status_code == 200 and jr.get("id") == did
+          and (jr.get("question") or {}).get("statement") == "这是一段自检用的题面。")
+    check("续出阶段为 A（题面）", jr.get("stage") == "A", str(jr.get("stage")))
+    check("续出返回原表单输入", (jr.get("brief") or {}).get("nodes") == ["subspace"])
 
-        q_c = dict(q_smoke)
-        q_c["anchors"] = [{"key": "k1", "type": "number", "label": "自检数", "hint": "1",
-                           "validator": {"name": "number_in_range", "params": {"min": 1, "max": 1}}}]
-        q_c["checks"] = []
-        did_c = pipeline.new_draft({"mode": "single", "chapter": "L01", "nodes": ["subspace"],
-                                    "intent": "自检续出 C", "rules": [], "lang": "zh",
-                                    "question": q_c})
-        dids.append(did_c)
-        r = tc.get("/api/gen/draft/" + did_c + "/resume")
-        jc = r.get_json() or {}
-        check("续出阶段为 C（校验）", r.status_code == 200 and jc.get("stage") == "C", str(r.status_code))
+    q_c = dict(q_smoke)
+    q_c["anchors"] = [{"key": "k1", "type": "number", "label": "自检数", "hint": "1",
+                       "validator": {"name": "number_in_range", "params": {"min": 1, "max": 1}}}]
+    q_c["checks"] = []
+    did_c = pipeline.new_draft({"mode": "single", "chapter": "L01", "nodes": ["subspace"],
+                                "intent": "自检续出 C", "rules": [], "lang": "zh",
+                                "question": q_c})
+    r = tc.get("/api/gen/draft/" + did_c + "/resume")
+    jc = r.get_json() or {}
+    check("续出阶段为 C（校验）", r.status_code == 200 and jc.get("stage") == "C", str(r.status_code))
 
-        r = tc.post("/api/gen/draft/" + did + "/close")
-        check("结束草稿成功", r.status_code == 200 and (r.get_json() or {}).get("ok"))
-        r = tc.get("/api/gen/drafts")
-        check("结束后不在续出列表",
-              all(x.get("id") != did for x in (r.get_json() or {}).get("drafts") or []))
-        r = tc.get("/api/gen/draft/" + did + "/resume")
-        check("结束后不能再续出（410）", r.status_code == 410, str(r.status_code))
-    finally:
-        for d in dids:
-            try:
-                (pipeline.DRAFT_DIR / (d + ".json")).unlink()
-            except OSError:
-                pass
-
+    r = tc.post("/api/gen/draft/" + did + "/close")
+    check("结束草稿成功", r.status_code == 200 and (r.get_json() or {}).get("ok"))
+    r = tc.get("/api/gen/drafts")
+    check("结束后不在续出列表",
+          all(x.get("id") != did for x in (r.get_json() or {}).get("drafts") or []))
+    r = tc.get("/api/gen/draft/" + did + "/resume")
+    check("结束后不能再续出（410）", r.status_code == 410, str(r.status_code))
     print("== 5. 分步出题接口（不调模型，只验参数与状态） ==")
     r = tc.post("/api/gen/draft", json={"chapter": "L02", "nodes": [], "intent": "随便"})
     check("没勾知识点 → 400", r.status_code == 400, str(r.status_code))
@@ -308,7 +308,7 @@ def main() -> int:
     qid = j2["id"]
     check("库里有这道题", store.get(qid) is not None)
     r = tc.post("/api/questions/" + qid + "/status", json={"status": "active"})
-    check("启用成功", r.status_code == 200 and store.get(qid)["status"] == "active")
+    check("未审核草稿不能直接启用", r.status_code == 422 and store.get(qid)["status"] == "draft")
     r = tc.post("/api/questions/" + qid + "/delete")
     check("删除成功", r.status_code == 200 and store.get(qid) is None)
 
@@ -321,12 +321,6 @@ def main() -> int:
     print("== 8. 设计文档入口已下线 ==")
     r = tc.get("/docs")
     check("文档页已删除（404）", r.status_code == 404, str(r.status_code))
-
-    # 自清理：删掉自检造的测试题，别污染题库
-    for code in ("L01", "L02", "L03"):
-        for qq in store.list_by_chapter(code):
-            if qq["title"].startswith("测试题"):
-                store.delete(qq["id"])
 
     print()
     if FAIL:

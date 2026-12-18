@@ -11,15 +11,16 @@
 {% block body %}
 <div style="max-width:900px;margin:30px auto;padding:0 22px">
   <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">{% if EN %}Assignment review and grading{% else %}作业复核批改{% endif %}</h1>
-  <p class="muted">{% if EN %}Work through the frozen rubric item by item; evidence is checkable. You can override items or add the interaction score. Unfinished tasks never show a full total.{% else %}按冻结 rubric 逐项看 AI 判定（证据可核），可逐项改判或补交互分。未完成的任务不冒充总分。{% endif %}</p>
+  <p class="muted">{{ 'Open an assignment to review interactive answers. Use the gradebook for whole-assignment decisions and final scores.' if EN else '打开作业逐题批改交互题，在成绩册处理整卷复核并查看最终分。' }}</p>
 
   {% for r in rows %}
   <div class="qcard" style="margin-top:12px">
     <h3 style="margin:0 0 8px"><a href="{{ url_for('grading_assignment', aid=r.a.id) }}">{{ r.a.title }}</a></h3>
-    <p class="muted small">{{ r.a.chapters|join(' + ') if r.a.chapters else '' }}
-      · {{ r.n_sub }}/{{ r.n }} {% if EN %}submitted{% else %}已提交{% endif %}
-      · {% if EN %}awaiting review{% else %}待复核{% endif %} {{ r.n_review }}
-      · {% if EN %}awaiting interaction score{% else %}待打交互分{% endif %} {{ r.n_inter }}</p>
+    <p class="muted small">{{ ('Open' if EN else '开放') if r.a.status=='open' else ('Paused' if EN else '已暂停') }}
+      · {{ r.n_sub }} {{ 'question submissions' if EN else '题次已交' }} · {{ r.n }} {{ 'attempts started' if EN else '题次已打开' }}
+      · {{ 'Interactive answers awaiting review' if EN else '交互题待复核' }} {{ r.n_review }}
+      · {{ 'Interaction scores needed' if EN else '待打交互分' }} {{ r.n_inter }}</p>
+    <a class="link" href="{{ url_for('course.assessment',assessment_id=r.a.id) }}">{{ 'Gradebook & assignment review' if EN else '成绩与整卷复核' }} →</a>
   </div>
   {% endfor %}
   {% if not rows %}<p class="muted" style="margin-top:16px">{% if EN %}No assignments yet.{% else %}还没有作业。{% endif %}</p>{% endif %}

@@ -1,0 +1,27 @@
+{% extends "course_base.html" %}
+{% block title %}{{ question.title }}{% endblock %}
+{% block body %}
+<p class="crumbs"><a href="{{ url_for('assignment_page',aid=assignment.id) if assignment and not tryout else url_for('index') }}">{{ assignment.title if assignment else '练习' }}</a></p>
+<h1>{{ question.title }}</h1>
+<section class="card course-section">
+  <div class="md">{{ statement|safe }}</div><div class="md">{{ delivery|safe }}</div>
+</section>
+<form class="card course-section" data-traditional-work data-open="{{ url_for('api_attempt') }}"
+      data-save="{{ url_for('api_save', aid='ATTEMPT_ID') }}" data-submit="{{ url_for('api_submit', aid='ATTEMPT_ID') }}"
+      data-question="{{ question.id }}" data-assignment="{{ assignment.id if assignment else '' }}"
+      data-kind="{{ config.kind }}" data-render="{{ url_for('api_traditional_render') }}">
+  <p class="muted">{{ 'Submit once per question. You can edit your draft until you submit.' if EN else '提交前可随时修改草稿，每题只能提交一次。' }}</p>
+  <fieldset class="course-form" disabled data-answer-fields><legend>{{ 'Answer' if EN else '作答' }} · {{ '%g'|format(question.points) }} {{ 'pts' if EN else '分' }}</legend>
+    {% if config.kind == 'choice' %}
+    {% for option in options %}<label><input type="{{ 'radio' if single else 'checkbox' }}" name="choice" value="{{ loop.index }}"> <span class="md">{{ option|safe }}</span></label>{% endfor %}
+    {% elif config.kind == 'fill' %}
+    {% for blank in config.blanks %}<label>{{ blank.label }} <input name="entry" maxlength="500" autocomplete="off"></label>{% endfor %}
+    {% else %}<label>{{ 'Written answer (LaTeX supported)' if EN else '书面作答，公式可用 LaTeX' }} <textarea name="text" rows="10" maxlength="12000"></textarea></label>
+    <button type="button" class="btn" data-answer-preview>{{ 'Preview equations' if EN else '预览公式' }}</button><div data-answer-preview-output class="md"></div>{% endif %}
+    <div class="course-actions"><button type="button" class="btn" data-save-answer>{{ 'Save draft' if EN else '保存草稿' }}</button>
+      <button class="btn primary">提交本题</button></div>
+  </fieldset>
+  <p role="status" data-answer-status>{{ 'Loading draft…' if EN else '正在读取草稿…' }}</p>
+</form>
+<script src="{{ asset_url('library.js') }}" defer></script>
+{% endblock %}

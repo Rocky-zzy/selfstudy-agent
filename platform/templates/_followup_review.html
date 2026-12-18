@@ -1,0 +1,22 @@
+{% if review %}
+<section class="prose followup-review" aria-label="{{ 'Draft review' if EN else '草稿复核' }}">
+  <div class="review-status is-{{ review.status }}">
+    {% if review.status == 'passed' %}
+      {{ 'AI review found no issues' if EN else 'AI 复核未发现问题' }}
+    {% elif review.status == 'needs_review' %}
+      {{ 'AI review found issues to check' if EN else 'AI 复核发现待核对的问题' }}
+    {% elif review.status == 'stale' %}
+      {{ 'Draft edited since AI review' if EN else '草稿已修改，AI 复核对应上一版' }}
+    {% elif review.status == 'unavailable' %}
+      {{ 'AI review incomplete. Check the draft before use.' if EN else 'AI 未完成复核，请核对后再使用。' }}
+    {% endif %}
+  </div>
+  {% if review.issues %}
+  <ul>
+    {% for issue in review.issues %}
+    <li><strong>{{ issue.location }}</strong><div class="md">{{ issue.detail }}</div></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}

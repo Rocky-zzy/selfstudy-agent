@@ -10,6 +10,7 @@
     <p class="lede">{{ c.summary }}</p>
   </div>
   <div class="chapter-actions">
+    <a class="btn ghost" href="{{ url_for('library.index', bank='draft', chapter=c.code) }}">{{ 'Review questions' if EN else '本章待审题目' }}</a>
     <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">{{ '出综合题' if c.code == 'MIX' else 'AI 出题' }}</a>
     {% if c.code != 'MIX' %}
     <a class="btn ghost" href="{{ url_for('new_question', chapter=c.code) }}">手动新建</a>

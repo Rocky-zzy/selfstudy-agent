@@ -32,12 +32,10 @@
   var askWarning = document.getElementById('askWarning');
   var checkBox = document.getElementById('checks');
   var checkList = document.getElementById('checkList');
-  var feedbackBox = document.getElementById('feedback');
   var referenceLayer = document.getElementById('referenceLayer');
   var references = referenceLayer && window.createWorkReferences(
     editor, referenceLayer, serialize, blockText, renderMathIn, document.documentElement.lang === 'en');
-  var feedbackState = { timer: null, delay: 2000, count: 0, done: true,
-                        revision: '', started: false, status: '' };
+  var startFeedback = window.createWorkFeedback(WORK_LANG, renderMathIn);
 
   /* 本题的界面配置（questions.ui）：空对象 = 完全按现在这副样子 */
   function applyUI() {
@@ -59,11 +57,12 @@
                 seenWrite: Promise.resolve(), editVersion: 0 };
   var pendingScript = null;   // 'sub' / 'sup'：下一个字符直接变成上下标
 
-  function api(path, body) {
+  function api(path, body, signal) {
     body = body || {};
     if (WORK_LANG === 'zh') body.lang = 'zh';
     return fetch(window.mathUrl(path), {
       method: 'POST',
+      signal: signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     }).then(function (r) {
@@ -71,6 +70,9 @@
     });
   }
   function setState(t, cls) {
+    var copy = document.getElementById('draftStatus');
+    if (copy) copy.textContent = t;
+    document.getElementById('retrySave').hidden = cls !== 'bad' || !state.dirty;
     saveState.textContent = t;
     saveState.className = 'state' + (cls ? ' ' + cls : '');
   }
@@ -168,9 +170,20 @@
              anchors: collectAnchors(), after_reply_id: state.lastSeenReply };
   }
 
+  var writeTail = Promise.resolve(), saveTimer, pendingSave, pendingVersion;
+  var english = document.documentElement.lang === 'en';
+  // This tool only reads the answer. It has its own explicit save action.
+  var selfCheck = window.createTutorCheck && window.createTutorCheck({
+    english: english, state: state, api: api, checks: CHECKS, chat: chat,
+    review: review, selectedExcerpt: selectedExcerpt, askInput: askInput, math: setSafeMath,
+    canAsk: function () { return !state.locked && !state.asking && state.asked < ASK_LIMIT; }
+  });
   function writeDraft(action, payload) {
     var path = '/api/attempts/' + state.attempt.id + '/' + action;
-    return state.seenWrite.then(function () { return api(path, payload); });
+    var request = Promise.all([writeTail, state.seenWrite]).then(function () { return api(path, payload); });
+    // Tutor can take several seconds. Keep saving edits made while waiting.
+    if (action !== 'ask') writeTail = request.catch(function () {});
+    return request;
   }
 
   function parseBlocks(blocks) {
@@ -205,6 +218,7 @@
 
   /* ---------------- 公式浮层 ---------------- */
   function openFx(node) {
+    if (!state.attempt || state.locked || state.submitting) return;
     state.editing = node || null;
     var tex = node && node.dataset.tex !== undefined ? node.dataset.tex : '';
     if (mf) { mf.value = tex; }
@@ -367,12 +381,16 @@
           var del = document.createElement('button');
           del.className = 'linkbtn';
           del.textContent = '删除';
-          del.onclick = function () { row.remove(); };
+          del.onclick = function () {
+            row.remove();
+            list.querySelectorAll('.idx').forEach(function (el, i) { el.textContent = 'v' + (i + 1); });
+            markDirty();
+          };
           row.appendChild(del);
           list.appendChild(row);
         }
         for (var m = 0; m < Math.max(n0, 1); m++) addRow(v && v[m]);
-        addBtn.onclick = function () { if (list.children.length < (spec.max || 4)) addRow(null); };
+        addBtn.onclick = function () { if (list.children.length < (spec.max || 4)) { addRow(null); markDirty(); } };
         box.appendChild(addBtn);
       }
       anchorList.appendChild(box);
@@ -561,6 +579,7 @@
 
   function markRun(box, result, runs) {
     var st = box.querySelector('.check-state');
+    box.dataset.ran = '1';
     var ok = result.ok;
     var cls = ok === true ? 'ok' : (ok === false ? 'bad' : 'ask');
     var ic = ok === true ? '✓' : (ok === false ? '✗' : '?');
@@ -583,7 +602,7 @@
     api('/api/attempts/' + state.attempt.id + '/check/' + conf.id,
         { inputs: inputs, anchors: anchors })
       .then(function (res) {
-        btn.disabled = false;
+        btn.disabled = state.locked;
         if (!res.ok) {
           var st = box.querySelector('.check-state');
           st.className = 'check-state bad';
@@ -591,9 +610,10 @@
           return;
         }
         markRun(box, res.result, res.runs);
+        if (selfCheck) selfCheck.register(conf.id, res.run_id, res.result);
       })
       .catch(function () {
-        btn.disabled = false;
+        btn.disabled = state.locked;
         var st2 = box.querySelector('.check-state');
         st2.className = 'check-state bad';
         st2.textContent = '网络错误，再点一次';
@@ -644,6 +664,10 @@
 
   /* ---------------- 保存 / 提交 ---------------- */
   function markDirty() {
+    if (!state.attempt || state.locked || state.submitting) return;
+    if (!document.getElementById('confirmBar').hidden) cancelSubmit();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { if (state.dirty) save('auto'); }, 1100);
     state.dirty = true;
     state.editVersion++;
     setState('未保存');
@@ -651,162 +675,30 @@
   }
 
   function save(kind) {
-    if (!state.attempt || state.locked) return Promise.resolve();
+    if (!state.attempt || state.locked || state.submitting || !state.dirty) return Promise.resolve();
+    clearTimeout(saveTimer);
+    if (pendingSave && pendingVersion === state.editVersion) return pendingSave;
+    pendingVersion = state.editVersion;
     setState('保存中…');
     var version = state.editVersion;
-    return writeDraft('save', Object.assign(draftPayload(), { kind: kind || 'auto' })).then(function (res) {
-      if (!res.ok) { setState('保存失败，稍后重试'); return; }
-      if (version !== state.editVersion) return;
+    pendingSave = writeDraft('save', Object.assign(draftPayload(), { kind: kind || 'auto' })).then(function (res) {
+      if (version !== state.editVersion || state.submitting) return;
+      if (!res.ok) throw new Error('save');
       state.dirty = false;
       var t = new Date();
       var hh = ('0' + t.getHours()).slice(-2), mm = ('0' + t.getMinutes()).slice(-2);
       setState('已保存 ' + hh + ':' + mm, 'saved');
     }).catch(function () {
-      setState('保存失败（网络），稿子还在页面上');
-    });
+      if (version === state.editVersion && !state.submitting) {
+        setState(english ? 'Save failed. Keep this tab open and retry.' : '保存失败，请保留页面并重试', 'bad');
+      }
+    }).finally(function () { if (version === pendingVersion) pendingSave = null; });
+    return pendingSave;
   }
-
-  /* ---------------- 批改反馈（AI 异步完成即可看到，不改原稿/不替代标准解答） ---------------- */
-  function fbLabel(name, fallback) {
-    if (!feedbackBox) return fallback || '';
-    return feedbackBox.dataset[name] || fallback || '';
-  }
-
-  function stopFeedbackPoll() {
-    feedbackState.done = true;
-    if (feedbackState.timer) {
-      clearTimeout(feedbackState.timer);
-      feedbackState.timer = null;
-    }
-  }
-
-  function scheduleFeedbackPoll() {
-    if (feedbackState.done || !feedbackState.started || document.hidden) return;
-    if (feedbackState.timer) clearTimeout(feedbackState.timer);
-    feedbackState.timer = setTimeout(loadFeedback, feedbackState.delay);
-  }
-
-  function renderFeedback(fb) {
-    if (!feedbackBox || !fb || !fb.ok) return;
-    var statusMap = {
-      needs_fix: fbLabel('labelNeeds_fix', '待订正'),
-      verify: fbLabel('labelVerify', '待补验证'),
-      needs_review: fbLabel('labelNeeds_review', '待复核'),
-      passed: fbLabel('labelPassed', '已通过'),
-      pending: fbLabel('labelPending', '核验中')
-    };
-    var aiMap = {
-      completed: fbLabel('labelAi_completed', 'AI 初评完成'),
-      pending: fbLabel('labelAi_pending', 'AI 初评中'),
-      running: fbLabel('labelAi_pending', 'AI 初评中'),
-      failed: fbLabel('labelAi_failed', 'AI 初评失败'),
-      needs_review: fbLabel('labelAi_needs_review', 'AI 初评待复核'),
-      '': fbLabel('labelAi_none', 'AI 初评未开始')
-    };
-    var statusText = statusMap[fb.status] || fbLabel('labelNeeds_review', '待复核');
-    var aiText = aiMap[fb.ai_status || ''] || '';
-    var title = document.getElementById('fbTitle');
-    var statusEl = document.getElementById('fbStatus');
-    var scoreEl = document.getElementById('fbScore');
-    var issuesEl = document.getElementById('fbIssues');
-    var unknownEl = document.getElementById('fbUnknown');
-    var linkEl = document.getElementById('fbLink');
-    title.textContent = fbLabel('labelTitle', '批改反馈');
-    statusEl.textContent = statusText + (aiText ? ' · ' + aiText : '');
-    statusEl.className = 'wk-fb-status is-' + (fb.status || 'needs_review');
-    var s = fb.score || {};
-    if (s.complete && s.known != null) {
-      scoreEl.textContent = fbLabel('labelTotal', '总分') + ' ' + s.known + ' / ' + s.possible;
-    } else {
-      scoreEl.textContent = fbLabel('labelMath_score', '数学部分已知分 / 满分') + ' ' +
-        (s.math_known == null ? '—' : s.math_known) + ' / ' +
-        (s.math_possible == null ? '—' : s.math_possible) + ' · ' +
-        fbLabel('labelTotal_pending', '总分待批完，不是最终成绩');
-    }
-    issuesEl.innerHTML = '';
-    var issues = (fb.issues || []).slice(0, 3);
-    issues.forEach(function (it) {
-      var li = document.createElement('li');
-      var srcMap = { machine: fbLabel('labelMachine', '机器'),
-                     teacher: fbLabel('labelTeacher', '教师'),
-                     ai: fbLabel('labelAi', 'AI 初评') };
-      var src = document.createElement('span');
-      src.className = 'wk-fb-source';
-      src.textContent = srcMap[it.source] || srcMap.ai;
-      li.appendChild(src);
-      var b = document.createElement('b');
-      b.textContent = it.label || it.id || '';
-      li.appendChild(b);
-      if (it.reason) li.appendChild(document.createTextNode('：' + it.reason));
-      issuesEl.appendChild(li);
-    });
-    var unknownN = (fb.unknowns || []).length;
-    unknownEl.hidden = !unknownN;
-    unknownEl.textContent = unknownN ? (unknownN + ' ' + fbLabel('labelUnknowns', '项待复核')) : '';
-    if (linkEl) {
-      linkEl.textContent = fbLabel('labelReview', '查看复盘') + ' →';
-      linkEl.href = window.mathUrl('/student/review/' + encodeURIComponent(fb.attempt_id || state.attempt.id)) +
-        (WORK_LANG === 'zh' ? '?lang=zh' : '');
-    }
-    feedbackBox.hidden = false;
-    renderMathIn(feedbackBox);
-  }
-
-  function loadFeedback() {
-    if (!feedbackBox || !state.attempt) return;
-    fetch(window.mathUrl('/api/attempts/' + encodeURIComponent(state.attempt.id) + '/feedback'))
-      .then(function (r) { return r.json(); })
-      .then(function (fb) {
-        if (!fb || !fb.ok) { stopFeedbackPoll(); return; }
-        // 版本变化：只刷新到最新一次，停掉旧版本的轮询。
-        if (feedbackState.revision && fb.revision_id &&
-            fb.revision_id !== feedbackState.revision) {
-          renderFeedback(fb);
-          stopFeedbackPoll();
-          return;
-        }
-        feedbackState.revision = fb.revision_id || '';
-        feedbackState.status = fb.status || '';
-        renderFeedback(fb);
-        feedbackState.count += 1;
-        var ai = fb.ai_status || '';
-        var waiting = fb.status !== 'passed' && (ai === '' || ai === 'pending' || ai === 'running');
-        if (!waiting || feedbackState.count >= 30) {
-          stopFeedbackPoll();
-          return;
-        }
-        feedbackState.delay = Math.min(5000, feedbackState.delay + 1000);
-        scheduleFeedbackPoll();
-      }).catch(function () {
-        stopFeedbackPoll();
-      });
-  }
-
-  function startFeedback() {
-    if (!feedbackBox) return;
-    stopFeedbackPoll();
-    feedbackState.done = false;
-    feedbackState.started = true;
-    feedbackState.delay = 2000;
-    feedbackState.count = 0;
-    feedbackState.revision = '';
-    loadFeedback();
-  }
-
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-      if (feedbackState.timer) { clearTimeout(feedbackState.timer); feedbackState.timer = null; }
-    } else if (!feedbackState.done && feedbackState.started) {
-      scheduleFeedbackPoll();
-    }
-  });
-  window.addEventListener('pagehide', function () {
-    if (feedbackState.timer) { clearTimeout(feedbackState.timer); feedbackState.timer = null; }
-    feedbackState.done = true;
-  });
 
   function renderVerdict(res) {
-    var html = '<h3>' + (state.locked ? '本题已提交' : '本题已提交（测试期可继续修改后再交）') + '</h3>';
+    var html = '<h3>' + (state.locked ? (english ? 'Answer submitted' : '已提交作答') :
+      (english ? 'Submitted. You can revise and resubmit.' : '已提交，可修改后再次提交')) + '</h3>';
     if (res.missing && res.missing.length) {
       html += '<p style="font-size:13px;color:var(--warn);margin:0 0 10px">缺项：' +
         escHtml(res.missing.join('、')) + '</p>';
@@ -826,14 +718,15 @@
         var lab = '';
         SPEC.forEach(function (s) { if (s.key === k) lab = s.label; });
         html += '<li><span class="ic ' + cls + '">' + ic + '</span><span><b>' + escHtml(lab || k) +
-          '</b>：' + escHtml(it.detail || '') + '</span></li>';
+          '</b>：' + escHtml(it.display_detail || it.detail || '') + '</span></li>';
       });
       html += '</ul>';
     }
     html += '<div class="sol"><h4>标准解答</h4>' +
-      '<p class="sol-scroll-hint">公式较长时，可在公式区域左右滑动查看完整内容。</p>' +
+      '<p class="sol-scroll-hint">' + (english ? 'Scroll sideways to see long equations.' : '公式较长时，可在公式区域左右滑动查看完整内容。') + '</p>' +
       (res.solution_html || '') + '</div>';
     resultBox.innerHTML = html;
+    window.showAssignmentProgress(resultBox, res.progress);
     resultBox.hidden = false;
     renderMathIn(resultBox);     // 标准解答里的 LaTeX 要排版
   }
@@ -847,8 +740,24 @@
     if (!numericInputsOK([anchorList])) return;
     if (state.dirty) save('auto');
     var bar = document.getElementById('confirmBar');
+    var warnings = [];
+    if (!serializedText().trim()) warnings.push(english ? 'No written answer' : '正文为空');
+    var incomplete = Array.from(anchorList.querySelectorAll('.anchor')).filter(function (box) {
+      var spec = SPEC.find(function (item) { return item.key === box.dataset.key; });
+      if (spec && spec.type === 'vectors' && box.querySelectorAll('.vrow').length < spec.min) return true;
+      var fields = Array.from(box.querySelectorAll('input,textarea'));
+      return !fields.length || fields.some(function (field) { return !field.value.trim(); });
+    }).length;
+    if (incomplete) warnings.push((english ? 'Incomplete answers: ' : '未填完整的结论数 ') + incomplete);
+    var unrun = checkList.querySelectorAll('.check:not([data-ran])').length;
+    if (unrun) warnings.push((english ? 'Checks not run: ' : '未运行的验证数 ') + unrun);
+    if (selfCheck && selfCheck.unsaved()) warnings.push(english ?
+      'Unsaved check notes will stay out of the submission' : '未保存的核对笔记不会随作业提交');
+    document.getElementById('submissionSummary').textContent = warnings.join(' · ');
     bar.hidden = false;
     btnSubmit.disabled = true;
+    document.getElementById('btnCancel').focus({preventScroll:true});
+    bar.scrollIntoView({block:'nearest'});
     setState('请确认下面的提示');
   }
 
@@ -861,6 +770,23 @@
 
   function doSubmit() {
     var bar = document.getElementById('confirmBar');
+    // A deliberate save must finish before the immutable submission. Scratch
+    // calculations and notes the student has not chosen to save stay private.
+    if (selfCheck && selfCheck.saving()) {
+      root.inert = true;
+      setState(english ? 'Finishing your check note…' : '正在保存核对笔记…');
+      selfCheck.settle().then(function (ok) {
+        root.inert = false;
+        if (ok) doSubmit();
+        else {
+          var message = english ? 'Check note not saved. Go back to retry or confirm again to submit without it.' :
+            '核对笔记保存失败。可返回重试，或再次确认，仅提交作答。';
+          document.getElementById('submissionSummary').textContent = message;
+          setState(message, 'bad');
+        }
+      });
+      return;
+    }
     // Collect and parse the exact payload to be sent, then check only those inputs.
     var anchors = collectAnchors();
     if (!numericInputsOK([anchorList])) {
@@ -869,6 +795,9 @@
       return;
     }
     bar.hidden = true;
+    state.submitting = true;
+    clearTimeout(saveTimer);
+    root.inert = true;
     setState('提交中…');
     writeDraft('submit', Object.assign(draftPayload(), { anchors: anchors })).then(function (res) {
       if (!res.ok) {
@@ -881,21 +810,51 @@
       if (state.locked) lock();
       else btnSubmit.disabled = false;
       renderVerdict(res);
-      startFeedback();
+      startFeedback(state.attempt.id);
       var t = new Date();
       var stamp = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
       setState('已提交 ' + stamp + (state.locked ? '' : '（测试期可以接着改，再交一次会覆盖）'), 'saved');
-      resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const column = resultBox.closest('.wk-answer');
+      if (column.scrollHeight > column.clientHeight) {
+        column.scrollTop += resultBox.getBoundingClientRect().top - column.getBoundingClientRect().top
+          - toolbar.offsetHeight - 8;
+      } else resultBox.scrollIntoView({block:'start'});
     }).catch(function () {
       setState('提交失败：网络断了（稿子仍在，可以重试）');
       btnSubmit.disabled = false;
+    }).finally(function () {
+      root.inert = false;
+      state.submitting = false;
+      if (state.dirty) save('auto');
     });
   }
 
   function lock() {
     state.locked = true;
+    quick.hidden = true;
+    if (selfCheck) selfCheck.lock();
     editor.setAttribute('contenteditable', 'false');
     toolbar.style.display = 'none';
+    const title = document.getElementById('draftTitle');
+    if (title) {
+      const jump = document.createElement('a');
+      jump.href = '#result';
+      jump.className = 'link';
+      jump.textContent = english ? 'View result ↓' : '查看提交结果 ↓';
+      jump.addEventListener('click', function (event) {
+        event.preventDefault();
+        const column = resultBox.closest('.wk-answer');
+        if (column.scrollHeight > column.clientHeight) {
+          column.scrollTop += resultBox.getBoundingClientRect().top - column.getBoundingClientRect().top;
+        } else resultBox.scrollIntoView({block:'start'});
+      });
+      title.replaceChildren(english ? 'Submitted answer · ' : '已提交作答 · ', jump);
+    }
+    root.classList.add('is-submitted');
+    root.querySelectorAll('#anchorList input, #anchorList textarea, #checkList input, #checkList textarea')
+      .forEach(function (el) { el.readOnly = true; });
+    root.querySelectorAll('#anchorList button, #checkList button').forEach(function (el) { el.disabled = true; });
+    btnSubmit.hidden = true;
     btnSubmit.disabled = true;
     btnAsk.disabled = true;
     if (askInput) askInput.disabled = true;
@@ -907,11 +866,11 @@
     var row = document.createElement('div');
     row.className = 'disp';
     row.dataset.mid = mid;
-    row.innerHTML = '<span class="q">这条回复对你有帮助吗？</span>' +
+    row.innerHTML =
       '<button data-act="helpful">有帮助</button>' +
       '<button data-act="not_helpful">没帮助</button>';
     row.addEventListener('click', function (e) {
-      var b = e.target.closest('button');
+      var b = e.target.closest('button[data-act]');
       if (!b) return;
       setDisp(mid, b.dataset.act, row);
     });
@@ -923,7 +882,7 @@
         { message_id: mid, action: action }).then(function (res) {
       if (!res.ok) return;
       state.dispositions[mid] = action;
-      var btns = row.querySelectorAll('button');
+      var btns = row.querySelectorAll('button[data-act]');
       for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].dataset.act === action);
       row.classList.add('done');
     });
@@ -988,6 +947,7 @@
     if (role === 'ai' && mid && !isErr) wrap.appendChild(dispRow(mid));
     chat.appendChild(wrap);
     if (references && reference) references.attach(wrap, reference);
+    if (selfCheck && role === 'ai' && mid && !isErr) selfCheck.attach(wrap, mid, text, reference);
     chat.scrollTop = chat.scrollHeight;
     return wrap;
   }
@@ -1036,7 +996,7 @@
       if (role === 'ai' && m.id && state.dispositions[m.id]) {
         var row = wrap.querySelector('.disp');
         if (row) {
-          var btns = row.querySelectorAll('button');
+          var btns = row.querySelectorAll('button[data-act]');
           for (var i = 0; i < btns.length; i++) {
             btns[i].classList.toggle('on', btns[i].dataset.act === state.dispositions[m.id]);
           }
@@ -1078,9 +1038,85 @@
     return { quote: quote, offset: start };
   }
 
+  var quick = document.getElementById('quickAsk'), picked = null;
+  var reviewQuote = document.getElementById('reviewQuote');
+  var intro = document.getElementById('tutorIntro');
+  function firstVisit() {
+    try {
+      intro.hidden = !!state.asked || !!localStorage.getItem('tutor:intro:v12');
+      if (!state.locked) localStorage.setItem('tutor:intro:v12', '1');
+    } catch (_) { intro.hidden = !!state.asked; }
+  }
+
+  function review(mid, number, message) {
+    if (mid && (state.excerpt || askInput.value || state.reviewId)) return false;
+    state.reviewId = mid;
+    if (!mid && askInput.value === state.reviewText) askInput.value = '';
+    state.reviewText = message;
+    reviewQuote.hidden = !mid;
+    if (mid) {
+      reviewQuote.querySelector('span').textContent = (english ? 'About reply ' : '针对回复 ') + number;
+      askInput.value = message;
+    }
+    askInput.focus();
+    return true;
+  }
+
   function refreshSelection() {
-    btnAskSelection.disabled = !state.attempt || state.locked || state.asking ||
-      state.asked >= ASK_LIMIT || !selectedExcerpt();
+    if (quick.contains(document.activeElement) && !state.asking && !state.locked) return;
+    const range = selectionInEditor();
+    picked = range && !state.reviewId && state.attempt && !state.locked && !state.asking &&
+      state.asked < ASK_LIMIT && selectedExcerpt();
+    btnAskSelection.disabled = !picked;
+    quick.hidden = !picked;
+    if (!picked) return;
+    const rects = range.getClientRects();
+    const box = rects[rects.length - 1] || range.getBoundingClientRect();
+    const bounds = editor.getBoundingClientRect();
+    const top = Math.max(bounds.top, toolbar.getBoundingClientRect().bottom);
+    if (box.bottom < top || box.top > Math.min(bounds.bottom, innerHeight)) {
+      quick.hidden = true;
+      return;
+    }
+    const left = box.right + 10;
+    const side = left + quick.offsetWidth < bounds.right;
+    quick.style.left = Math.max(6, Math.min(innerWidth - quick.offsetWidth - 8,
+      side ? left : Math.min(box.left, bounds.right - quick.offsetWidth - 6))) + 'px';
+    const below = box.bottom + 7;
+    quick.style.top = Math.max(4, side ? box.top - 3 : below + quick.offsetHeight < innerHeight ?
+      below : box.top - quick.offsetHeight - 7) + 'px';
+  }
+
+  function quickQuestion(hint) {
+    if (!picked || state.asking || state.locked || state.asked >= ASK_LIMIT) return;
+    const selection = picked;
+    quick.hidden = true;
+    window.getSelection().removeAllRanges();
+    if (selfCheck) selfCheck.back();
+    const action = hint ? (english ? 'Give a hint' : '给个提示') : (english ? 'Check this step' : '核对这步');
+    ask({message: action, excerpt: selection});
+    editor.focus({preventScroll:true});
+  }
+
+  function bindQuick() {
+    quick.addEventListener('mousedown', ev => ev.preventDefault());
+    document.getElementById('quickCheck').onclick = () => quickQuestion(false);
+    document.getElementById('quickHint').onclick = () => quickQuestion(true);
+    document.getElementById('clearReview').onclick = () => review(null);
+    document.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && !quick.hidden) {
+        quick.hidden = true;
+        window.getSelection().removeAllRanges();
+        editor.focus({preventScroll:true});
+      } else if (ev.altKey && ev.key.toLowerCase() === 'q' && !quick.hidden) {
+        ev.preventDefault();
+        quick.firstElementChild.focus();
+      }
+    });
+    quick.addEventListener('focusout', () => requestAnimationFrame(refreshSelection));
+    const move = () => { if (picked) refreshSelection(); };
+    window.addEventListener('resize', move);
+    document.addEventListener('scroll', move, true);
   }
 
   function setExcerpt(excerpt) {
@@ -1107,19 +1143,20 @@
     });
   }
 
-  function ask() {
+  function ask(shortcut) {
     if (!state.attempt || state.locked || state.asking) return;
     if (state.asked >= ASK_LIMIT) { renderAskState(); return; }
-    var msg = askInput.value.trim();
+    var msg = shortcut ? shortcut.message : askInput.value.trim();
     if (!msg) return;
     var payload = draftPayload();
-    if (state.excerpt) {
-      var excerpt = state.excerpt;
+    if (state.reviewId) payload.review_reply_id = state.reviewId;
+    var excerpt = shortcut ? shortcut.excerpt : state.excerpt;
+    if (excerpt) {
       var start = excerpt.offset;
       if (payload.text.slice(start, start + excerpt.quote.length) !== excerpt.quote) {
         start = payload.text.indexOf(excerpt.quote);
         if (start < 0 || payload.text.indexOf(excerpt.quote, start + 1) >= 0) {
-          setExcerpt(null);
+          if (!shortcut) setExcerpt(null);
           bubble('sys', WORK_LANG === 'en' ? 'The excerpt changed. Select it again or send without an excerpt.'
                                            : '引用的原文已变动。请重新选中，或直接发送整题提问。');
           return;
@@ -1128,7 +1165,9 @@
       payload.scope = { quote: excerpt.quote, index: Array.from(payload.text.slice(0, start)).length };
     }
     state.asking = true;
-    askInput.value = '';
+    intro.hidden = true;
+    reviewQuote.hidden = true;
+    if (!shortcut) askInput.value = '';
     btnAsk.disabled = true;
     var userBubble = bubble('user', msg);
     var thinking = bubble('ai', '…');
@@ -1138,17 +1177,19 @@
       thinking.remove();
       if (!res.ok) {
         if (userBubble) userBubble.remove();
+        reviewQuote.hidden = !state.reviewId;
         if (res.limit_reached) {
           state.asked = (typeof res.asked === 'number') ? res.asked : ASK_LIMIT;
         }
         renderAskState();
         bubble('sys', res.error || '出错了');
-        if (!res.limit_reached) askInput.value = msg;
+        if (!shortcut && !res.limit_reached && !askInput.value) askInput.value = msg;
       } else {
         state.asked = (typeof res.asked === 'number') ? res.asked : state.asked + 1;
         var failed = isErrText(res.reply) || !!res.stub;
         bubble('ai', res.reply, res.message_id, failed, res.reference);
-        setExcerpt(null);
+        if (!shortcut) setExcerpt(null);
+        state.reviewId = null;
         if (!failed) {
           state.pendingSeen = res.message_id;
           deliverReply();
@@ -1156,18 +1197,21 @@
         renderAskState();
       }
       if (!state.locked && state.asked < ASK_LIMIT) btnAsk.disabled = false;
-      if (askInput && !askInput.disabled) askInput.focus();
+      if (document.activeElement === btnAsk && !askInput.disabled) askInput.focus({preventScroll:true});
     }).catch(function () {
       state.asking = false;
       thinking.remove();
       if (userBubble) userBubble.remove();
       renderAskState();
-      if (askInput) askInput.value = msg;
+      reviewQuote.hidden = !state.reviewId;
+      if (!shortcut && askInput && !askInput.value) askInput.value = msg;
+      bubble('sys', english ? 'Could not reach Tutor. Check the connection and try again.' : '未能连接助教，请检查网络后重试。');
     });
   }
 
   /* ---------------- 事件 ---------------- */
   function bind() {
+    bindQuick();
     document.addEventListener('selectionchange', refreshSelection);
     btnAskSelection.addEventListener('mousedown', function (event) { event.preventDefault(); });
     btnAskSelection.addEventListener('click', function () {
@@ -1250,10 +1294,21 @@
         e.preventDefault();
       }
     });
+    document.getElementById('retrySave').onclick = function () { save('manual'); };
     btnSubmit.onclick = submit;
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !document.getElementById('confirmBar').hidden) {
+        cancelSubmit();
+        btnSubmit.focus();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (state.dirty) save('manual');
+      }
+    });
     document.getElementById('btnConfirm').onclick = doSubmit;
     document.getElementById('btnCancel').onclick = cancelSubmit;
-    btnAsk.onclick = ask;
+    btnAsk.onclick = function () { ask(); };
     editor.addEventListener('blur', function () { if (state.dirty && !state.locked) save('auto'); });
     askInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ask(); }
@@ -1265,6 +1320,7 @@
       if (e.target.classList && e.target.classList.contains('fx')) return;
       closeFx();
     });
+    window.addEventListener('online', function () { if (state.dirty) save('auto'); });
     setInterval(function () { if (state.dirty) save('auto'); }, 90000);
     // 切到别的标签页 / 最小化时立刻存一次（比 beforeunload 可靠）
     document.addEventListener('visibilitychange', function () {
@@ -1273,8 +1329,14 @@
     });
     // 点开助教之前也存一次：保证 before_ai 快照看到的是最新稿
     askInput.addEventListener('focus', function () { if (state.dirty) save('auto'); });
-    window.addEventListener('beforeunload', function () {
-      if (state.dirty && state.attempt) {
+    window.addEventListener('beforeunload', function (event) {
+      if (state.submitting || (selfCheck && selfCheck.saving()) ||
+          (state.dirty && (pendingSave || saveState.classList.contains('bad')))) {
+        event.preventDefault();
+        event.returnValue = true;
+        return;
+      }
+      if (state.dirty && state.attempt && !state.submitting) {
         var payload = JSON.stringify(Object.assign(draftPayload(), { kind: 'auto' }));
         navigator.sendBeacon(window.mathUrl('/api/attempts/' + state.attempt.id + '/save'),
           new Blob([payload], { type: 'application/json' }));
@@ -1323,7 +1385,8 @@
     var el = document.createElement('div');
     el.id = 'idle';
     el.innerHTML = '<div class="card"><h2>先歇一会儿？</h2>' +
-      '<p>稿子已经保存好了。做题累了就休息一下，回来接着写。</p>' +
+      '<p>' + (english ? 'Resume to continue writing. Check the save status before leaving.' :
+        '恢复后可以继续作答。离开前请确认草稿已保存。') + '</p>' +
       '<button id="idleResume">继续做题</button></div>';
     document.body.appendChild(el);
     document.getElementById('idleResume').onclick = resumeFromIdle;
@@ -1346,7 +1409,10 @@
     ['keydown', 'mousedown', 'touchstart', 'scroll'].forEach(function (ev) {
       document.addEventListener(ev, touch, true);
     });
-    document.addEventListener('input', function () { idle.edits++; touch(); }, true);
+    document.addEventListener('input', function (ev) {
+      if (!ev.target.closest || !ev.target.closest('.tc-panel')) idle.edits++;
+      touch();
+    }, true);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) touch();
     });
@@ -1365,17 +1431,20 @@
   /* ---------------- 启动 ---------------- */
   function boot() {
     api('/api/attempt', { assignment_id: ASSIGNMENT, question_id: QID }).then(function (res) {
+      root.inert = false;
       if (res.need_login || res.need_student) { showGate(); return; }
       if (!res.ok) { setState('加载失败：' + (res.error || '')); return; }
       state.attempt = res.attempt;
       state.lastSeenReply = res.last_seen_reply || null;
       state.locked = !!res.attempt.locked;
-      if (res.submission) {
+      var newerDraft = res.submission && !state.locked && res.draft &&
+        ['auto','manual'].includes(res.draft.kind) && res.draft.ts >= res.submission.ts;
+      if (res.submission && !newerDraft) {
         deserialize(res.submission.blocks);
         renderAnchors(res.submission.anchors);
         renderVerdict({ verdict: res.submission.verdict, missing: res.submission.missing,
-                        solution_html: res.solution_html || '' });
-        startFeedback();
+                        solution_html: res.solution_html || '', progress: res.progress });
+        startFeedback(state.attempt.id);
       } else {
         if (res.draft) deserialize(res.draft.blocks);
         renderAnchors((res.draft && res.draft.anchors) || {});
@@ -1383,13 +1452,24 @@
         collectAnchors();
       }
       renderChecks(res.checks || {});
+      if (selfCheck) selfCheck.restore(res.tutor_notes || {}, res.checks || {});
       renderChat(res.messages || [], res.dispositions || {}, res.tutor_references);
+      firstVisit();
       if (res.pending_reply) {
         state.pendingSeen = res.pending_reply;
         deliverReply();
       }
       if (res.attempt.locked) lock();
-      setState('已就绪');
+      else {
+        editor.contentEditable = 'true';
+        btnSubmit.disabled = false;
+        setState(newerDraft ? (english ? 'New draft restored. Submit again to update.' : '已恢复新草稿，需再次提交才会更新')
+          : (res.draft ? (english ? 'Draft restored' : '草稿已恢复') : '已就绪'));
+      }
+      root.inert = false;
+    }).catch(function () {
+      root.inert = false;
+      setState(english ? 'Could not load. Refresh to retry.' : '读取失败，请刷新重试', 'bad');
     });
   }
 
@@ -1405,6 +1485,7 @@
     link.focus();
   }
 
+  root.inert = true;
   bind();
   boot();
   startRhythm();

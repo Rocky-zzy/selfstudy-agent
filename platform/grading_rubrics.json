@@ -1808,6 +1808,38 @@
     }
    ],
    "manual_anchors": []
+  },
+  {
+   "id": "rubric-TUTOR-TEST2-v1",
+   "title": "test2 · Projection onto a tilted track",
+   "code": "TUTOR-TEST2",
+   "question_fingerprints": [
+    "c81d6de39bc7dfa85b6852cfd421225c2f0838cf171ef46f88655cc3cd8a2f92"
+   ],
+   "answer_items": [
+    {
+     "id": "derive",
+     "label": "Derive the projection coefficient",
+     "points": 1,
+     "correct": "Connects residual orthogonality to the coefficient having v·v in the denominator.",
+     "partial": "Gives the formula without connecting it to the residual equation, or sets it up with one algebraic slip."
+    },
+    {
+     "id": "orthog",
+     "label": "Verify the residual dot product",
+     "points": 1,
+     "correct": "Identifies the residual and explicitly verifies that its dot product with v vanishes.",
+     "partial": "Computes the residual or writes the correct dot product without verifying zero."
+    },
+    {
+     "id": "distance",
+     "label": "Explain the distance comparison",
+     "points": 1,
+     "correct": "Compares the positive coefficients of the shared direction or computes both norms.",
+     "partial": "Names the farther point with incomplete justification."
+    }
+   ],
+   "manual_anchors": []
   }
  ],
  "implementation_contract": {

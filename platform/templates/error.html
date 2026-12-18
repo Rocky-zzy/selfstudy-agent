@@ -6,6 +6,7 @@
 <section class="site-error">
   <p class="eyebrow">{{ code }}</p>
   <h1>{{ title }}</h1>
+  {% if error_id %}<p>{{ 'Error ID' if EN else '错误编号' }} {{ error_id }}</p>{% endif %}
   <a class="btn primary" href="{{ url_for('index') }}">{{ 'Back to home' if EN else '返回首页' }}</a>
 </section>
 {% endblock %}
