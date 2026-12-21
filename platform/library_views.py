@@ -10,6 +10,7 @@ import chapters
 import course_store as course
 import i18n
 import library_answers as answers
+import learning_links
 import library_import
 import library_store as library
 import md
@@ -106,6 +107,7 @@ def _editor(q, error=""):
                                   for b in config.get("blanks", []))}
     rubric = _rubric_rows(q, english=i18n.language() == "en")
     binding = library.binding(q) if qkind == "interactive" else {}
+    links = learning_links.options(q, binding, review, i18n.language() == "en", request.form)
     if error and request.form and request.form.get("action") == "save":
         fields = {key: request.form.get(key, "") for key in fields}
         if "rubric_json" in request.form:
@@ -127,7 +129,7 @@ def _editor(q, error=""):
                            choice_preview=[(md.render(text, draft_prose=True), index in config.get("correct", []))
                                            for index, text in enumerate(config.get("options", []), 1)],
                            blanks_preview=config.get("blanks", []),
-                           chapters=chapter_options(), review=review, version=version,
+                           chapters=chapter_options(), review=review, version=version, links=links,
                            statement=md.render(q.get("statement", ""), draft_prose=True),
                            delivery=md.render(q.get("delivery", ""), draft_prose=True),
                            answer=md.render(q.get("solution", ""), draft_prose=True), error=i18n.t(error))
@@ -149,7 +151,7 @@ def item(qid=None):
             if q.get("design", {}).get("import_sources") and not request.form.get("verified_source"):
                 raise ValueError("请先核对电子原稿上的小问、公式和图表")
             library.approve(qid, session["teacher_username"], request.form.getlist("uses"),
-                            request.form.get("version"))
+                            request.form.get("version"), links=request.form if "link_version" in request.form else None)
         elif action in ("practice", "pause") and qid:
             library.publish_practice(qid, action)
         elif action == "save":

@@ -9,6 +9,8 @@ from datetime import date
 import course_grades as grades
 import course_pdf
 import course_store as course
+import i18n
+import learning
 import library_review
 import library_store as library
 import md
@@ -53,6 +55,31 @@ def overview():
                and (not assessment_id or r["assignment_id"] == assessment_id))
     return render_template("course_scores.html", data=data, classes=course.classes(), class_code=class_code,
                            assessment_id=assessment_id, lookup=lookup, reviews=list(returns), status=grades.STATUS)
+
+
+@bp.get("/scores/evidence")
+def evidence():
+    class_code, assessment_id = _filters()
+    sid = request.args.get("student", "")
+    data = grades.records(class_code, assessment_id, student_id=sid, with_evidence=True)
+    if (sid and not data["students"]) or (assessment_id and not data["assessments"]):
+        abort(404)
+    by_topic = request.args.get("by") == "topic"
+    report = learning.teacher_report(data, i18n.language() == "en", by_topic)
+    # A matrix cell can represent multiple criteria. Show exactly those, even without JavaScript.
+    key, column = request.args.get("row", ""), request.args.get("column", "")
+    cases = [g for g in report["groups"] if (not key or g["key"] == key)
+             and (not column or g["assessment"] == column)]
+    focus = request.args.get("focus", "")
+    # A selected cell stays in context after a teacher edits a verdict.
+    selected = next((g for g in cases if g["ref"] == focus), None)
+    if key or column or selected:
+        report["lead"] = selected if selected else next((g for g in cases if g["gaps"]), None)
+    opened = focus or (cases[0]["ref"] if key and cases else "")
+    return render_template("course_evidence.html", report=report, data=data, classes=course.classes(),
+                           class_code=class_code, assessment_id=assessment_id, focus=focus,
+                           by_topic=by_topic, cases=cases, opened=opened, row_key=key, column=column,
+                           person=data["students"][0] if sid else None)
 
 
 @bp.get("/scores/student/<student_id>")

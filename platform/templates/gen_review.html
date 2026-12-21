@@ -107,6 +107,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--paper);padding:1p
     <label><input type="checkbox" data-q="3"> 3. 难度合适（basic）：学生做得出来，又不能一次抄到。</label>
     <label><input type="checkbox" data-q="4"> 4. 三步校验有意义：学生做它真能发现自己错在哪，不是走个过场。</label>
     <label><input type="checkbox" data-q="5"> 5. 值得占用学生的一次作业。</label>
+    <label for="note">{{ 'Review notes (required for revisions)' if EN else '审核备注（打回时必填）' }}</label>
     <textarea id="note" placeholder="打回理由 / 备注（打回必填）"></textarea>
     <div class="rv-actions">
       <button class="btn primary" id="btnOk">通过，进题库</button>

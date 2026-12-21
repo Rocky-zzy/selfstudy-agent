@@ -13,42 +13,51 @@
 <main class="login-wrap">
   <section class="login-intro">
     <a class="brand login-brand" href="{{ url_for('login') }}">
-      <span class="brand-mark">∑</span>
-      <span class="brand-text">Math for AI<small>题目库</small></span>
+      {% from "_figures.html" import mark %}{{ mark() }}
+      <span class="brand-text">Math for AI<small>AIAA 2711</small></span>
     </a>
-    <p class="eyebrow">Mathematics for AI</p>
-    <h1>进入题目库，先选你的身份。</h1>
-    <p class="lede">{{ 'Students use their student ID. Teachers use their staff account.' if EN else '学生使用学号登录，教师使用教师账号登录。' }}</p>
-    <div class="login-points">
-      <div class="login-point">
-        <div><b>学生</b><p>只做题、问助教、提交作业，看不到批改和出题。</p></div>
-      </div>
-      <div class="login-point">
-        <div><b>老师（开发者）</b><p>批改、出题、审核与数据导出；不从学生入口进入。</p></div>
-      </div>
-    </div>
-    <p class="login-foot">Mathematics for AI · 题目库</p>
+    <h1>{{ 'Mathematics' if EN else '人工智能' }}<br>{{ 'for AI' if EN else '中的数学' }}</h1>
+    <figure class="projection-plate">
+      <svg viewBox="0 0 560 265" role="img" aria-label="{{ 'Projection of x onto the subspace U. The residual is perpendicular to U.' if EN else '向量 x 在子空间 U 上的正交投影，残差垂直于 U。' }}">
+        <g class="plane-lines" fill="none" stroke="currentColor">
+          <path d="M16 218 385 248 538 143 169 113Z"/>
+          <path d="M54 192 423 222 M93 165 462 195 M131 139 500 169 M77 223 230 118 M139 228 292 123 M200 233 353 128 M262 238 415 133 M323 243 476 138"/>
+        </g>
+        <path d="M16 218 385 248 538 143" class="plane-edge" fill="none" stroke="currentColor"/>
+        <path d="M90 202 372 176 372 29Z" fill="var(--accent)" opacity=".045"/>
+        <g fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M90 202 372 29 M354 31 372 29 363 44" stroke="var(--ink)"/>
+          <path d="M372 29V176" stroke="var(--plum)" stroke-dasharray="5 5"/>
+          <path d="M90 202 372 176 M356 170 372 176 358 185" stroke="var(--accent)" stroke-width="3"/>
+          <path d="M356 177.5V162L372 160.5" stroke="var(--plum)" stroke-width="1.5"/>
+        </g>
+        <circle cx="90" cy="202" r="3.5" fill="var(--ink)"/>
+        <g font-style="italic" font-family="var(--serif)" font-size="24" fill="var(--ink)">
+          <text x="66" y="218">0</text><text x="382" y="31">x</text>
+          <text x="384" y="100" fill="var(--plum)">r</text>
+          <text x="379" y="192" fill="var(--accent)">p</text><text x="478" y="156">U</text>
+        </g>
+      </svg>
+      <figcaption><span>03 / {{ 'Orthogonal projection' if EN else '正交投影' }}</span><i>x = p + r</i></figcaption>
+    </figure>
   </section>
 
   <section class="login-card" aria-labelledby="loginTitle">
-    <div class="login-tabs" role="tablist" aria-label="登录身份">
+    <nav class="login-tabs" aria-label="{{ 'Choose your role' if EN else '选择身份' }}">
       <a class="login-tab {% if login_role == 'student' %}is-active{% endif %}"
-         href="{{ url_for('login', role='student', next=next) }}" role="tab"
-         aria-selected="{{ 'true' if login_role == 'student' else 'false' }}">
-        <span>学生</span><small>{{ '学号进入' if student_demo else ('Student ID and password' if EN else '学号与密码') }}</small>
+         href="{{ url_for('login', role='student', next=next) }}"{% if login_role == 'student' %} aria-current="page"{% endif %}>
+        {{ 'Student' if EN else '学生' }}
       </a>
       <a class="login-tab {% if login_role == 'teacher' %}is-active{% endif %}"
-         href="{{ url_for('login', role='teacher', next=next) }}" role="tab"
-         aria-selected="{{ 'true' if login_role == 'teacher' else 'false' }}">
-        <span>老师（开发者）</span><small>账号密码</small>
+         href="{{ url_for('login', role='teacher', next=next) }}"{% if login_role == 'teacher' %} aria-current="page"{% endif %}>
+        {{ 'Teacher' if EN else '教师' }}
       </a>
-    </div>
+    </nav>
 
     {% if error %}<div class="login-error" role="alert">{{ error }}</div>{% endif %}
 
     {% if login_role == 'student' %}
     <div class="login-head">
-      <p class="eyebrow">Student</p>
       <h2 id="loginTitle">学生登录</h2>
       {% if student_demo %}
       <p>{{ 'Use your class ID (L01-20231234) or 8-digit student ID. Enter your password if issued.' if EN else '输入班级和学号（如 L01-20231234）或 8 位学号。已开通密码的账号请同时输入密码。' }}</p>
@@ -69,14 +78,12 @@
         <input name="password" type="password" autocomplete="current-password" maxlength="128"
                {% if not student_demo %}required{% endif %}>
       </label>
-      <button class="btn primary login-submit" type="submit">进入学生端 →</button>
+      <button class="btn primary login-submit" type="submit">{{ 'Sign in' if EN else '登录' }} →</button>
     </form>
-    <p class="login-help">老师不能从这里进入；学生也不会看到教师端的任何页面。</p>
     {% else %}
     <div class="login-head">
-      <p class="eyebrow">Teacher · Developer</p>
       <h2 id="loginTitle">老师登录</h2>
-      <p>老师和开发者是同一个账号。这里没有学生端入口。</p>
+      <p>{{ 'Use your teaching account to manage assignments and review submissions.' if EN else '使用教师账号布置作业、批改和查看学情。' }}</p>
     </div>
     <form class="login-form" method="post" action="{{ url_for('login_teacher') }}">
       <input type="hidden" name="next" value="{{ next }}">
@@ -90,9 +97,8 @@
         <input name="password" type="password" autocomplete="current-password"
                placeholder="密码" required>
       </label>
-      <button class="btn primary login-submit" type="submit">进入教师端 →</button>
+      <button class="btn primary login-submit" type="submit">{{ 'Sign in' if EN else '登录' }} →</button>
     </form>
-    <p class="login-help">教师账号同时拥有开发者权限；学生端不会出现批改、出题和审核入口。</p>
     {% endif %}
   </section>
 </main>

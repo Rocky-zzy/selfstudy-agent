@@ -1,0 +1,130 @@
+{% macro path_for(item) -%}
+  {{ url_for('student_review_detail', aid=item.aid, step=item.point, lang=lang_override or none, status=status, source=source or none, chapter=chapter or none, _anchor='study-step') }}
+{%- endmacro %}
+
+{% macro target(item) %}
+  <span class="study-target">{{ 'This step' if EN else '这一步考查' }} · <b>{{ item.skill }}</b> {{ item.goal }}</span>
+{% endmacro %}
+
+{% macro priority(item) %}
+  <article class="study-priority">
+    <div>
+      {{ target(item) }}
+      <h3><a href="{{ path_for(item) }}">{{ item.label }} <span aria-hidden="true">↗</span></a></h3>
+      <p class="study-hint">{{ item.hint }}</p>
+    </div>
+    <div class="study-links">
+      <a href="{{ path_for(item) }}"><b>{{ item.code }}</b>{{ item.topic }}</a>
+      {% if item.other %}
+      <a href="{{ path_for(item.other) }}"><b>{{ item.other.code }}</b>{{ item.other.label }}</a>
+      {% endif %}
+      {% if item.prerequisite %}
+      <a href="{{ path_for(item.prerequisite) }}">{{ 'Earlier concept' if EN else '相关前置知识' }} · {{ item.prerequisite.topic }}</a>
+      {% endif %}
+      {% if item.counter %}
+      <a href="{{ path_for(item.counter) }}">{{ 'Compare a step you got right' if EN else '对照你做对的一步' }} · {{ item.counter.code }}</a>
+      {% endif %}
+    </div>
+  </article>
+{% endmacro %}
+
+{% macro notebook(plan) %}
+  {% if plan.priorities or plan.changes %}
+  <section class="study-notebook" aria-labelledby="studyHeading">
+    {% if plan.priorities %}
+    <h2 id="studyHeading">{{ 'Start here' if EN else '建议先看' }} · {{ plan.priorities[0].action }}
+      {% if plan.priorities[0].count > 1 %}<span>{{ plan.priorities[0].count }} {{ 'questions to revisit' if EN else '道题还有待订正的步骤' }}</span>{% endif %}
+    </h2>
+    {{ priority(plan.priorities[0]) }}
+    {% if plan.priorities|length > 1 %}
+    <details>
+      <summary>{{ 'Other steps to revisit' if EN else '其他值得回看的步骤' }} ({{ plan.priorities|length - 1 }})</summary>
+      {% for item in plan.priorities[1:] %}{{ priority(item) }}{% endfor %}
+    </details>
+    {% endif %}
+    {% else %}
+    <h2 id="studyHeading">{{ 'What changed' if EN else '近期变化' }}</h2>
+    {% endif %}
+    {% if plan.changes %}
+    <details class="study-changes"{% if not plan.priorities %} open{% endif %}>
+      <summary>{{ 'Later work and corrections' if EN else '后来做对的步骤和订正' }} ({{ plan.changes|length }})</summary>
+      {% for item in plan.changes %}
+      <p><strong>{{ item.action }}</strong>
+        {% if item.prior %}
+        <a href="{{ path_for(item.prior) }}">{{ item.prior.code }} · {{ 'Earlier gap' if EN else '曾有失分' }}</a>
+        → <a href="{{ path_for(item) }}">{{ item.code }} · {{ 'Met on a different question' if EN else '另一题已达成' }}</a>
+        {% else %}
+        <a href="{{ path_for(item) }}">{{ item.code }} · {{ 'Correction passed on this question' if EN else '原题订正通过' }}</a>
+        {% endif %}
+        {% if item.seen %}<small>{{ 'A tutor reply was shown before submission.' if EN else '原提交前曾显示助教回复。' }}</small>{% endif %}
+      </p>
+      {% endfor %}
+    </details>
+    {% endif %}
+    <details class="study-method">
+      <summary>{{ 'How these steps were picked' if EN else '为什么建议看这些步骤' }}</summary>
+      <p>{{ 'We group graded steps by the task they ask you to do, within your source and chapter filters. Tasks with gaps on more distinct questions come first, then recent ones. A shared task can have different reasons for losing marks. Open a step to see the evidence.' if EN else '在当前来源和章节内，按评分点要求的数学任务归组。优先看多道不同题目中仍有失分的任务，再看最近的提交。同一类任务可能有不同失分原因，点开题号可以核对。' }}</p>
+      <p>{{ 'Only mapped, assessed steps count. Missing responses and unresolved judgments stay in the list. A later success does not close an earlier correction.' if EN else '只分析已有对应关系和明确判断的步骤。漏答和待复核项仍留在列表。后来做对一道题不会自动关闭之前的订正。' }}</p>
+    </details>
+  </section>
+  {% endif %}
+{% endmacro %}
+
+{% macro single(study) %}
+  {% if study.rows %}
+  <section class="study-detail" id="study-step" tabindex="-1">
+    {% set item = study.selected or study.focus %}
+    {% if item %}
+    <div class="study-reading">
+      <div>
+        {{ target(item) }}
+        <h2>{{ item.label }}</h2>
+        {% if item.quote %}<blockquote class="math-text">{{ item.quote }}</blockquote>{% else %}<p>{{ item.topic }}</p>{% endif %}
+        <small>{{ item.action }}{% if item.quote %} · {{ item.topic }}{% endif %}</small>
+      </div>
+      <div class="study-advice">
+        {% if item.verdict == 'correct' %}
+        <p class="study-met">{{ 'Met on the original submission' if EN else '原提交已达成' }} · {{ source_label(item.source) }}</p>
+        {% if study.seen %}<small>{{ 'Tutor reply shown before submission' if EN else '提交前显示过助教回复' }}</small>{% endif %}
+        {% else %}
+        <small>{{ source_label(item.source) }} · {{ verdict_label(item.verdict) }}</small>
+        {% if item.reason %}<p class="math-text">{{ item.reason }}</p>{% endif %}
+        <p>{{ item.hint }}</p>
+        {% if fb.correction.available and fb.status in ('needs_fix','verify') %}
+          <a class="link" href="#correction">{{ 'Correct this step' if EN else '去订正这一步' }} ↓</a>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+    {% if study.check and (not item or item.verdict != 'correct') %}
+      <details class="study-check">
+        <summary>{{ 'Try a quick check' if EN else '换个例子试一试' }}</summary>
+        <fieldset>
+          <legend>{{ study.check.question }}</legend>
+          {% for value in [true,false] %}
+          <label><input type="radio" name="selfCheck" value="{{ loop.index }}" data-right="{{ '1' if value == study.check.correct else '0' }}">
+            {{ ('Yes' if EN else '是') if value else ('No' if EN else '否') }}</label>
+          {% endfor %}
+          <small>{{ 'Private, not saved or graded' if EN else '仅在本页显示，不保存、不计分' }}</small>
+        </fieldset>
+        <div role="status" class="study-check-result">
+          <p hidden><b data-right="{{ 'Correct.' if EN else '判断正确。' }}" data-retry="{{ 'Take another look.' if EN else '再想想。' }}"></b> {{ study.check.reason }}</p>
+        </div>
+      </details>
+    {% endif %}
+    <details class="study-evidence">
+      <summary>{{ 'Skills and evidence from the original submission' if EN else '原提交中的知识点与能力依据' }}</summary>
+      {% for row in study.rows %}
+      <div class="study-point">
+        <b>{{ row.label }} <small>· {{ verdict_label(row.verdict) }} · {{ source_label(row.source) }}</small></b>
+        <p>{{ row.topic }} · {{ row.skill }} {{ row.action }} · {{ ('Linked by the teacher' if EN else '教师关联') if row.teacher_link else ('Course rubric' if EN else '课程评分表') }}</p>
+        {% if row.quote %}<blockquote class="math-text">{{ row.quote }}</blockquote>{% endif %}
+      </div>
+      {% endfor %}
+      {% if study.seen %}<p>{{ 'A tutor reply was displayed before this submission. The record cannot say which steps it influenced.' if EN else '提交前显示过助教回复。记录无法判定它具体影响了哪一步。' }}</p>{% endif %}
+      {% if study.notes %}<p>{{ 'You saved a check on a tutor reply.' if EN else '你保留过对助教回复的核对记录。' }}</p>{% endif %}
+    </details>
+  </section>
+  {% endif %}
+{% endmacro %}

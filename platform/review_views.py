@@ -6,6 +6,8 @@ import json
 import chapters
 import grading_queue
 import i18n
+import learning
+import rubrics
 import review_queue
 import review_store
 import student_review
@@ -126,17 +128,42 @@ def student_review_list():
     if source not in ("", "assignment", "practice"):
         source = ""
     chapter = (request.args.get("chapter") or "").strip()
+    evidence = []
+    en = not _review_display_zh()
     data = student_review.list_rows(stu["id"], status, source, chapter,
-                                    display_zh=_review_display_zh())
+                                    display_zh=not en, collect=lambda fb: evidence.append(learning.student_row(fb)))
+    plan = learning.student_plan(evidence, en) if status in ("open", "all", "passed") else {}
+    if status == "passed":
+        plan["priorities"] = []
     for row in data["rows"]:
         row["submitted_fmt"] = _fmt_ts(row.get("submitted_at"))
+        if en:
+            row["summary"] = rubrics.display_label(row["summary"])
+            if row.get("summary_reason") in {"这一项未达到评分标准。", "没跑过", "校验未通过", "需复核"}:
+                row["summary_reason"] = i18n.t(row["summary_reason"], "en")
     switch_url, switch_label = _review_lang_switch()
-    return _render_review_template("review_list.html", data=data, rows=data["rows"],
+    return _render_review_template("review_list.html", data=data, rows=data["rows"], plan=plan,
                                    counts=data["counts"], status=status, source=source,
                                    chapter=chapter, labels=student_review.LABELS,
                                    source_labels=student_review.SOURCE_LABELS,
-                                   site_chapters=chapters.SITE_CHAPTERS,
+                                   site_chapters=chapters.SITE_CHAPTERS, chapter_names=chapters.CHAPTER_LABELS,
                                    switch_url=switch_url, switch_label=switch_label)
+
+
+def _review_copy(fb, en):
+    """Translate only platform copy. Preserve authored answers, excerpts and feedback."""
+    if not en:
+        return
+    if fb.get("correction", {}).get("reason"):
+        fb["correction"]["reason"] = i18n.t(fb["correction"]["reason"], "en")
+    for it in fb["issues"] + fb["unknowns"]:
+        if it.get("kind") == "answer":
+            it["label"] = rubrics.display_label(it.get("label") or "")
+        if it.get("what"):
+            it["what"] = i18n.t(it["what"], "en")
+        if it.get("reason") in {"这一项未达到评分标准。", "没跑过", "校验未通过", "需复核",
+                               "教师给了整体正文分数，没有逐项定位。"}:
+            it["reason"] = i18n.t(it["reason"], "en")
 
 
 @app.get("/student/review/<aid>")
@@ -147,8 +174,18 @@ def student_review_detail(aid: str):
         abort(404)
     fb["submitted_fmt"] = _fmt_ts(fb.get("submitted_at"))
     fb["form"] = student_review.correction_form(fb)
+    en = not _review_display_zh()
+    study = learning.detail(fb, en, request.args.get("step"))
+    _review_copy(fb, en)
+    featured = study.get("selected") or study.get("focus")
+    issues = fb["issues"]
+    if featured:
+        match = next((it for it in issues if it["kind"] == "answer" and it["id"] == featured["point"]), None)
+        if match:
+            featured["reason"] = match.get("reason") or ""
+            issues = [it for it in issues if it is not match]
     switch_url, switch_label = _review_lang_switch()
-    return _render_review_template("review_detail.html", fb=fb, labels=student_review.LABELS,
+    return _render_review_template("review_detail.html", fb=fb, study=study, issues=issues, labels=student_review.LABELS,
                                    source_labels=student_review.SOURCE_LABELS,
                                    ai_labels=student_review.AI_LABELS,
                                    switch_url=switch_url, switch_label=switch_label)
@@ -179,7 +216,13 @@ def api_attempt_feedback(aid: str):
     fb = student_review.assessment(aid, stu["id"])
     if not fb:
         return jsonify({"ok": False, "error": i18n.t("没有这份复盘")}), 404
-    return jsonify(student_review.public_feedback(fb, include_detail=False))
+    en = not _review_display_zh()
+    _review_copy(fb, en)
+    payload = student_review.public_feedback(fb, include_detail=False)
+    focus = learning.detail(fb, en).get("focus")
+    if focus:
+        payload["next_check"] = focus["hint"]
+    return jsonify(payload)
 
 
 @app.post("/api/student/review/<aid>/bookmark")

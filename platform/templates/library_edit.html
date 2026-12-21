@@ -98,6 +98,37 @@
 <form method="post" class="card course-section course-form">
   <h2>审核</h2><input type="hidden" name="version" value="{{ version }}">
   {% if review %}<p>{{ ('Approved by ' if EN else '已审核，教师 ') ~ review.teacher }}</p>{% else %}<p>当前版本待审核。</p>{% endif %}
+  {% if links and links.criteria %}
+  <details class="criterion-links"{% if links.retry %} open{% endif %}>
+    <summary>{{ 'Learning evidence' if EN else '学情分析' }} · <span data-linked-count>{{ links.linked }}</span>/{{ links.criteria|length }}
+      {{ 'criteria linked' if EN else '个评分点已关联' }}</summary>
+    <p role="status" data-links-note hidden></p>
+    <p>{{ 'Choose the topic and task each saved criterion directly assesses. Leave both blank to skip it. Approval applies these choices to future releases only.' if EN else '只关联这一条评分标准直接考查的知识点和任务。两项都留空即可跳过。审核后仅对以后发布的版本生效。' }}</p>
+    <input type="hidden" name="link_version" value="{{ links.version }}">
+    {% for item in links.criteria %}
+    {% set i=loop.index0 %}
+    <fieldset class="criterion-link">
+      <legend>{{ loop.index }} · {{ item.label }}</legend>
+      <label>{{ 'Topic' if EN else '知识点' }}
+        <select name="topic_{{ i }}" id="topic-{{ links.version }}-{{ i }}">
+          <option value="">{{ 'Unlinked' if EN else '未关联' }}</option>
+          {% for chapter, nodes in links.chapters %}
+          <optgroup label="{{ chapter }}">
+            {% for key,name in nodes %}<option value="{{ key }}"{% if item.node == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+      <label>{{ 'What the student must show' if EN else '学生要做到什么' }}
+        <select name="action_{{ i }}" id="task-{{ links.version }}-{{ i }}">
+          <option value="">{{ 'Unlinked' if EN else '未关联' }}</option>
+          {% for key,name in links.actions %}<option value="{{ key }}"{% if item.action == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+    </fieldset>
+    {% endfor %}
+  </details>
+  {% endif %}
   {% if kind in ('choice','fill','short') %}
   <fieldset><legend>允许用途</legend>
     <label><input type="checkbox" name="uses" value="homework"{% if review and 'homework' in review.uses %} checked{% endif %}> 线上作业</label>

@@ -20,8 +20,9 @@
     {% endif %}
     <div class="wk-crumb">
       <a href="{{ back_url }}">{{ back_label_en if EN else back_label }}</a>
+      <a class="wk-jump" href="#writing">{{ 'Jump to answer' if EN else '跳到作答' }} ↓</a>
       {% if q.section %}<span>{{ q.section }}</span>{% endif %}
-      <a class="wk-lang" href="{{ lang_switch_url }}">{{ 'English' if work_lang == 'zh' else '中文' }}</a>
+      {% if lang_switch_url %}<a class="wk-lang" href="{{ lang_switch_url }}">{{ 'English' if work_lang == 'zh' else '中文' }}</a>{% endif %}
     </div>
     {% if not tryout and q.code and q.code.startswith('L') and '-P' in q.code %}
       {% set chapter_number, question_number = q.code[1:].split('-P', 1) %}
@@ -32,11 +33,12 @@
     <h1>{{ q.title }}{% if q.status == 'draft' %}
       <span style="font-size:12px;font-weight:400;border:1px solid var(--warn);color:var(--warn);
         border-radius:999px;padding:1px 8px;vertical-align:middle">草稿</span>{% endif %}</h1>
+    <p class="formula-note muted small" hidden>{{ 'Wide formulas scroll sideways. Use the arrow keys when focused.' if EN else '长公式可横向滚动。用 Tab 选中后，按左右键查看。' }}</p>
     <div class="md">{{ q.statement_html | safe }}</div>
     <p class="wk-delivery md">{{ q.delivery }}</p>
   </section>
 
-  <section class="wk-answer">
+  <section class="wk-answer" id="writing" tabindex="-1" aria-label="{{ 'Your answer' if EN else '作答区' }}">
     <div class="wk-qhint" id="qHint" hidden></div>
     <div class="wk-toolbar" id="toolbar">
       <button data-act="fx" data-group="formula">插入公式</button>
@@ -53,8 +55,8 @@
       <button data-ins="ρ" data-group="symbols">ρ</button>
       <button data-ins="‖" data-group="symbols">‖</button>
       <button type="button" id="askSelection" disabled
-              title="{{ 'Select text or an equation in your answer' if work_lang == 'en' else '选中作答中的文字或公式' }}">
-        {{ 'Ask Tutor about selection' if work_lang == 'en' else '就选中内容问助教' }}
+              title="{{ 'Select text or an equation in your answer' if EN else '选中作答中的文字或公式' }}">
+        {{ 'Ask Tutor about selection' if EN else '就选中内容问助教' }}
       </button>
     </div>
 
@@ -126,6 +128,7 @@
       <header><b id="fbTitle"></b><span id="fbStatus" class="wk-fb-status"></span></header>
       <p id="fbScore"></p>
       <ul id="fbIssues"></ul>
+      <p id="fbNext" hidden></p>
       <p id="fbUnknown" hidden></p>
       <a id="fbLink">{{ 'View review' if EN else '查看复盘' }} →</a>
     </section>
@@ -138,9 +141,9 @@
     <div id="checkDesk" hidden></div>
     <div class="wk-ask">
       <div id="askQuote" class="wk-ask-quote" aria-live="polite" hidden>
-        <span>{{ 'Selected excerpt' if work_lang == 'en' else '引用片段' }}</span>
+        <span>{{ 'Selected excerpt' if EN else '引用片段' }}</span>
         <button type="button" id="clearAskQuote"
-                aria-label="{{ 'Remove excerpt' if work_lang == 'en' else '移除引用' }}">×</button>
+                aria-label="{{ 'Remove excerpt' if EN else '移除引用' }}">×</button>
         <div id="askQuoteText" class="wk-ask-quote-text"></div>
       </div>
       <div id="reviewQuote" class="wk-ask-quote" hidden><button type="button" id="clearReview" aria-label="{{ 'Cancel follow-up' if EN else '取消追问' }}">×</button><span></span></div>
@@ -182,11 +185,12 @@
 {% endblock %}
 
 {% block scripts %}
+{% set ui_lang = 'en' if EN else 'zh' %}
 <script src="{{ url_for('static', filename='vendor/mathlive/mathlive.min.js') }}"></script>
-<script src="{{ asset_url('work-references.js', work_lang) }}"></script>
+<script src="{{ asset_url('work-references.js', ui_lang) }}"></script>
 <script src="{{ asset_url('tutor-check.js', 'zh') }}"></script>
-<script src="{{ asset_url('work-feedback.js', work_lang) }}"></script>
-<script src="{{ asset_url('numparse.js', work_lang) }}"></script>
-<script src="{{ asset_url('mathlite.js', work_lang) }}"></script>
-<script src="{{ asset_url('work.js', work_lang) }}"></script>
+<script src="{{ asset_url('work-feedback.js', ui_lang) }}"></script>
+<script src="{{ asset_url('numparse.js', ui_lang) }}"></script>
+<script src="{{ asset_url('mathlite.js', ui_lang) }}"></script>
+<script src="{{ asset_url('work.js', ui_lang) }}"></script>
 {% endblock %}

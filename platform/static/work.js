@@ -35,7 +35,8 @@
   var referenceLayer = document.getElementById('referenceLayer');
   var references = referenceLayer && window.createWorkReferences(
     editor, referenceLayer, serialize, blockText, renderMathIn, document.documentElement.lang === 'en');
-  var startFeedback = window.createWorkFeedback(WORK_LANG, renderMathIn);
+  var english = document.documentElement.lang === 'en';
+  var startFeedback = window.createWorkFeedback(english ? 'en' : 'zh', renderMathIn);
 
   /* 本题的界面配置（questions.ui）：空对象 = 完全按现在这副样子 */
   function applyUI() {
@@ -171,7 +172,6 @@
   }
 
   var writeTail = Promise.resolve(), saveTimer, pendingSave, pendingVersion;
-  var english = document.documentElement.lang === 'en';
   // This tool only reads the answer. It has its own explicit save action.
   var selfCheck = window.createTutorCheck && window.createTutorCheck({
     english: english, state: state, api: api, checks: CHECKS, chat: chat,
@@ -315,6 +315,73 @@
     return i;
   }
 
+  // If a displayed list is wider than the statement, reflow only independent formulas.
+  // Never alter editor nodes, draft TeX or a single matrix.
+  function fitStatement() {
+    var area = root.querySelector('.wk-statement');
+    if (!area || !window.katex) return;
+    var wide = false;
+    area.querySelectorAll('.katex-display').forEach(function (box) {
+      box.removeAttribute('tabindex');
+      box.removeAttribute('title');
+      var src = box.querySelector('annotation[encoding="application/x-tex"]');
+      if (!src || box.scrollWidth <= box.clientWidth + 1) return;
+      var parts = src.textContent.split(/,\s*\\q?quad\b\s*/);
+      if (parts.length > 1 && parts.every(function (s) { return s.trim(); })) {
+        var host = document.createElement('span');
+        try {
+          window.katex.render('\\begin{gathered}' + parts.join(',\\\\') + '\\end{gathered}', host,
+            { displayMode:true, throwOnError:true, trust:false });
+          var stacked = host.firstElementChild;
+          if (stacked) {
+            box.replaceWith(stacked);
+            box = stacked;
+          }
+        } catch (_) { /* Retain the original typesetting and scroll it horizontally. */ }
+      }
+      if (box.scrollWidth > box.clientWidth + 1) {
+        wide = true;
+        box.tabIndex = 0;
+        box.title = english ? 'Scroll sideways to see the full formula' : '横向滚动查看完整公式';
+      }
+    });
+    var note = area.querySelector('.formula-note');
+    if (note) note.hidden = !wide;
+  }
+  window.addEventListener('load', fitStatement);
+  window.addEventListener('resize', fitStatement);
+
+  function componentLabel(spec, i) {
+    var name = spec.labels && spec.labels[i];
+    if (WORK_LANG === 'en' && name) {
+      if (name === '原维数') return 'Original dimension';
+      if (name === '新维数') return 'New dimension';
+    }
+    return name || '';
+  }
+
+  // Names follow the current row order when a student inserts or removes a vector.
+  function nameInputs(box, spec) {
+    var fields = box.querySelectorAll('input, textarea');
+    var base = spec.label || spec.key;
+    fields.forEach(function (field, i) {
+      var part = '';
+      if (spec.type === 'matrix' || spec.type === 'vectors') {
+        var width = spec.type === 'matrix' ? (spec.cols || 2) : spec.dim;
+        var row = Math.floor(i / width) + 1;
+        var col = i % width + 1;
+        if (!english) {
+          part = spec.type === 'matrix' ? '第' + row + '行第' + col + '列' : '向量' + row + '，分量' + col;
+        } else {
+          part = (spec.type === 'matrix' ? 'row ' + row + ', column ' : 'vector ' + row + ', component ') + col;
+        }
+      } else if (fields.length > 1) {
+        part = componentLabel(spec, i) || (!english ? '分量' : 'component ') + (i + 1);
+      }
+      field.setAttribute('aria-label', part ? base + ' · ' + part : base);
+    });
+  }
+
   function renderAnchors(values) {
     values = values || {};
     anchorList.innerHTML = '';
@@ -325,7 +392,12 @@
 
       var lab = document.createElement('div');
       lab.className = 'anchor-label';
-      lab.innerHTML = '<span>' + escHtml(spec.label) + '</span><em>' + escHtml(spec.hint || '') + '</em>';
+      var hint = spec.hint || '';
+      if (spec.type === 'vectors') {
+        hint = hint.replace(/one basis vector per column/ig, 'one basis vector per row')
+          .replace(/每列一个基向量/g, '每行一个基向量');
+      }
+      lab.innerHTML = '<span>' + escHtml(spec.label) + '</span><em>' + escHtml(hint) + '</em>';
       box.appendChild(lab);
 
       var v = values[spec.key];
@@ -341,7 +413,7 @@
         row.className = 'fieldrow';
         for (var i = 0; i < spec.count; i++) {
           var wrap = document.createElement('span');
-          wrap.textContent = (spec.labels && spec.labels[i] ? spec.labels[i] + ' = ' : '');
+          wrap.textContent = componentLabel(spec, i) ? componentLabel(spec, i) + ' = ' : '';
           wrap.style.fontSize = '13px';
           row.appendChild(wrap);
           row.appendChild(mkInput(v && v[i]));
@@ -355,7 +427,7 @@
       } else if (spec.type === 'matrix') {
         var g = document.createElement('div');
         g.className = 'mgrid';
-        g.style.gridTemplateColumns = 'repeat(' + spec.cols + ',auto)';
+        g.style.gridTemplateColumns = 'repeat(' + spec.cols + ',minmax(0,1fr))';
         for (var rr = 0; rr < spec.rows; rr++) {
           for (var cc = 0; cc < spec.cols; cc++) {
             g.appendChild(mkInput(v && v[rr] ? v[rr][cc] : ''));
@@ -382,17 +454,36 @@
           del.className = 'linkbtn';
           del.textContent = '删除';
           del.onclick = function () {
+            var next = row.nextElementSibling || row.previousElementSibling;
             row.remove();
-            list.querySelectorAll('.idx').forEach(function (el, i) { el.textContent = 'v' + (i + 1); });
+            refreshRows();
+            (next ? next.querySelector('input') : addBtn).focus();
             markDirty();
           };
           row.appendChild(del);
           list.appendChild(row);
         }
+        function refreshRows() {
+          list.querySelectorAll('.vrow').forEach(function (el, i) {
+            el.querySelector('.idx').textContent = 'v' + (i + 1);
+            el.querySelector('button').setAttribute('aria-label',
+              (!english ? '删除向量 ' : 'Delete vector ') + (i + 1));
+          });
+          addBtn.disabled = list.children.length >= (spec.max || 4);
+          nameInputs(list, spec);
+        }
         for (var m = 0; m < Math.max(n0, 1); m++) addRow(v && v[m]);
-        addBtn.onclick = function () { if (list.children.length < (spec.max || 4)) { addRow(null); markDirty(); } };
+        refreshRows();
+        addBtn.onclick = function () {
+          if (list.children.length >= (spec.max || 4)) return;
+          addRow(null);
+          refreshRows();
+          list.lastElementChild.querySelector('input').focus();
+          markDirty();
+        };
         box.appendChild(addBtn);
       }
+      if (spec.type !== 'vectors') nameInputs(box, spec);
       anchorList.appendChild(box);
     });
   }
@@ -528,7 +619,7 @@
     } else if (inp.type === 'matrix') {
       var g = document.createElement('div');
       g.className = 'mgrid';
-      g.style.gridTemplateColumns = 'repeat(' + (inp.cols || 2) + ',auto)';
+      g.style.gridTemplateColumns = 'repeat(' + (inp.cols || 2) + ',minmax(0,1fr))';
       for (var rr = 0; rr < (inp.rows || 2); rr++) {
         for (var cc = 0; cc < (inp.cols || 2); cc++) g.appendChild(mkInput(''));
       }
@@ -544,7 +635,7 @@
       for (var k = 0; k < n; k++) {
         if (inp.labels && inp.labels[k]) {
           var lb = document.createElement('em');
-          lb.textContent = inp.labels[k];
+          lb.textContent = componentLabel(inp, k);
           crow.appendChild(lb);
         }
         crow.appendChild(mkInput(''));
@@ -553,6 +644,7 @@
     } else {
       box.appendChild(mkInput(''));
     }
+    nameInputs(box, inp);
     return box;
   }
 
@@ -1157,7 +1249,7 @@
         start = payload.text.indexOf(excerpt.quote);
         if (start < 0 || payload.text.indexOf(excerpt.quote, start + 1) >= 0) {
           if (!shortcut) setExcerpt(null);
-          bubble('sys', WORK_LANG === 'en' ? 'The excerpt changed. Select it again or send without an excerpt.'
+          bubble('sys', english ? 'The excerpt changed. Select it again or send without an excerpt.'
                                            : '引用的原文已变动。请重新选中，或直接发送整题提问。');
           return;
         }
@@ -1182,7 +1274,7 @@
           state.asked = (typeof res.asked === 'number') ? res.asked : ASK_LIMIT;
         }
         renderAskState();
-        bubble('sys', res.error || '出错了');
+        bubble('sys', res.error || (!english ? '助教暂时无法回复，请重试。' : 'Tutor could not reply. Try again.'));
         if (!shortcut && !res.limit_reached && !askInput.value) askInput.value = msg;
       } else {
         state.asked = (typeof res.asked === 'number') ? res.asked : state.asked + 1;

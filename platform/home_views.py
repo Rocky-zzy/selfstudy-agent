@@ -5,9 +5,11 @@ import re
 import sys
 
 import chapters
+import course_grades
 import course_store
 import grading as grading_mod
 import i18n
+import learning
 import library_store
 import md
 import followup
@@ -49,11 +51,25 @@ def _teacher_home():
             a["submitted"] = db.execute(
                 "SELECT count(*) FROM attempts a JOIN submissions s ON s.attempt_id=a.id WHERE a.assignment_id=?",
                 (a["id"],)).fetchone()[0]
+        recent = db.execute(
+            "SELECT a.assignment_id FROM attempts a JOIN submissions s ON s.attempt_id=a.id "
+            "JOIN course_participants p ON p.kind='assignment' AND p.assessment_id=a.assignment_id "
+            "AND p.student_id=a.student_id ORDER BY s.ts DESC LIMIT 1").fetchone()
+    # Summarise only the most recently submitted homework. Never scan personal practice for this.
+    lead = None
+    if recent:
+        try:
+            report = learning.teacher_report(course_grades.records(assessment_id=recent[0], with_evidence=True),
+                                              i18n.language() == "en")
+            if report["lead"]:
+                lead = dict(report["lead"], homework=report["titles"][recent[0]])
+        except Exception:
+            app.logger.exception("Could not load the most recent homework summary")
     assignments.sort(key=lambda a: (a["status"] != "open", -a["seq"]))
     return render_template("index.html", chapters=chapters.SITE_CHAPTERS, labels=chapters.CHAPTER_LABELS,
                            drafts=sum("draft" in q["banks"] for q in catalog),
                            published=sum("public" in q["banks"] for q in catalog),
-                           classes=course_store.classes(), assignments=assignments)
+                           classes=course_store.classes(), assignments=assignments, lead=lead)
 
 
 def _student_home():
@@ -146,7 +162,7 @@ def _student_home():
         q = it["q"]
         started = bool(it["state"])
         next_step = {
-            "kind": "assignment",
+            "kind": "assignment", "code": q.get("code") or "", "chapter": q.get("chapter"),
             "kicker": "本次作业",
             "kicker_en": "This assignment",
             "title": q.get("title") or "",
@@ -175,7 +191,7 @@ def _student_home():
         if practice:
             c, q = practice[0]
             next_step = {
-                "kind": "practice",
+                "kind": "practice", "code": q.get("code") or "", "chapter": c["code"],
                 "kicker": "自由练习",
                 "kicker_en": "Practice",
                 "title": q.get("title") or "",
@@ -198,18 +214,35 @@ def _student_home():
                         if states.get(q["id"]) and (states.get(q["id"]) or {}).get("status") != "submitted")
     # 错题与复盘：读时派生，不在首页写任何错题记录。
     review_counts = {"open": 0, "review": 0, "passed": 0, "bookmark": 0, "all": 0}
+    review_focus = None
+    review_tab = None
     try:
-        review_counts = student_review.list_rows(stu["id"], "open").get("counts") or review_counts
+        evidence = []
+        review_counts = student_review.list_rows(stu["id"], "open",
+            collect=lambda fb: evidence.append(learning.student_row(fb)))["counts"]
     except Exception:
-        pass
-    review_todo = int(review_counts.get("open") or 0) + int(review_counts.get("review") or 0)
+        app.logger.exception("Review counts unavailable")
+        review_todo = None
+    else:
+        review_todo = review_counts["open"] + review_counts["review"]
+        if review_counts["open"]:
+            try:
+                plan = learning.student_plan(evidence, i18n.language() == "en")
+                review_focus = next(iter(plan["priorities"]), None)
+            except Exception:
+                app.logger.exception("Review suggestion unavailable")
+        elif review_counts["review"]:
+            review_tab = "review"
+        elif review_counts["passed"]:
+            review_tab = "passed"
     return render_template("student_home.html", next_step=next_step, assignments=assigns,
                            chapter_cards=chapter_cards, empty_chapters=empty_chapters, stu=stu,
                            total_done=total_done, total_started=total_started,
                            hw_done=sum(a["done"] for a in assigns),
                            hw_total=sum(a["total"] for a in assigns),
                            total_questions=len(all_questions),
-                           review_todo=review_todo, review_counts=review_counts)
+                           review_todo=review_todo, review_counts=review_counts,
+                           review_focus=review_focus, review_tab=review_tab)
 
 
 @app.get("/chapters/<code>")
@@ -218,7 +251,7 @@ def chapter(code: str):
     if not c:
         abort(404)
     qs = [_qs(q) for q in store.list_by_chapter(c["code"], include_followup_flag=True)]
-    return render_template("chapter.html", c=c, questions=qs)
+    return render_template("chapter.html", c=chapters.for_display(c, i18n.language() == "en"), questions=qs)
 
 
 @app.get("/questions/<qid>")

@@ -167,7 +167,8 @@
         <option value="checks">Checks</option>
       </select>
     </label>
-    <input id="gen-ai-instruction" placeholder="One instruction for the whole draft — e.g. shorten the scenario, add a concrete matrix, make the task harder">
+    <input id="gen-ai-instruction" aria-label="{{ 'Revision instructions' if EN else '修改要求' }}"
+           placeholder="{{ 'Try a shorter scenario or add a specific matrix' if EN else '例如缩短情境，或给出具体矩阵' }}">
     <button class="btn" id="gen-ai-revise">Ask AI</button>
   </div>
   <div class="gen-ai-line">

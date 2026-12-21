@@ -2,19 +2,21 @@
 {% block title %}{% if EN %}Submissions and grading · {{ p.title }}{% else %}提交与批改 · {{ p.title }}{% endif %}{% endblock %}
 {% block head %}
 <style>
-.sub-wrap{max-width:1240px;margin:0 auto;padding:26px 24px 60px}
+.sub-wrap{max-width:1240px;margin:0 auto;padding:8px 0 30px}
 .sub-head-top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.sub-head h1{font-family:var(--serif);font-size:26px;margin:6px 0 8px}
+.sub-head h1{font-family:var(--serif);font-size:clamp(26px,3vw,38px);margin:6px 0 8px}
 .sub-head .meta{color:var(--muted);font-size:13px;margin-bottom:14px}
-.sub-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:24px}
-.sub-actions .btn{white-space:nowrap}
-.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
-.tabs a{font-size:13px;padding:5px 12px;border:1px solid var(--line-2);border-radius:999px;
-  background:var(--paper-2);color:var(--ink-2);text-decoration:none}
-.tabs a.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
-.tabs .n{opacity:.65;margin-left:4px}
+.sub-actions{display:flex;align-items:center;gap:9px 16px;flex-wrap:wrap;max-width:100%}
+.sub-actions .btn{white-space:normal}
+.sub-actions .btn:not(.primary){border-color:transparent;background:transparent;padding-inline:0;color:var(--accent)}
+.sub-actions .btn:not(.primary):is(:hover,:focus-visible){text-decoration:underline}
+.tabs{display:flex;gap:0 19px;flex-wrap:wrap;margin:0 0 9px;border-bottom:1px solid var(--line)}
+.tabs a{font-size:14px;padding:8px 0;color:var(--ink-2);text-decoration:none}
+.tabs a.on{color:var(--accent);box-shadow:0 2px var(--accent);font-weight:600}
+.tabs a:hover{text-decoration:underline;text-underline-offset:3px}
+.tabs .n{margin-left:6px;font:13px var(--mono)}
 .tabs .filter-label{font-size:12.5px;align-self:center}
-.tabs a.btn{border-radius:9px}
+.tabs a.btn{padding:6px 12px;color:var(--on-accent)}
 .sub-table{font-size:13.5px}
 .sub-table th{font-size:12px;white-space:nowrap}
 .sub-table td{vertical-align:middle}
@@ -27,18 +29,16 @@
 .weak{color:var(--muted)}
 .empty{padding:26px;text-align:center;color:var(--muted)}
 a.rowlink{color:var(--accent)}
-.sub-scroll{overflow:auto;max-height:64vh;border:1px solid var(--line);background:var(--paper-2)}
+.sub-scroll{overflow:auto;max-height:64vh;border-block:1px solid var(--ink)}
 .sub-table{min-width:1040px}
 .sub-table th{position:sticky;top:0;z-index:1}
 .sub-table .sub-title{min-width:155px;overflow-wrap:anywhere}
 .sub-table tr>:last-child{position:sticky;right:0;background:var(--paper-2);white-space:nowrap;border-left:1px solid var(--line)}
 .sub-table thead tr>:last-child{z-index:2;background:var(--paper-inset)}
-.sub-search{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.sub-search{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 .sub-search input{max-width:170px;font:inherit;padding:6px 10px;background:var(--field);border:1px solid var(--line-2);border-radius:var(--radius-small)}
 .sub-table .num{white-space:nowrap}
-.sub-actions{padding-top:0}
 .sub-head .meta{margin-top:16px}
-.sub-wrap{padding:8px 0 30px}
 </style>
 {% endblock %}
 {% block body %}
@@ -46,16 +46,17 @@ a.rowlink{color:var(--accent)}
   <div class="sub-head">
     <div class="sub-head-top">
       <div>
-        <p class="eyebrow">{% if EN %}Teacher view · assignment review and grading{% else %}教师视图 · 作业复核批改{% endif %}</p>
+        <p class="eyebrow">{% if EN %}Homework grading{% else %}作业批改{% endif %}</p>
         <h1>{{ p.title }}</h1>
       </div>
       <div class="sub-actions" role="group" aria-label="{% if EN %}Page actions{% else %}页面操作{% endif %}">
-        <a class="btn small primary" href="{{ url_for('course.assessment',assessment_id=p.id) }}">{{ 'Final scores & assignment review' if EN else '最终成绩与整卷复核' }}</a>
+        <a class="btn small primary" href="{{ url_for('course.evidence',assessment=p.id) }}">{{ 'Learning evidence' if EN else '学情分析' }}</a>
+        <a class="btn small" href="{{ url_for('course.assessment',assessment_id=p.id) }}">{{ 'Final scores & review' if EN else '最终成绩与整卷复核' }}</a>
         {% if has_interactive %}<button class="btn small" id="btnReviewAll"
           data-queuing="{% if EN %}Queuing…{% else %}入队中…{% endif %}"
           data-queued-prefix="{% if EN %}Queued {% else %}已入队 {% endif %}"
           data-queued-mid="{% if EN %} and skipped {% else %} 份，跳过 {% endif %}"
-          data-failed="{% if EN %}Failed, retry{% else %}失败，重试{% endif %}">{% if EN %}Retry AI grading · entire assignment{% else %}批量补判未完成/失败（入队）{% endif %}</button>{% endif %}
+          data-failed="{% if EN %}Failed, retry{% else %}失败，重试{% endif %}">{% if EN %}Retry missing grades{% else %}补判未完成或失败的作答{% endif %}</button>{% endif %}
         <a class="btn small" href="{{ url_for('export_scores', aid=p.id) }}">{% if EN %}Question scores CSV{% else %}导出成绩 CSV{% endif %}</a>
         <a class="btn small" href="{{ url_for('export_dataset') }}">{% if EN %}Export research dataset (zip){% else %}导出分析数据集（zip）{% endif %}</a>
       </div>

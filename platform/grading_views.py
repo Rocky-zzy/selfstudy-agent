@@ -528,8 +528,13 @@ def submission_detail(aid: str):
                                        .get("interaction") or {}).get("complete"))), None),
     }
     fin = grading_mod.compute_final(aid, q)
+    decisions = {it["id"]: it.get("teacher_reason") or "" for it in fin["body"]["items"] if it.get("teacher")}
+    for item in fin["body"]["items"] + fin["deductions"] + fin["annotations"]:
+        iid = item.get("id") or item.get("item")
+        if item.get("review_kind", "answer") == "answer" and iid in decisions:
+            item["reason"] = decisions[iid]
     if i18n.language() == "en":
-        for item in (fin.get("body") or {}).get("items") or []:
+        for item in fin["body"]["items"] + fin["deductions"] + fin["passed"]:
             item["label"] = rubrics.display_label(item.get("label"))
     anchor_view = {str(x.get("id")): x for x in (fin.get("anchor") or {}).get("items") or []}
     item_notes = {kind: work_store.item_grade_map(fin["revision_id"], ("note:" + kind,))

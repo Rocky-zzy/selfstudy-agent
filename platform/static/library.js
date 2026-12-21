@@ -171,6 +171,42 @@
 
     sections.forEach(startProse);
     refresh();
+    const links = document.querySelector('.criterion-links');
+    if (links) {
+      const form = links.closest('form');
+      const notice = links.querySelector('[data-links-note]');
+      const rows = [...links.querySelectorAll('.criterion-link')];
+      const controls = [...links.querySelectorAll('select')];
+      const original = controls.map(field => field.value);
+      const changedLinks = () => controls.some((field, i) => field.value !== original[i]);
+      function showLinks() {
+        const complete = rows.filter(row => [...row.querySelectorAll('select')].every(s => s.value));
+        links.querySelector('[data-linked-count]').textContent = complete.length;
+        notice.hidden = !changedLinks();
+        notice.textContent = ui('Approve this version to save the new links.', '审核当前版本后，新关联才会生效。');
+      }
+      links.addEventListener('change', showLinks);
+      showLinks();
+      form.addEventListener('submit', event => {
+        for (const row of rows) {
+          const pair = [...row.querySelectorAll('select')];
+          if (pair.filter(s => s.value).length !== 1) continue;
+          event.preventDefault();
+          links.open = true;
+          notice.hidden = false;
+          notice.textContent = ui('Choose both fields or leave both blank.', '请同时选择知识点和任务，或两项都留空。');
+          pair.find(s => !s.value).focus();
+          return;
+        }
+        if ((field('rubric_json').value !== initialRubric || core.some((name, i) => field(name)?.value !== initial[i]))
+            && !window.confirm(ui('Approve the saved version and discard unsaved edits to the question?',
+                                  '审核已保存的版本并放弃尚未保存的题目修改？'))) event.preventDefault();
+      });
+      editor.addEventListener('submit', event => {
+        if (changedLinks() && !window.confirm(ui('Save the question without the unapproved links?',
+                                                  '保存题目并放弃尚未审核的关联修改？'))) event.preventDefault();
+      });
+    }
     type.addEventListener('change', refresh);
     editor.addEventListener('input', event => {
       if (core.includes(event.target.name)) changed();
@@ -235,6 +271,7 @@
     });
     document.addEventListener('teacher-language:save-library', event => {
       event.detail.library = {
+        linksOpen: links?.open,
         text: Object.fromEntries(sections.map(section => {
           const name = section.dataset.libraryProse;
           return [name, field(name).value];
@@ -246,6 +283,7 @@
     });
     document.addEventListener('teacher-language:restore-library', event => {
       const state = event.detail;
+      if (links && state.linksOpen) links.open = true;
       sections.forEach(section => {
         const input = field(section.dataset.libraryProse);
         if (input.value === state.text[input.name]) return;

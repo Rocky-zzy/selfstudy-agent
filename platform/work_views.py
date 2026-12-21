@@ -119,8 +119,7 @@ def _work_page_ctx(assignment, q: dict, tryout: bool = False,
                    teacher: str = "") -> dict:
     ctx = _work_ctx(assignment, q)
     ctx["work_lang"] = "en"
-    ctx["work_js_lang"] = ""
-    ctx["lang_switch_url"] = _work_lang_url("zh")
+    ctx["lang_switch_url"] = _work_lang_url("zh") if work_zh.matches(q) else None
     ctx["tryout"] = tryout
     ctx["tryout_user"] = teacher
     if tryout:
@@ -169,7 +168,6 @@ def _render_work_zh(assignment, q: dict, tryout: bool = False,
         return None
     ctx = _work_ctx(assignment, zh)
     ctx["work_lang"] = "zh"
-    ctx["work_js_lang"] = "zh"
     ctx["lang_switch_url"] = _work_lang_url("en")
     ctx["tryout"] = tryout
     ctx["tryout_user"] = teacher

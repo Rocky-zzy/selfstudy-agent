@@ -20,7 +20,7 @@
       <span class="muted small">{{ it.q.code or '' }}</span>
     </div>
     <h3 style="margin:6px 0 8px">{{ loop.index }}. {{ it.q.title }}</h3>
-    <p class="qcard-preview">{{ it.q.preview }}</p>
+    {% if it.q.preview %}<p class="qcard-preview math-text">{{ it.q.preview }}</p>{% endif %}
     <div class="qcard-foot">
       <a class="link" href="{{ url_for('work_in_assignment', aid=a.id, qid=it.q.id) }}">
         {% if it.done %}{{ 'View submission' if EN else '查看提交' }}{% elif it.state %}{{ 'Continue' if EN else '继续作答' }}{% else %}{{ 'Start' if EN else '开始作答' }}{% endif %} →</a>

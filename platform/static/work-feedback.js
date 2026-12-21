@@ -49,6 +49,9 @@ window.createWorkFeedback = function (WORK_LANG, renderMathIn) {
     var scoreEl = document.getElementById('fbScore');
     var issuesEl = document.getElementById('fbIssues');
     var unknownEl = document.getElementById('fbUnknown');
+    var nextEl = document.getElementById('fbNext');
+    nextEl.textContent = fb.next_check || '';
+    nextEl.hidden = !fb.next_check;
     var linkEl = document.getElementById('fbLink');
     title.textContent = fbLabel('labelTitle', '批改反馈');
     statusEl.textContent = statusText + (aiText ? ' · ' + aiText : '');
@@ -93,7 +96,8 @@ window.createWorkFeedback = function (WORK_LANG, renderMathIn) {
 
   function loadFeedback() {
     if (!feedbackBox || !attemptId) return;
-    fetch(window.mathUrl('/api/attempts/' + encodeURIComponent(attemptId) + '/feedback'))
+    fetch(window.mathUrl('/api/attempts/' + encodeURIComponent(attemptId) + '/feedback') +
+          (WORK_LANG === 'zh' ? '?lang=zh' : ''))
       .then(function (r) { return r.json(); })
       .then(function (fb) {
         if (!fb || !fb.ok) { stopFeedbackPoll(); return; }

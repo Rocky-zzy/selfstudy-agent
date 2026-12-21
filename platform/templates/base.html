@@ -14,7 +14,7 @@
 {% endif %}
 <header class="nav">
   <a class="brand" href="{{ url_for('index') }}">
-    <span class="brand-mark">∑</span>
+    {% from "_figures.html" import mark %}{{ mark() }}
     <span class="brand-text">Math for AI<small>{% if auth_role == 'teacher' %}{{ 'Teaching' if EN else '教师端' }}{% elif auth_role == 'student' %}{{ 'Learning' if EN else '学生端' }}{% else %}{{ 'Course platform' if EN else '课程平台' }}{% endif %}</small></span>
   </a>
   {% set endpoint = request.endpoint %}
@@ -29,7 +29,7 @@
       <a href="{{ url_for('index') }}"{% if endpoint in ('index','chapter','question','question_student','question_teacher','followup_detail','work_question','work_in_assignment','new_question') %} aria-current="{{ 'page' if endpoint == 'index' else 'location' }}"{% endif %}>课程</a>
       <a href="{{ url_for('grading') }}"{% if endpoint in ('grading','grading_assignment','question_submissions_page','submission_detail') %} aria-current="{{ 'page' if endpoint == 'grading' else 'location' }}"{% endif %}>作业批改</a>
       <a href="{{ url_for('library.index') }}"{% if endpoint and endpoint.startswith('library.') %} aria-current="page"{% endif %}>{{ 'Question Bank' if EN else '题库' }}</a>
-      <a href="{{ url_for('course.overview') }}"{% if endpoint == 'course.overview' %} aria-current="page"{% endif %}>{{ 'Gradebook' if EN else '成绩总览' }}</a>
+      <a href="{{ url_for('course.overview') }}"{% if endpoint in ('course.overview','course.evidence','course.student','course.assessment','course.pairs') %} aria-current="{{ 'page' if endpoint == 'course.overview' else 'location' }}"{% endif %}>{{ 'Gradebook' if EN else '成绩总览' }}</a>
       <a href="{{ url_for('generate_page') }}"{% if endpoint == 'generate_page' %} aria-current="page"{% endif %}>AI 出题</a>
       <a href="{{ url_for('teacher_ai_page') }}"{% if endpoint == 'teacher_ai_page' %} aria-current="page"{% endif %}>{{ 'AI settings' if EN else '模型设置' }}</a>
       <a href="{{ url_for('gen_review_list') }}"{% if endpoint in ('gen_review_list','gen_review_page') %} aria-current="{{ 'page' if endpoint == 'gen_review_list' else 'location' }}"{% endif %}>出题审核</a>

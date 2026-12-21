@@ -8,6 +8,7 @@ import time
 import uuid
 
 import course_store as course
+import learning_links
 import rubrics
 import store
 
@@ -137,7 +138,7 @@ def rubric_items(raw, total=None):
     return result
 
 
-def approve(qid, teacher, uses, version):
+def approve(qid, teacher, uses, version, *, links=None):
     with course.connection(write=True) as db:
         q = question(db, qid)
         if not q or fingerprint(q) != version:
@@ -164,8 +165,11 @@ def approve(qid, teacher, uses, version):
                 raise ValueError("请选择作业或纸测用途")
             from library_answers import validate
             validate(q["design"]["traditional"], q["points"])
+        approved = frozen(db, q)
+        if qkind == "interactive":
+            learning_links.attach(approved, current_review(db, q), links)
         db.execute("INSERT OR REPLACE INTO library_reviews VALUES(?,?,?,?,?,?)",
-                   (qid, version, encode(frozen(db, q)), encode(uses), teacher, time.time()))
+                   (qid, version, encode(approved), encode(uses), teacher, time.time()))
 
 
 def enabled(db):

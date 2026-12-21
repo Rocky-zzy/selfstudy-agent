@@ -439,6 +439,16 @@
     });
   }
 
+  var quickCheck = document.querySelector('.study-check');
+  if (quickCheck) {
+    quickCheck.addEventListener('change', function (event) {
+      var result = quickCheck.querySelector('[role="status"] p');
+      var label = result.querySelector('b');
+      label.textContent = event.target.dataset.right === '1' ? label.dataset.right : label.dataset.retry;
+      result.hidden = false;
+    });
+  }
+
   if (typeof window !== 'undefined' && window.__REVIEW_TEST__) {
     window.__reviewParseForTest = { parseOne: parseOne, parseMany: parseMany };
   }

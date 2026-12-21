@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ fb.title or ('Review' if EN else '复盘') }} · Math for AI{% endblock %}
 {% block head %}
+<link rel="stylesheet" href="{{ asset_url('learning.css') }}">
 {% endblock %}
 {% macro source_label(s) -%}
   {%- if s == 'teacher' -%}{{ 'Teacher' if EN else '教师' }}
@@ -37,6 +38,7 @@
   {%- endif -%}
 {%- endmacro %}
 {% block body %}
+{% import "_study.html" as learning with context %}
 {% set cur = fb.current_correction %}
 {% set cl = labels.get(cur.status, ('待复核','Needs review')) if cur else None %}
 <div class="review-page review-detail" id="reviewDetail"
@@ -66,9 +68,9 @@
      data-label-view_result="{{ 'View result' if EN else '查看结果' }}">
 
   <nav class="rv-crumb">
-    <a href="{{ url_for('student_review_list', lang=lang_override) }}">← {{ 'Mistakes & review' if EN else '错题与复盘' }}</a>
+    <a href="{{ url_for('student_review_list', lang=lang_override, status=request.args.get('status','open'), source=request.args.get('source',''), chapter=request.args.get('chapter','')) }}">← {{ 'Mistakes & review' if EN else '错题与复盘' }}</a>
     {% if fb.code %}<span>{{ fb.code }}</span>{% endif %}
-    {% if fb.chapter %}<span>{{ fb.chapter }}</span>{% endif %}
+    {% if fb.chapter and not fb.code %}<span>{{ fb.chapter }}</span>{% endif %}
   </nav>
 
   <header class="rv-head">
@@ -125,16 +127,16 @@
 
   <section class="rv-score">
     <div>
-      <small>{{ 'Math part, known / possible' if EN else '数学部分已得分 / 满分' }}</small>
+      <small>{{ 'Math points awarded' if EN else '数学部分已得分' }}</small>
       <b>{{ fb.score.math_known if fb.score.math_known is not none else '—' }} / {{ fb.score.math_possible if fb.score.math_possible is not none else '—' }}</b>
     </div>
     <div>
-      <small>{{ 'Total' if fb.score.complete else ('Total pending review' if EN else '总分待批完') }}</small>
+      <small>{{ ('Total' if EN else '总分') if fb.score.complete else ('Total pending review' if EN else '总分待批完') }}</small>
       <b>{% if fb.score.complete and fb.score.known is not none %}{{ fb.score.known }} / {{ fb.score.possible }}{% else %}{{ 'Not final' if EN else '未完成' }}{% endif %}</b>
     </div>
     {% set al = ai_labels.get(fb.ai_status or '', ('AI 初评未开始', 'AI initial review not started')) %}
     <div>
-      <small>{{ 'AI initial review' if EN else 'AI 初评' }}</small>
+      <small>{{ 'Grading' if EN else '批改进度' }}</small>
       <b class="rv-ai-status">{{ al[1] if EN else al[0] }}</b>
     </div>
     {% if fb.teacher_overall %}
@@ -146,11 +148,13 @@
   </section>
   {% if fb.review_comment %}<p class="rv-teacher-comment md math-text"><b>{{ 'Teacher comment' if EN else '教师评语' }}</b>：{{ fb.review_comment }}</p>{% endif %}
 
-  {% if fb.issues %}
+  {{ learning.single(study) }}
+  {% if issues %}
   <section class="rv-section">
-    <h2>{{ 'Key issues' if EN else '关键问题' }}</h2>
+    {% if fb.correction.available and fb.status in ('needs_fix','verify') %}<a class="jump-correction" href="#correction">{{ 'Correct this answer' if EN else '去订正' }} ↓</a>{% endif %}
+    <h2>{{ ('Original feedback' if EN else '原作答反馈') if cur and cur.status == 'passed' else ('Key issues' if EN else '关键问题') }}</h2>
     <ul class="rv-items md math-text">
-      {% for it in fb.issues[:3] %}
+      {% for it in issues[:3] %}
       <li class="rv-item is-{{ it.verdict }}">
         <span class="rv-verdict">{{ verdict_label(it.verdict) }}</span>
         <span class="rv-source">{{ source_label(it.source) }}</span>
@@ -158,16 +162,16 @@
           <b>{{ it.label or it.id }}</b>
           {% if it.reason %} · {{ it.reason }}{% endif %}
           {% if it.evidence and it.evidence.quote %}<blockquote class="md math-text">{{ it.evidence.quote }}</blockquote>{% endif %}
-          {% if it.what %}<br><small class="rv-what">{{ it.what }}</small>{% endif %}
+          {% if it.what and not (cur and cur.status == 'passed') %}<br><small class="rv-what">{{ it.what }}</small>{% endif %}
         </span>
       </li>
       {% endfor %}
     </ul>
-    {% if fb.issues|length > 3 %}
+    {% if issues|length > 3 %}
     <details class="rv-more">
-      <summary>{{ 'More issues' if EN else '其余问题' }} ({{ fb.issues|length - 3 }})</summary>
+      <summary>{{ 'More issues' if EN else '其余问题' }} ({{ issues|length - 3 }})</summary>
       <ul class="rv-items md math-text">
-        {% for it in fb.issues[3:] %}
+        {% for it in issues[3:] %}
         <li class="rv-item is-{{ it.verdict }}">
           <span class="rv-verdict">{{ verdict_label(it.verdict) }}</span>
           <span class="rv-source">{{ source_label(it.source) }}</span>
@@ -241,7 +245,7 @@
   </section>
   {% endif %}
 
-  <section class="rv-section rv-correction">
+  <section class="rv-section rv-correction" id="correction" tabindex="-1">
     <h2>{{ 'Correct this question' if EN else '订正这道题' }}</h2>
     {% if not fb.correction.available %}
     <p class="rv-unavailable">{{ fb.correction.reason }}</p>
@@ -318,8 +322,8 @@
       </label>
       <div class="rv-submit-row">
         <button id="btnCorrection" type="submit">{{ 'Submit correction' if EN else '提交订正' }}</button>
-        <span id="correctionState" class="rv-state"></span>
-        <span id="draftState" class="rv-state rv-draft-state"></span>
+        <span id="correctionState" class="rv-state" role="status"></span>
+        <span id="draftState" class="rv-state rv-draft-state" role="status"></span>
         <button id="btnViewResult" type="button" hidden>{{ 'View result' if EN else '查看结果' }}</button>
       </div>
     </form>
@@ -327,12 +331,12 @@
   </section>
 
   <section class="rv-section rv-note">
-    <h2>{{ 'Private note' if EN else '私人笔记' }}</h2>
+    <h2><label for="reviewNote">{{ 'Private note' if EN else '私人笔记' }}</label></h2>
     <p class="rv-hint">{{ 'Only you can see this note. It does not change any score.' if EN else '只有你能看到；不影响成绩。' }}</p>
     <textarea id="reviewNote" rows="3" maxlength="1000">{{ fb.note }}</textarea>
     <div class="rv-submit-row">
       <button id="btnNote" type="button">{{ 'Save note' if EN else '保存笔记' }}</button>
-      <span id="noteState" class="rv-state"></span>
+      <span id="noteState" class="rv-state" role="status"></span>
     </div>
   </section>
 

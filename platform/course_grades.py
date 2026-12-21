@@ -10,6 +10,8 @@ import zipfile
 
 import course_store
 import grading
+import learning_tasks
+import work_store
 
 
 STATUS = {
@@ -37,7 +39,8 @@ def catalog(db):
     return assignments, quizzes
 
 
-def records(class_code="", assessment_id="", student_id=""):
+@work_store.grade_snapshot()
+def records(class_code="", assessment_id="", student_id="", *, with_evidence=False):
     """Return only roster participants. Unallocated legacy work needs explicit scope."""
     with course_store.connection() as db:
         assignments, quizzes = catalog(db)
@@ -125,12 +128,13 @@ def records(class_code="", assessment_id="", student_id=""):
             final_cache[attempt["id"]] = grading.compute_final(attempt["id"], include_items=False)
         final = final_cache[attempt["id"]]
         anchor, body = final["anchor"], final["body"]
-        content = anchor["known"] + body["known"] if (
+        points, maximum = grading.content_scores(final)
+        content = points if (
             anchor.get("complete") and body.get("complete")
             and (final["complete"] or "ai_not_accepted" not in final.get("reasons", []))) else None
         return _result(final["total"], final["possible"], "graded" if final["complete"] else "pending",
                        attempt_id=attempt["id"], revision_id=final["revision_id"], submitted_at=attempt["ts"],
-                       content_score=content, content_possible=anchor["max"] + body["max"])
+                       content_score=content, content_possible=maximum)
 
     totals, details, pairs = [], [], []
     display_roster = {r["student_id"]: r for r in roster if (
@@ -145,6 +149,15 @@ def records(class_code="", assessment_id="", student_id=""):
         for item in items[aid]:
             if member["kind"] == "assignment":
                 grade = assignment_item(aid, sid, item)
+                if with_evidence and grade.get("revision_id") and grade.get("attempt_id"):
+                    # Whole-paper decisions lack a reliable criterion breakdown. Keep the official
+                    # score, but do not infer the original component verdicts from a changed total.
+                    if aid not in managed or grade.get("content_score") is not None:
+                        attempt_id = grade["attempt_id"]
+                        final = final_cache.get(attempt_id) or grading.compute_final(attempt_id)
+                        revision = work_store.get_revision(grade["revision_id"])
+                        if revision and revision["attempt_id"] == attempt_id:
+                            grade["observations"] = learning_tasks.observations(revision, final)
             else:
                 score = marks.get((aid, sid, item["position"]))
                 status = "absent" if (aid, sid) in absences else "unrecorded" if score is None else "graded"
@@ -180,6 +193,12 @@ def records(class_code="", assessment_id="", student_id=""):
         totals.append({**member, **_result(score, sum(r["possible"] or 0 for r in rows), status),
                        "initial_score": initial_total, "submitted": submitted, "item_count": len(rows),
                        "managed": aid in managed})
+    if with_evidence and student_id:
+        eligible = {m["assessment_id"] for m in participants if m["student_id"] == student_id
+                    and (not class_code or m["class_code"] == class_code)}
+        assignments = [a for a in assignments if a["id"] in eligible]
+        quizzes = [a for a in quizzes if a["id"] in eligible]
+        visible = [a for a in visible if a["id"] in eligible]
     return {"assessments": visible, "assignments": assignments, "quizzes": quizzes,
             "students": sorted(display_roster.values(), key=lambda x: (x["class_code"], x["number"])),
             "totals": totals, "details": details, "pairs": pairs, "items": items, "review_rows": review_rows}

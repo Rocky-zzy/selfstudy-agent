@@ -9,13 +9,18 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .wk-statement h1{font-family:var(--serif);font-size:21px;line-height:1.35;margin:6px 0 14px}
 .wk-crumb{font-size:12px;color:var(--muted);display:flex;gap:10px;align-items:center}
 .wk-crumb a{color:var(--accent)}
+.wk-jump{display:none}
+@media(max-width:999px){
+  .wk-jump{display:inline-flex;align-items:center;min-height:32px;font-size:14px}
+  #writing{scroll-margin-top:8px}
+}
 .wk-crumb span{background:var(--section-soft);color:var(--section);padding:1px 8px;border-radius:999px}
 .wk-statement .md{font-size:14.5px;line-height:1.85;color:var(--ink-2);overflow-x:auto}
 .wk-statement .md .katex{font-size:.95em}
 .wk-statement .md .katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0;margin:.4em 0}
 .wk-statement .md p{margin:.6em 0}
 .wk-delivery{margin-top:16px;padding:11px 13px;border-left:3px solid var(--section);
-  background:var(--section-soft);font-size:13px;color:var(--ink-2);border-radius:0 8px 8px 0}
+  background:var(--section-soft);font-size:13px;color:var(--ink-2);border-radius:0 var(--radius) var(--radius) 0}
 
 /* ---------- 中：作答 ---------- */
 .wk-answer{display:flex;flex-direction:column;min-width:0;background:var(--paper);
@@ -23,17 +28,17 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .wk-toolbar{display:flex;flex-wrap:wrap;gap:6px;padding:10px 18px;border-bottom:1px solid var(--line);
   background:var(--paper-2);position:sticky;top:0;z-index:5}
 .wk-toolbar button{font:inherit;font-size:12.5px;padding:4px 9px;border:1px solid var(--line-2);
-  background:var(--paper-2);border-radius:7px;cursor:pointer;color:var(--ink-2)}
+  background:var(--paper-2);border-radius:var(--radius);cursor:pointer;color:var(--ink-2)}
 .wk-toolbar button:hover{border-color:var(--accent);color:var(--accent)}
 .wk-toolbar button:disabled{opacity:.55;cursor:default;border-color:var(--line-2);color:var(--muted)}
 .wk-toolbar .sep{width:1px;background:var(--line);margin:2px 4px}
-.wk-qhint{margin:12px 18px 0;padding:9px 12px;border-left:3px solid var(--accent);
-  background:var(--accent-soft);color:var(--ink-2);font-size:13px;border-radius:0 8px 8px 0}
+.wk-qhint{margin:12px 18px 0;padding:9px 0;border-block:1px solid var(--line-2);
+  background:transparent;color:var(--ink-2);font-size:14px}
 
 /* ---------- 验证（三步校验） ---------- */
 .wk-checks{padding:0 18px 6px;border-bottom:1px solid var(--line)}
 .wk-checks h3{font-family:var(--serif);font-size:15px;margin:16px 0 4px}
-.check{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin:8px 0;background:var(--paper-2)}
+.check{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:8px 0;background:var(--paper-2)}
 .check.checked{border-color:var(--accent)}
 .check-head{display:flex;align-items:center;gap:8px;font-size:13.5px}
 .check-head .ck-kind{font-size:11px;color:var(--muted);border:1px solid var(--line-2);
@@ -42,7 +47,7 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .check-field{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px}
 .check-field .ck-label{min-width:64px;color:var(--ink-2)}
 .check-row{display:flex;align-items:center;gap:10px;margin-top:8px}
-.check-row button{border:1px solid var(--line-2);background:var(--field);border-radius:7px;
+.check-row button{border:1px solid var(--line-2);background:var(--field);border-radius:var(--radius);
   padding:4px 12px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink-2)}
 .check-row button:hover{border-color:var(--accent);color:var(--accent)}
 .check-state{font-size:12.5px;color:var(--muted)}
@@ -51,16 +56,18 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .check-state.ask{color:var(--warn)}
 
 .wk-editor{flex:0 0 auto;overflow:visible;padding:26px 32px;font-size:16.5px;line-height:2.05;
-  outline:none;min-height:240px;color:var(--ink)}
+  min-height:240px;color:var(--ink)}
+.wk-editor:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.vlist+.linkbtn:disabled{color:var(--muted);cursor:default}
 .wk-editor:empty:before{content:attr(data-placeholder);color:var(--muted)}
 .wk-editor p,.wk-editor div{margin:0 0 .45em}
 .wk-editor:focus{background:var(--paper-2)}
 
-.fx{display:inline-block;padding:0 3px;border-radius:5px;background:var(--accent-soft);
+.fx{display:inline-block;padding:0 3px;border-radius:var(--radius-small);background:var(--accent-soft);
   cursor:pointer;border:1px solid transparent}
 .fx:hover{border-color:var(--accent)}
 .fx-block{display:block;text-align:center;margin:10px 0;padding:6px 0;
-  background:var(--accent-soft);border-radius:8px;cursor:pointer}
+  background:var(--accent-soft);border-radius:var(--radius);cursor:pointer}
 
 /* ---------- 轻量公式排版 ---------- */
 .m-num,.m-var{font-family:"Cambria Math","Latin Modern Math",Georgia,serif}
@@ -83,22 +90,29 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 
 /* ---------- 锚点 ---------- */
 .wk-anchors{padding:6px 32px 18px;border-top:1px dashed var(--line-2)}
-.wk-anchors h3{font-size:12px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;
+.wk-anchors h3{font:600 16px/1.35 var(--serif);color:var(--ink);
   margin:14px 0 10px;font-weight:600}
 .anchor{margin-bottom:14px}
 .anchor-label{font-size:14px;font-weight:600;display:flex;gap:8px;align-items:baseline}
 .anchor-label em{font-style:normal;font-size:12px;color:var(--muted);font-weight:400}
 .anchor-hint{font-size:12px;color:var(--muted);margin:2px 0 6px}
 .anchor > input[type=text],.anchor textarea{
-  font:inherit;font-size:14px;padding:6px 9px;border:1px solid var(--line-2);border-radius:7px;
+  font:inherit;font-size:14px;padding:6px 9px;border:1px solid var(--line-2);border-radius:var(--radius);
   background:var(--field);width:100%;max-width:100%}
 .anchor input[type=text]{font:inherit;font-size:14px;padding:6px 9px;
-  border:1px solid var(--line-2);border-radius:7px;background:var(--field)}
+  border:1px solid var(--line-2);border-radius:var(--radius);background:var(--field)}
 .anchor textarea{min-height:56px;resize:vertical}
 .vrow{display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap}
 .anchor .vrow input[type=text]{width:84px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
 .vrow .idx{font-size:12px;color:var(--muted);width:34px}
-.mgrid{display:inline-grid;gap:4px;margin:4px 0}
+.mgrid{display:inline-grid;gap:4px;margin:4px 0;min-width:0;max-width:100%}
+.mgrid input[type=text]{min-width:0;max-width:100%}
+.check-field:has(.mgrid){flex-wrap:wrap}
+@media(max-width:480px){
+  .check-field .mgrid input[type=text]{width:64px}
+  .check-field,.check-row{flex-wrap:wrap}
+  .check-field .ck-label{overflow-wrap:anywhere}
+}
 .anchor .mgrid input[type=text]{width:68px;flex:none;text-align:center;font-size:13px;padding:4px 5px}
 .linkbtn{font:inherit;font-size:12px;color:var(--accent);background:none;border:none;
   cursor:pointer;padding:2px 0}
@@ -108,20 +122,20 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .check-field .ckrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .check-field .ckrow em{font-style:normal;font-size:12px;color:var(--muted)}
 .check-field input[type=text]{width:84px;font:inherit;font-size:13px;text-align:center;
-  padding:4px 6px;border:1px solid var(--line-2);border-radius:6px;background:var(--field)}
+  padding:4px 6px;border:1px solid var(--line-2);border-radius:var(--radius-small);background:var(--field)}
 .check-field textarea{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line-2);
-  border-radius:6px;background:var(--field);width:100%;max-width:420px;min-height:44px;resize:vertical}
+  border-radius:var(--radius-small);background:var(--field);width:100%;max-width:420px;min-height:44px;resize:vertical}
 
 /* ---------- 提交 ---------- */
 .wk-submit{display:flex;align-items:center;gap:14px;padding:12px 32px 20px;border-top:1px solid var(--line)}
-.wk-submit button{font:inherit;font-weight:600;padding:9px 20px;border-radius:9px;
+.wk-submit button{font:inherit;font-weight:600;padding:9px 20px;border-radius:var(--radius);
   background:var(--accent);color:var(--on-accent);border:none;cursor:pointer}
 .wk-submit button:hover{background:var(--accent-hover)}
 .wk-submit button[disabled]{opacity:.45;cursor:default}
 .wk-submit .state{font-size:12.5px;color:var(--muted)}
 
 .wk-result{margin:0 32px 28px;padding:16px 18px;border:1px solid var(--line-2);
-  border-radius:12px;background:var(--paper-2);min-width:0}
+  border-radius:var(--radius);background:var(--paper-2);min-width:0}
 .wk-result h3{margin:0 0 10px;font-family:var(--serif);font-size:17px}
 .verdict{list-style:none;padding:0;margin:0 0 14px}
 .verdict li{display:flex;gap:9px;padding:5px 0;font-size:14px;border-bottom:1px dotted var(--line)}
@@ -142,59 +156,59 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .wk-ai header span{font-size:11.5px;color:var(--muted)}
 
 /* 助教问答轮数提示：第 10 轮起常驻，答满 15 轮后锁定输入 */
-.wk-ask-warning{margin:10px 14px 0;padding:8px 10px;border-radius:8px;font-size:12px;
+.wk-ask-warning{margin:10px 14px 0;padding:8px 10px;border-radius:var(--radius);font-size:12px;
   line-height:1.55;background:var(--warn-soft);border:1px solid var(--warn-line);color:var(--warn)}
 .wk-ask-warning.limit{background:var(--danger-soft);border-color:var(--danger-line);color:var(--danger)}
 .wk-ask-warning[hidden]{display:none}
 #chat{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-height:0}
-.msg{max-width:92%;font-size:13.5px;line-height:1.8;padding:9px 12px;border-radius:11px;white-space:pre-wrap}
+.msg{max-width:92%;font-size:13.5px;line-height:1.8;padding:9px 12px;border-radius:var(--radius);white-space:pre-wrap}
 .msg.user{align-self:flex-end;background:var(--ink);color:var(--paper);border-bottom-right-radius:3px}
 .msg.ai{align-self:flex-start;background:var(--field);border:1px solid var(--line);border-bottom-left-radius:3px}
 .msg.sys{align-self:center;font-size:12px;color:var(--muted);background:none}
 .msg .lvl{display:block;font-size:10.5px;color:var(--muted);margin-top:6px}
 .wk-ask{padding:10px 14px 14px;border-top:1px solid var(--line)}
 .wk-ask-quote{background:var(--accent-soft);padding:5px 9px 7px;margin-bottom:7px;
-  border-radius:7px;color:var(--ink-2);font-size:12px;overflow-wrap:anywhere}
+  border-radius:var(--radius);color:var(--ink-2);font-size:12px;overflow-wrap:anywhere}
 .wk-ask-quote #clearAskQuote{float:right;padding:0 5px;border:0;background:none;color:var(--ink-2)}
 .wk-ask-quote-text{clear:both;max-height:4em;overflow:auto;white-space:pre-wrap}
 .wk-ask-quote-text .katex-display{overflow-x:auto;overflow-y:hidden}
 .wk-ask textarea{width:100%;min-height:64px;resize:vertical;font:inherit;font-size:13.5px;
-  padding:8px 10px;border:1px solid var(--line-2);border-radius:9px;background:var(--field)}
+  padding:8px 10px;border:1px solid var(--line-2);border-radius:var(--radius);background:var(--field)}
 .wk-ask .row{display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:8px}
-.wk-ask button{font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:8px;
+.wk-ask button{font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:var(--radius);
   border:none;background:var(--accent);color:var(--field);cursor:pointer}
 .wk-ask button[disabled]{opacity:.5}
 .wk-ask .tip{font-size:11.5px;color:var(--muted)}
 
 /* ---------- 公式编辑浮层 ---------- */
 #fxpop{position:fixed;z-index:60;width:430px;background:var(--paper-2);border:1px solid var(--line-2);
-  border-radius:12px;box-shadow:var(--shadow-hover);padding:12px}
+  border-radius:var(--radius);box-shadow:var(--shadow-hover);padding:12px}
 .fxfield{width:100%;min-height:58px;font-size:20px;padding:8px 10px;
-  border:1px solid var(--line-2);border-radius:8px;background:var(--field);overflow:auto;display:block}
+  border:1px solid var(--line-2);border-radius:var(--radius);background:var(--field);overflow:auto;display:block}
 .fxfield:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .fx .katex{font-size:1.02em}
 .fx-block .katex{font-size:1.12em}
 .katex-display{margin:.4em 0}
 .fxkeys{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px}
 .fxkeys button{font:inherit;font-size:12px;padding:3px 7px;border:1px solid var(--line-2);
-  background:var(--field);border-radius:6px;cursor:pointer}
+  background:var(--field);border-radius:var(--radius-small);cursor:pointer}
 .fxkeys button:hover{border-color:var(--accent);color:var(--accent)}
 .fxkeys button.on{background:var(--accent);color:var(--field);border-color:var(--accent)}
 .fxhint{font-size:11.5px;color:var(--muted);margin:-3px 0 9px;line-height:1.5}
 #fxpop .actions{display:flex;justify-content:flex-end;gap:8px}
-#fxpop .actions button{font:inherit;font-size:13px;padding:6px 14px;border-radius:8px;
+#fxpop .actions button{font:inherit;font-size:13px;padding:6px 14px;border-radius:var(--radius);
   border:1px solid var(--line-2);background:var(--field);cursor:pointer}
 #fxpop .actions .primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
 
 /* ---------- 学号门 ---------- */
 #gate{position:fixed;inset:0;z-index:80;background:var(--backdrop);display:grid;place-items:center}
-#gate .card{background:var(--paper-2);padding:26px 28px;border-radius:14px;width:340px;
+#gate .card{background:var(--paper-2);padding:26px 28px;border-radius:var(--radius);width:340px;
   box-shadow:var(--shadow-hover)}
 #gate h2{font-family:var(--serif);margin:0 0 6px;font-size:19px}
 #gate p{font-size:13px;color:var(--muted);margin:0 0 14px}
-#gate input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line-2);border-radius:8px}
+#gate input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line-2);border-radius:var(--radius)}
 #gate button{width:100%;margin-top:10px;font:inherit;font-weight:600;padding:9px;border:none;
-  border-radius:8px;background:var(--accent);color:var(--on-accent);cursor:pointer}
+  border-radius:var(--radius);background:var(--accent);color:var(--on-accent);cursor:pointer}
 
 @media(max-width:1180px){
   .work{grid-template-columns:1fr;height:auto}
@@ -214,7 +228,7 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .disp button.on{background:var(--accent);color:var(--field);border-color:var(--accent)}
 .disp.done .q{opacity:.55}
 /* Student's own checks sit below a reply, outside the answer editor. */
-.disp button.tc-toggle{color:var(--accent);font-weight:600;border-radius:4px;border-color:var(--line-2)}
+.disp button.tc-toggle{color:var(--accent);font-weight:600;border-radius:var(--radius-small);border-color:var(--line-2)}
 .disp button.tc-toggle[aria-expanded=true]{border-color:var(--accent);background:var(--field)}
 .msg-wrap.ai:has(.tc-panel:not([hidden])){width:100%}
 .tc-panel{box-sizing:border-box;inline-size:100%;min-width:0;padding:8px 4px 8px 10px;
@@ -226,7 +240,7 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 .tc-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .tc-row input{flex:1 1 115px;width:0}
 .tc-row select{width:100%}
-.tc-panel :is(button,input,textarea,select){border:1px solid var(--line-2);border-radius:4px;
+.tc-panel :is(button,input,textarea,select){border:1px solid var(--line-2);border-radius:var(--radius-small);
   background:var(--field);padding:4px 7px;color:var(--ink)}
 .tc-panel textarea{width:100%;display:block;resize:vertical;margin:6px 0 2px;
   field-sizing:content;min-height:3.9em;max-height:11em}
@@ -249,19 +263,19 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 /* ---------- 静默锁屏 ---------- */
 #idle{position:fixed;inset:0;z-index:70;background:var(--backdrop);
   display:grid;place-items:center;backdrop-filter:blur(2px)}
-#idle .card{background:var(--paper-2);border-radius:14px;padding:26px 30px;width:360px;
+#idle .card{background:var(--paper-2);border-radius:var(--radius);padding:26px 30px;width:360px;
   text-align:center;box-shadow:var(--shadow-hover)}
 #idle h2{font-family:var(--serif);margin:0 0 8px;font-size:20px}
 #idle p{color:var(--muted);font-size:13.5px;margin:0 0 16px;line-height:1.75}
-#idle button{font:inherit;font-weight:600;padding:9px 22px;border:none;border-radius:9px;
+#idle button{font:inherit;font-weight:600;padding:9px 22px;border:none;border-radius:var(--radius);
   background:var(--accent);color:var(--on-accent);cursor:pointer}
 
 
 /* ---------- 提交确认条 ---------- */
 .confirm-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;
-  background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:9px;padding:8px 12px;color:var(--ink-2)}
+  background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:var(--radius);padding:8px 12px;color:var(--ink-2)}
 .confirm-bar[hidden]{display:none}
-.confirm-bar button{font:inherit;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:7px;
+.confirm-bar button{font:inherit;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:var(--radius);
   border:none;background:var(--accent);color:var(--on-accent);cursor:pointer}
 .confirm-bar .ghost{background:var(--field);color:var(--ink-2);border:1px solid var(--line-2);font-weight:400}
 .state.saved{color:var(--ok)}
@@ -275,7 +289,7 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 
 /* ---------- 教师试做 ---------- */
 .wk-tryout{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
-  margin:0 0 12px;padding:9px 12px;border:1px solid var(--warn-line);border-radius:9px;
+  margin:0 0 12px;padding:9px 12px;border:1px solid var(--warn-line);border-radius:var(--radius);
   background:var(--warn-soft);color:var(--ink-2);font-size:12.5px;line-height:1.5}
 .wk-tryout b{color:var(--warn);font-weight:700}
 .wk-tryout a{color:var(--accent);font-weight:600;white-space:nowrap}
@@ -287,7 +301,7 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 .field-error[hidden]{display:none}
 
 /* 批改反馈：只读面板，位于原结果/标准解答之后，不改编辑器内容 */
-.wk-feedback{margin:14px 0 0;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--paper-2);box-shadow:var(--shadow)}
+.wk-feedback{margin:14px 0 0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper-2);box-shadow:var(--shadow)}
 .wk-feedback header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .wk-feedback header b{font-family:var(--serif);font-size:18px}
 .wk-fb-status{font-size:11.5px;padding:1px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
@@ -548,7 +562,7 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 
 /* Tutor controls stay outside the editable document. */
 #quickAsk { position:fixed; z-index:80; display:flex; align-items:center; gap:0;
-  background:var(--field); border:1px solid var(--line-2); border-radius:5px;
+  background:var(--field); border:1px solid var(--line-2); border-radius:var(--radius-small);
   box-shadow:0 3px 10px #2027350c; padding:4px 0; }
 #quickAsk button,.tc-light,.tc-menu button,.tc-more,.tc-back,.wk-original{
   font:inherit; font-size:13px; background:none; color:var(--accent); border:0; cursor:pointer; padding:4px 10px; }
@@ -572,7 +586,7 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 #chat .wk-original{padding:2px 1px;color:var(--muted);font-size:12px}
 #chat .tc-more{margin-left:auto;padding:0 4px;letter-spacing:2px;font-weight:bold;font-size:16px;line-height:1.45}
 .tc-flag{color:var(--plum);font-size:12px}
-#chat .tc-menu{border:1px solid var(--line);background:var(--field);width:100%;padding:5px;border-radius:5px}
+#chat .tc-menu{border:1px solid var(--line);background:var(--field);width:100%;padding:5px;border-radius:var(--radius-small)}
 #chat .tc-menu>button{display:block;text-align:left;width:100%;padding:6px 8px}
 #chat .tc-menu .disp{padding:6px 8px 4px;border-top:1px solid var(--line)}
 #chat .tc-menu .disp button{border:1px solid var(--line-2)}

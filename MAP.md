@@ -11,6 +11,8 @@
 | `platform/work_views.py` | 作答页、保存、校验、提交和锁定 |
 | `platform/tutor_views.py` | Tutor 逐轮问答、指定回复复核、学生核对笔记 |
 | `platform/review_views.py` | 学生复盘、收藏与订正接口 |
+| `platform/learning.py` | 依据提交版本与正文评分项生成学生复盘和教师学情，汇总正式作业证据 |
+| `platform/learning_tasks.py`、`learning_prompts.py`、`learning_links.py` | 冻结量规评分项与课程目标的映射、复盘提示、自测及题库映射维护 |
 | `platform/grading_views.py` | 教师批改、按版本复核、提交详情与成绩 CSV |
 | `platform/generation_views.py` | AI 出题、流式进度、续出与入库 |
 | `platform/draft_views.py` | 修改题面、锚点、验证项以及审核出题结果 |

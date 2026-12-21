@@ -2,7 +2,9 @@
 {% block title %}{{ student.name or student.number }} · 个人成绩{% endblock %}
 {% block body %}
 <p class="crumbs"><a href="{{ url_for('course.overview', **{'class':class_code}) }}">成绩总览</a></p>
-<header class="course-head"><div><h1>{{ student.name or student.number }}</h1><p>{{ student.class_code }} · {{ student.number }}</p></div></header>
+<header class="course-head"><div><h1>{{ student.name or student.number }}</h1><p>{{ student.class_code }} · {{ student.number }}</p></div>
+  <a class="btn primary" href="{{ url_for('course.evidence', student=student.student_id, **{'class':class_code}) }}">{{ 'Skills over time' if EN else '历次作业能力表现' }}</a>
+</header>
 {% if assessments %}
 <section class="card course-section">
   <h2>历次作业与周测</h2>

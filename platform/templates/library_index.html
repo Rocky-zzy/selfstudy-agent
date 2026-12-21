@@ -1,19 +1,20 @@
 {% extends "course_base.html" %}
 {% block title %}教师题库{% endblock %}
 {% block body %}
-<header class="course-head">
-  <h1>教师题库</h1>
+{% import "_figures.html" as figures %}
+<header class="course-head library-head">
+  <h1>{{ 'Question bank' if EN else '题库' }}</h1>
   <div class="course-actions"><a class="btn" href="{{ url_for('library.item') }}">录入传统题</a>
     <a class="btn" href="{{ url_for('library.import_items') }}">导入 Word / PDF</a>
     <a class="btn" href="{{ url_for('generate_page') }}">AI 出题</a>
     <a class="btn" href="{{ url_for('library.assignments') }}">布置与管理作业</a>
     <a class="btn primary" href="{{ url_for('course.bank') }}">组周测卷</a></div>
 </header>
-<nav class="course-actions" aria-label="题库分类">
-  {% for key,label in banks.items() %}<a class="btn{{ ' primary' if bank == key else '' }}"
-    {% if bank == key %}aria-current="page"{% endif %} href="{{ url_for('library.index', bank=key) }}">{{ ui(label) }} {{ count[key] }}</a>{% endfor %}
+<nav class="bank-tabs" aria-label="{{ 'Question banks' if EN else '题库分类' }}">
+  {% for key,label in banks.items() %}<a
+    {% if bank == key %}aria-current="page"{% endif %} href="{{ url_for('library.index', bank=key) }}">{{ ui(label) }} <span>{{ count[key] }}</span></a>{% endfor %}
 </nav>
-<form class="card course-actions course-section library-filters">
+<form class="course-actions course-section library-filters">
   <input type="hidden" name="bank" value="{{ bank }}">
   <label>题号或标题 <input type="search" name="q" value="{{ request.args.get('q','') }}"></label>
   <label>章节 <select name="chapter"><option value="">全部</option>{% for code in chapters %}<option{% if code == request.args.get('chapter') %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
@@ -25,8 +26,8 @@
 </form>
 <div class="library-chapters" data-library-chapters>
 {% for chapter, rows in groups %}
-<details class="card library-chapter" data-library-chapter="{{ chapter }}"{% if searching %} open{% endif %}>
-  <summary><span class="chapter-number">{{ chapter }}</span>
+<details class="library-chapter" data-library-chapter="{{ chapter }}"{% if searching %} open{% endif %}>
+  <summary><span class="chapter-number">{{ chapter }}</span>{{ figures.chapter(chapter) }}
     <strong>{{ chapter_names.get(chapter, {}).get('en' if EN else 'cn', chapter) }}</strong>
     <small>{{ rows|length }} {{ ('question' if rows|length == 1 else 'questions') if EN else '题' }}</small></summary>
   <ul class="course-bank-list library-list">

@@ -87,6 +87,9 @@ def _en() -> bool:
         return False
 
 
+NODE_TITLES_ZH = {}
+
+
 def _load_nodes(code: str) -> list[dict]:
     p = GRAPH_DIR / f"mathforai-{code}.json"
     if not p.exists():
@@ -102,6 +105,7 @@ def _load_nodes(code: str) -> list[dict]:
              "subgoals": [s.get("label") for s in (n.get("subgoals") or [])
                           if isinstance(s, dict) and s.get("label")]}
             for n in g.get("nodes", [])]
+    NODE_TITLES_ZH.update((n["id"], n["title"]) for n in nodes)
     return _en_titles(nodes)
 
 
@@ -265,6 +269,21 @@ _apply_en()
 
 def get(code: str) -> dict | None:
     return REGISTRY.get((code or "").upper())
+
+
+def for_display(chapter: dict, english: bool) -> dict:
+    """A teacher can switch the interface without changing the course's default language."""
+    import bank_en
+    code = chapter["code"]
+    current = {**chapter, **_META[code]}
+    if english:
+        current.update(cn=CHAPTER_LABELS[code]["en"], en="")
+        current["summary"], current["key_points"] = _EN_TEXT[code]
+    current["nodes"] = [
+        dict(n, title=(bank_en.node_title(n["id"]) if english else NODE_TITLES_ZH.get(n["id"])) or n["title"])
+        for n in chapter["nodes"]
+    ]
+    return current
 
 
 def node(chapter: str, node_id: str) -> dict | None:

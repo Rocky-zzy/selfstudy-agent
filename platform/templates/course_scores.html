@@ -3,6 +3,7 @@
 {% block body %}
 <header class="course-head"><h1>成绩总览</h1>
   <div class="course-actions">
+    <a class="btn primary" href="{{ url_for('course.evidence', assessment=assessment_id, **{'class':class_code}) }}">{{ 'Learning evidence' if EN else '学情分析' }}</a>
     <a class="btn" href="{{ url_for('course.roster') }}">导入班级名单</a>
     <a class="btn" href="{{ url_for('course.bank') }}">纸质测试题库</a>
   </div>
@@ -21,18 +22,18 @@
   </div>
 </div>
 {% if data.students %}
-<div class="course-table course-grid" tabindex="0" aria-label="班级成绩册">
+<div class="course-table course-grid" tabindex="0" role="region" aria-label="班级成绩册">
   <table><thead><tr><th scope="col">学生</th><th scope="col">当前班级</th>
   {% for a in data.assessments %}
-  <th scope="col"><small>{{ '作业' if a.kind == 'assignment' else '周测' }}</small>
+  <th scope="col"><small>{{ ('Homework' if EN else '作业') if a.kind == 'assignment' else ('Quiz' if EN else '周测') }}</small>
     <a href="{{ url_for('course.assessment', assessment_id=a.id, **{'class':class_code}) }}">{{ a.title }}</a></th>{% endfor %}
   </tr></thead><tbody>
   {% for student in data.students %}
   <tr><th scope="row"><a href="{{ url_for('course.student', student_id=student.student_id, **{'class':class_code}) }}">{{ student.name or student.number }}</a>
     {% if student.name %}<small>{{ student.number }}</small>{% endif %}</th><td>{{ student.class_code }}</td>
     {% for a in data.assessments %}{% set score = lookup.get((student.student_id,a.id)) %}
-    <td>{% if score %}<a href="{{ url_for('course.student', student_id=student.student_id, **{'class':class_code}) }}#{{ a.id }}">
-      {% if score.score is not none %}{{ '%g'|format(score.score) }}/{{ '%g'|format(score.possible) }}
+    <td>{% if score %}<a{% if score.score is none %} class="unscored"{% endif %} href="{{ url_for('course.student', student_id=student.student_id, **{'class':class_code}) }}#{{ a.id }}">
+      {% if score.score is not none %}{{ '%g'|format(score.score) }}<span class="possible"> / {{ '%g'|format(score.possible) }}</span>
       {% elif score.status == 'partial' %}已交 {{ score.submitted }}/{{ score.item_count }} 题
       {% else %}{{ ui(status[score.status]) }}{% endif %}</a>{% else %}<span aria-label="未列入考核">—</span>{% endif %}</td>
     {% endfor %}

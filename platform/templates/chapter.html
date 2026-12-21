@@ -46,6 +46,7 @@
   </div>
   {% else %}
   <div class="qgrid">
+    {% set names = {'Process judgment + result judgment': 'Reasoning and final answer' if EN else '推理与结果', 'Process judgment': 'Reasoning' if EN else '推理过程', 'Result judgment': 'Final answer' if EN else '最终结果'} %}
     {% for q in questions %}
     <article class="qcard {{ q.status }}">
       <div class="qcard-top">
@@ -53,13 +54,16 @@
           <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
           {% if q.has_followups %}<span class="status followup-badge">有子题</span>{% endif %}
         </div>
-        <span class="muted small">{{ '候选题' if q.source == 'seed' else q.source }}</span>
+        <span class="question-no">{{ q.code or ('候选题' if q.source == 'seed' else q.source) }}</span>
       </div>
       <h3><a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a></h3>
-      <p class="qcard-preview">{{ q.preview }}{% if (q.statement | length) > 120 %}…{% endif %}</p>
+      {% if q.preview %}<p class="qcard-preview math-text">{{ q.preview }}</p>{% endif %}
       <div class="qcard-foot">
-        <span class="chip">{{ (q.design.get('judgment', '未标注判断') | replace('**', '')) | truncate(18, True, '…') }}</span>
-        <span class="chip">{{ (q.design.get('capability', '') | replace('**', '') | replace('_', '')) | truncate(14, True, '…') }}</span>
+        <div class="question-aim">
+          {% set judgment = (q.design.get('judgment') or '') | string %}
+          {% if judgment %}<span>{{ names.get(judgment, judgment) | replace('**', '') }}</span>{% endif %}
+          {% if q.design.get('capability') %}<span>{{ 'Question goals' if EN else '整题目标' }} · {{ q.design.capability | replace('**', '') }}</span>{% endif %}
+        </div>
         <a class="link" href="{{ url_for('question', qid=q.id) }}">查看 →</a>
       </div>
     </article>

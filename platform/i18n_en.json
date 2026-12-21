@@ -995,5 +995,22 @@
  "已提交本题。": "Answer submitted.",
  "本题已提交（测试期可继续修改后再交）": "Submitted. You can revise and resubmit.",
  "已存档，需教师复核": "Recorded for teacher review",
- "维数不对": "Check the dimension"
+ "维数不对": "Check the dimension",
+ "这一项未达到评分标准。": "This step needs another look.",
+ "校验未通过": "Check failed",
+ "教师给了整体正文分数，没有逐项定位。": "The teacher scored the written work as a whole. No individual decisions are available.",
+ "暂不能自动核验；可先收藏或写笔记。": "Automatic checking is unavailable. You can bookmark this submission or take notes.",
+ "在订正里补上这条校验的公开输入并重新验证。": "Enter the missing inputs and run this check in your correction.",
+ "这条校验需教师复核。": "This check needs a teacher’s review.",
+ "按校验提示改正后，在订正里重新验证。": "Use the feedback to revise your inputs and run the check again.",
+ "补上这一项要求的论证；可直接写在订正理由里，不必重抄整份原稿。": "Add the missing argument in your correction. Keep the rest of the answer as it is.",
+ "在订正理由里说明修正后的判断，并给出足以支撑它的数学理由。": "State your revised conclusion and explain the mathematical reason.",
+ "补上这个锚点对象。": "Enter the missing answer.",
+ "修正这个锚点对象；只改错的那一项即可。": "Revise just this answer.",
+ "还没有提交，暂不开放订正。": "Submit your work before starting a correction.",
+ "这份旧提交暂无逐项批改依据，暂不能自动核验。": "This earlier submission has no itemised feedback to check against.",
+ "这份提交暂无逐项批改依据，暂不能自动核验。": "This submission has no itemised feedback to check against.",
+ "原批改尚无逐项定位，暂不能自动核验。": "Automatic checking requires a decision on each step.",
+ "评分点关联已更新，请刷新后重新核对": "Another teacher updated these links. Reload and check the latest version.",
+ "每个评分点请同时选择知识点与任务，或两项都留空": "Select both a topic and a task for each criterion, or leave both blank."
 }

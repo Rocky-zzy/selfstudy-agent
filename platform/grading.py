@@ -498,6 +498,12 @@ def _status_from(complete: bool, job: dict | None, ai_run: dict | None,
     return "pending"
 
 
+def content_scores(final: dict) -> tuple[float, float]:
+    """Mathematical work only. A question without anchors has no anchor maximum."""
+    anchor, body = final["anchor"], final["body"]
+    return ((anchor["known"] or 0) + body["known"], (anchor["max"] or 0) + body["max"])
+
+
 def compute_final(attempt_id: str, q: dict | None = None, include_items: bool = True) -> dict:
     """唯一的最终成绩计算入口。未完成时 total 为 None，known 仍可展示。"""
     sub = work_store.get_submission(attempt_id)
@@ -611,6 +617,7 @@ def compute_final(attempt_id: str, q: dict | None = None, include_items: bool = 
         "review_answer_points": review_answer_points,
         "job_status": (job or {}).get("status") or "",
         "ai_status": (ai_run or {}).get("status") or "",
+        "ai_accepted": bool((ai_run or {}).get("accepted")),
         "ai_summary": (ai_run or {}).get("summary") or "",
         "ai_model": (ai_run or {}).get("model") or "",
         "deductions": deductions,
@@ -653,7 +660,7 @@ def _apply_teacher_body(body: dict, rubric: dict, teacher_items: dict, policy: d
         rows.append(dict(row, verdict=verdict or "pending",
                          awarded=None if pts is None else round(pts, 2),
                          reason=(t or {}).get("reason") or row.get("reason") or "",
-                         teacher=bool(t)))
+                         teacher=bool(t), teacher_reason=(t or {}).get("reason") or ""))
     return {"known": _r1(known), "max": _r1(full), "complete": not pending,
             "pending": pending, "items": rows}
 

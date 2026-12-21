@@ -133,11 +133,27 @@ def _qs(q: dict) -> dict:
     q = dict(q)
     q["statement_html"] = md.render(q.get("statement") or "", draft_prose=True)
     q["solution_html"] = md.render(q.get("solution") or "", draft_prose=True)
-    plain = q.get("statement") or ""
-    plain = re.sub(r"\$\$.*?\$\$", i18n.t("（公式）"), plain, flags=re.S)   # 独立公式
-    plain = re.sub(r"\$([^$\n]*)\$", r" \1 ", plain)              # 行内公式：去掉 $，保留式子
-    plain = re.sub(r"[#*`>]", "", plain)
-    plain = re.sub(r"\\[a-zA-Z]+", "", plain)                     # 残留的 latex 命令
-    plain = re.sub(r"\n\s*[-•]\s*", " · ", plain)
-    q["preview"] = re.sub(r"\s+", " ", plain).strip()[:120]
+    q["preview"] = _preview(q)
     return q
+
+
+def _preview(q: dict) -> str:
+    """Use an intact introductory sentence, or public answer labels when it needs a display equation."""
+    statement = (q.get("statement") or "").strip()
+    lead = ""
+    for i, part in enumerate(re.split("(" + md.MATH + ")", statement, flags=re.S)):
+        if i % 2:
+            if part.startswith(("$$", r"\[")) or len(part) > 65:
+                break
+            lead += part
+        else:
+            sentence = re.search(r"[。！？!?]|\.(?=\s|$)", part)
+            lead += part[:sentence.end()] if sentence else part
+            if sentence:
+                if len(lead) <= 165:
+                    return re.sub(r"\s+", " ", lead.replace("**", "").lstrip("# ")).strip()
+                break
+        if len(lead) > 165:
+            break
+    labels = [it["label"] for it in q.get("anchors") or [] if isinstance(it, dict) and it.get("label")]
+    return " · ".join(labels[:2]) if labels else ""

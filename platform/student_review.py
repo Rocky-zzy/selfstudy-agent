@@ -17,6 +17,7 @@ import re
 import ai_review
 import anchors as anchor_mod
 import grading
+import learning_tasks
 import md
 import review_store
 import store
@@ -392,7 +393,7 @@ def _display_question(q: dict) -> dict:
 
 
 def assessment(attempt_id: str, owner_id: str | None = None,
-               conn=None, display_zh: bool = False) -> dict:
+               conn=None, display_zh: bool = False, *, summary_only=False) -> dict:
     """读时派生当前有效判定；不在 GET 里造 attempt/revision。"""
     attempt = work_store.get_attempt(attempt_id)
     if not attempt:
@@ -413,6 +414,17 @@ def assessment(attempt_id: str, owner_id: str | None = None,
     rubric = _frozen_rubric(rev)
     fin = grading.compute_final(attempt_id, q, include_items=True)
     items = _normalized_items(fin, rubric, q)
+    # Preserve the historical assessment hash. A teacher verdict without a note
+    # must not make the old AI's explanation look like the teacher's words.
+    hash_items = [{
+        "kind": x.get("kind"), "id": x.get("id"), "verdict": x.get("verdict"),
+        "reason": x.get("reason") or "", "evidence": x.get("evidence") or {},
+    } for x in items]
+    teacher_reasons = {row["id"]: row.get("teacher_reason") or "" for row in fin["body"]["items"]
+                       if row.get("teacher")}
+    for item in items:
+        if item["kind"] == "answer" and item["id"] in teacher_reasons:
+            item.update(reason=_short(teacher_reasons[item["id"]]), evidence={})
     before_ts = _f(sub.get("ts") or rev.get("created_at") or attempt.get("submitted_at"))
     checks = _check_view(q_display, rev, before_ts)
     overall = _teacher_overall(rev)
@@ -448,10 +460,6 @@ def assessment(attempt_id: str, owner_id: str | None = None,
             ai_status = "failed"
     # hash 只覆盖冻结 revision/rubric 与有效数学逐项结果；fin.status、ai_status
     # 和交互分都不入 hash。AI 重跑若改变有效项，items 会自然变化。
-    hash_items = [{
-        "kind": x.get("kind"), "id": x.get("id"), "verdict": x.get("verdict"),
-        "reason": x.get("reason") or "", "evidence": x.get("evidence") or {},
-    } for x in items]
     hash_src = {
         "revision_id": rev.get("id") or "",
         "revision_content_hash": rev.get("content_hash") or "",
@@ -472,7 +480,7 @@ def assessment(attempt_id: str, owner_id: str | None = None,
     bucket = ("passed" if status == "passed"
               else "review" if status == "needs_review" and not explicit and not verify
               else "open")
-    solution_html = md.render(q_display.get("solution") or "") if sub else ""
+    solution_html = md.render(q_display.get("solution") or "") if sub and not summary_only else ""
     return {
         "attempt_id": attempt_id,
         "owner_id": owner_id or attempt.get("student_id") or "",
@@ -480,6 +488,7 @@ def assessment(attempt_id: str, owner_id: str | None = None,
         "legacy": False,
         "revision_id": rev.get("id") or "",
         "assessment_hash": ahash,
+        "observations": learning_tasks.observations(rev, fin, rubric),
         "question_id": attempt.get("question_id") or "",
         "code": q.get("code") or rev.get("question_code") or "",
         "title": q_display.get("title") or "",
@@ -523,7 +532,7 @@ def assessment(attempt_id: str, owner_id: str | None = None,
             "code": q.get("code") or "",
             "title": q_display.get("title") or "",
             "chapter": q.get("chapter") or "",
-            "statement_html": md.render(q_display.get("statement") or ""),
+            "statement_html": "" if summary_only else md.render(q_display.get("statement") or ""),
             "delivery": q_display.get("delivery") or "",
         },
         "original_text": rev.get("text") or "",
@@ -643,15 +652,16 @@ def assessment_hash(attempt_id: str, conn=None) -> str:
     return data.get("assessment_hash") or ""
 
 
+@work_store.grade_snapshot()
 def list_rows(owner_id: str, status: str = "open", source: str = "",
-              chapter: str = "", display_zh: bool = False) -> dict:
+              chapter: str = "", display_zh: bool = False, *, collect=None) -> dict:
     status = (status or "open").strip().lower()
     if status not in ("open", "all", "passed", "bookmark", "review"):
         status = "open"
     rows = []
     counts = {"open": 0, "all": 0, "passed": 0, "bookmark": 0, "review": 0}
     for attempt in _submitted_attempts(owner_id):
-        fb = assessment(attempt.get("id") or "", owner_id, display_zh=display_zh)
+        fb = assessment(attempt.get("id") or "", owner_id, display_zh=display_zh, summary_only=True)
         if not fb:
             continue
         # 候选与 source/chapter 先过滤，再计算 tab 计数与 rows。
@@ -659,6 +669,8 @@ def list_rows(owner_id: str, status: str = "open", source: str = "",
             continue
         if chapter and fb.get("chapter") != chapter:
             continue
+        if collect and not fb.get("legacy"):
+            collect(fb)
         if fb.get("legacy"):
             counts["all"] += 1
             counts["review"] += 1

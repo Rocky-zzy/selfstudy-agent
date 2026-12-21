@@ -1,23 +1,25 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Learning path' if EN else '学习路径' }} · Math for AI{% endblock %}
 {% block body %}
+{% import "_figures.html" as figures %}
 <div class="student-home">
   <header class="student-hero">
     <div class="student-hero-copy">
-      <p class="eyebrow">Mathematics for AI · {{ 'Learning path' if EN else '学习路径' }}</p>
-      <h1>{{ 'Hello, ' if EN else '你好，' }}{{ stu.external_id }}</h1>
+      <p class="course-imprint">AIAA 2711 <span>/</span> {{ stu.external_id }}</p>
+      <h1>{{ 'Coursework' if EN else '我的课程' }}</h1>
     </div>
     <dl class="student-stats">
       <div><dt>{{ 'Homework submitted' if EN else '作业已交题数' }}</dt><dd>{{ hw_done }}/{{ hw_total }}</dd></div>
       <div><dt>{{ 'Practice submitted' if EN else '练习已交题数' }}</dt><dd>{{ total_done }}/{{ total_questions }}</dd></div>
-      <div><dt>{{ 'To review' if EN else '待复盘' }}</dt><dd>{{ review_todo }}</dd></div>
+      <div><dt>{{ 'To review' if EN else '待复盘' }}</dt><dd>{{ review_todo if review_todo is not none else ('Unavailable' if EN else '暂不可用') }}</dd></div>
     </dl>
   </header>
 
   {% if next_step %}
   <section class="next-step" id="next">
-    <div class="next-kicker">{{ next_step.kicker_en if EN else next_step.kicker }}</div>
+    <div class="next-kicker">{% if next_step.code %}<span class="next-code">{{ next_step.code }}</span>{% endif %}{{ next_step.kicker_en if EN else next_step.kicker }}</div>
     <div class="next-body">
+      {% if next_step.chapter %}{{ figures.chapter(next_step.chapter) }}{% endif %}
       <div class="next-copy">
         <div class="next-meta">{{ next_step.meta }}</div>
         <h2>{{ next_step.title }}</h2>
@@ -52,14 +54,16 @@
   </section>
   {% endif %}
 
-  <a class="review-entry" href="{{ url_for('student_review_list') }}">
+  <a class="review-entry" href="{{ url_for('student_review_list', status=review_tab) }}">
     <span class="review-entry-main">
       <b>{{ 'Mistakes & review' if EN else '错题与复盘' }}</b>
-      <small>{{ 'Corrections from submitted assignments and practice, with machine/AI/teacher feedback.' if EN else '作业与练习的已交提交：看批改反馈、订正错误、保留订正记录。' }}</small>
+      <small>{% if review_focus %}{{ review_focus.code }} · {{ review_focus.label }} · {{ review_focus.action }}
+      {% elif review_tab == 'review' %}{{ 'Waiting for grading or teacher review.' if EN else '有作答正在等待批改或教师复核。' }}
+      {% else %}{{ 'Revisit a step in your own work or compare it with a later solution.' if EN else '回看失分的那一步，对照后来做对的解法。' }}{% endif %}</small>
     </span>
     <span class="review-entry-count">
-      <b>{{ review_todo }}</b>
-      <small>{{ 'open' if EN else '待订正/待复核' }}</small>
+      <b>{{ review_todo if review_todo is not none else ('Unavailable' if EN else '暂不可用') }}</b>
+      {% if review_todo is not none %}<small>{{ 'open' if EN else '待订正或复核' }}</small>{% endif %}
     </span>
     <span class="review-entry-arrow">→</span>
   </a>
@@ -104,7 +108,7 @@
       {% for c in chapter_cards if not c.empty %}
         <details class="path-step{% if c.current %} is-current{% endif %}"{% if c.current %} open{% endif %}>
           <summary>
-            <span class="path-node">{{ c.code }}</span>
+            <span class="path-node">{{ c.code }}</span>{{ figures.chapter(c.code) }}
             <span class="path-main">
               <b>{{ c.cn }}</b>
               <small class="path-sum">{{ c.summary }}</small>
@@ -122,7 +126,7 @@
               <span class="step-status">{{ q.status_label_en if EN else q.status_label }}</span>
               <span class="step-qmain">
                 <b>{% if q.code %}{{ q.code }} · {% endif %}{{ q.title }}</b>
-                <small>{{ q.preview }}</small>
+                {% if q.preview %}<small class="math-text">{{ q.preview }}</small>{% endif %}
               </span>
               <span class="step-action">{{ q.action_label_en if EN else q.action_label }} →</span>
             </a>

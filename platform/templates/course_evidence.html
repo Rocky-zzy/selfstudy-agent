@@ -1,0 +1,197 @@
+{% extends "course_base.html" %}
+{% block title %}{{ 'Learning evidence' if EN else '学情分析' }} · Math for AI{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ asset_url('learning.css') }}">{% endblock %}
+{% block body %}
+{% set sid = person.student_id if person else '' %}
+{% set scope = {'class':class_code or none} %}
+{% set filters = {'class':class_code or none, 'assessment':assessment_id or none, 'student':sid or none} %}
+{% set dimension = 'topic' if by_topic else none %}
+{% set verdicts = {'correct':('达成','Met'),'partial':('部分达成','Partial'),'wrong':('未达成','Not met'),'missing':('漏答','Missing')} %}
+<div class="evidence-page">
+  <p class="crumbs">
+    <a href="{{ url_for('course.overview',assessment=assessment_id, **scope) }}">{{ 'Gradebook' if EN else '成绩总览' }}</a>
+    {% if person %} / <a href="{{ url_for('course.student',student_id=sid, **scope) }}">{{ person.name or person.number }}</a>
+    / <a href="{{ url_for('course.evidence', assessment=assessment_id, **scope) }}">{{ 'Class evidence' if EN else '查看班级' }}</a>{% endif %}
+  </p>
+  <header class="course-head">
+    <h1>{% if person %}{{ person.name or person.number }} · {{ 'Skills over time' if EN else '历次能力表现' }}{% else %}{{ 'Learning evidence' if EN else '学情分析' }}{% endif %}</h1>
+    <form method="get" class="course-actions">
+      {% if by_topic %}<input type="hidden" name="by" value="topic">{% endif %}
+      {% if person %}<input type="hidden" name="student" value="{{ sid }}"><input type="hidden" name="class" value="{{ class_code }}">
+      {% else %}
+      <label>{{ 'Class' if EN else '班级' }}
+        <select name="class"><option value="">{{ 'All classes' if EN else '全部班级' }}</option>
+        {% for code in classes %}<option value="{{ code }}"{% if code==class_code %} selected{% endif %}>{{ code }}</option>{% endfor %}</select>
+      </label>
+      {% endif %}
+      <label>{{ 'Assessment' if EN else '考核' }}
+        <select name="assessment"><option value="">{{ 'All assessments' if EN else '全部考核' }}</option>
+        {% for a in data.assignments + data.quizzes %}<option value="{{ a.id }}"{% if a.id==assessment_id %} selected{% endif %}>{{ a.title }}</option>{% endfor %}</select>
+      </label>
+      <button class="btn" type="submit">{{ 'Filter' if EN else '筛选' }}</button>
+    </form>
+  </header>
+
+  {% if report.assignments %}
+    <p class="evidence-coverage">{{ 'Mapped submissions' if EN else '能对照评分点的作业提交' }}
+      <strong>{{ report.used }} / {{ report.submitted }}</strong>
+      · {{ 'Homework only. Practice stays private.' if EN else '只汇总正式作业，不含私人练习。' }}
+    </p>
+    {% if not report.groups %}
+    <section class="evidence-empty">
+      <h2>{{ 'No graded steps to compare yet' if EN else '暂时没有可比较的评分点' }}</h2>
+      <p>{% if report.submitted %}{{ 'Check grading and whole-paper decisions. A total score alone or a custom rubric without a mapping cannot identify a skill.' if EN else '请查看批改与整卷复核进度。只有总分或没有对应关系的自定义评分表，无法定位具体能力。' }}
+         {% else %}{{ 'Check the roster and assignment scope, or wait for students to submit.' if EN else '请核对名单和作业范围，或等待学生提交。' }}{% endif %}</p>
+      <a class="link" href="{{ url_for('grading') }}">{{ 'Open grading' if EN else '查看批改' }} →</a>
+    </section>
+    {% else %}
+    {% set lead = report.lead %}
+    {% if lead and lead.gaps %}
+    <section class="teaching-focus" aria-labelledby="lead-label">
+      <div>
+        <p>{{ report.titles[lead.assessment] }} · {{ lead.code }} · {{ 'This step' if EN else '评分点' }} {{ lead.skill }}</p>
+        <h2 id="lead-label"><a href="{{ url_for('course.evidence', by=dimension, focus=lead.ref, row=row_key or none, column=column or none, **filters) }}#case-{{ lead.ref }}">{{ lead.label }} ↘</a></h2>
+        <div>{{ lead.hint }}</div>
+      </div>
+      <div class="teaching-count">
+        {% if person %}
+          <b>{{ verdicts[lead.students[0].verdict][EN|int] }}</b>
+          {{ 'From the submitted work' if EN else '来自原提交' }}
+        {% else %}
+          <b>{{ lead.gaps }} {{ ('student' if lead.gaps == 1 else 'students') if EN else '人' }}</b>
+          <span>{{ ('lost marks here out of ' ~ lead.judged ~ ' assessed') if EN else ('在这一步失分，共 ' ~ lead.judged ~ ' 人有效作答') }}</span>
+        {% endif %}
+        <a href="{{ url_for('course.evidence', by=dimension, focus=lead.ref, row=row_key or none, column=column or none, **filters) }}#case-{{ lead.ref }}">{{ 'Read the work' if EN else '看作答依据' }} →</a>
+      </div>
+    </section>
+    {% endif %}
+    <section class="evidence-trend" id="matrix">
+      <div class="matrix-header">
+        <h2>{{ 'Steps across assignments' if EN else '各次作业的表现' }}</h2>
+        <nav aria-label="{{ 'Group steps by' if EN else '按维度分组' }}">
+          {% for value, label in [(none, 'Skills' if EN else '能力'), ('topic', 'Topics' if EN else '知识点')] %}
+          <a {% if value==dimension %}aria-current="page" {% endif %}href="{{ url_for('course.evidence', by=value, **filters) }}#matrix">{{ label }}</a>
+          {% endfor %}
+        </nav>
+      </div>
+      {% if person %}
+      <p>{{ 'Each result links to the original work. For multiple steps, the count shows fully met / assessed. Tutor labels refer to the submission as a whole.' if EN else '点判定查看原作答。多项时列出完全达成项数 / 已判定项数。助教标记对应整次提交。' }}</p>
+      {% else %}
+      <p>{{ 'Fully met / assessed steps. Missing responses and pending reviews are excluded. Open a count to inspect its criteria.' if EN else '完全达成项数 / 已判定项数。排除漏答和待复核，点数字可查看对应评分点。' }}</p>
+      {% endif %}
+      <div class="course-table" tabindex="0" role="region" aria-label="{{ ('Topics by assignment' if EN else '各次作业知识点表现') if by_topic else ('Skills by assignment' if EN else '各次作业能力表现') }}">
+        <table class="evidence-matrix"><thead><tr>
+          <th scope="col">{{ ('Topic' if EN else '知识点') if by_topic else ('What the task asks for' if EN else '题目要求的判断') }}</th>
+          {% for a in report.assignments %}
+            <th scope="col"><a href="{{ url_for('course.evidence',assessment=a.id, student=sid or none, by=dimension, **scope) }}#criteria">{{ a.title }}</a></th>
+          {% endfor %}
+        </tr></thead><tbody>
+        {% for line in report.timeline %}
+          <tr><th scope="row"><a href="{{ url_for('course.evidence', by=dimension, row=line.key, **filters) }}#criteria">{% if not by_topic %}<small>{{ line.skill }} · {{ line.goal }}</small>{% endif %}{{ line.action }}</a></th>
+          {% for a in report.assignments %}
+            {% set c=line.cells[a.id] %}{% set n=c.correct+c.partial+c.wrong %}
+            <td>{% if n %}
+              <a class="evidence-cell" href="{{ url_for('course.evidence', by=dimension, row=line.key, column=a.id, **filters) }}#criteria">
+                {% if person and n == 1 %}
+                {% set result = 'correct' if c.correct else 'partial' if c.partial else 'wrong' %}
+                <span class="single-result is-{{ result }}">{{ verdicts[result][EN|int] }}</span>
+                {% else %}
+                <span>{{ c.correct }} / {{ n }}</span><meter min="0" max="{{ n }}" value="{{ c.correct }}" aria-hidden="true"></meter>
+                {% if c.partial %}<small>{{ 'Partial' if EN else '部分达成' }} {{ c.partial }}</small>{% endif %}
+                {% endif %}
+                {% if c.missing %}<small>{{ 'Missing' if EN else '漏答' }} {{ c.missing }}</small>{% endif %}
+                {% if person and c.shown %}<small>{{ 'Tutor reply shown' if EN else '提交前显示过助教回复' }}</small>{% endif %}
+              </a>
+              {% elif c.missing %}<a href="{{ url_for('course.evidence', by=dimension, row=line.key, column=a.id, **filters) }}#criteria">{{ 'Missing' if EN else '漏答' }} ({{ c.missing }})</a>
+              {% else %}<span aria-label="{{ 'No observation' if EN else '没有记录' }}">—</span>{% endif %}
+            </td>
+          {% endfor %}</tr>
+        {% endfor %}
+        </tbody></table>
+      </div>
+      <details class="evidence-method">
+        <summary>{{ 'How to read the evidence' if EN else '统计依据与覆盖范围' }}</summary>
+        <p>{{ 'The question bank lists the goals for the whole question. Here, each skill describes the work a particular criterion asks for.' if EN else '题库列出的是整题设计目标。这里的能力标签来自每一条评分标准要求学生做出的判断，两处可以不同。' }}</p>
+        <p>{{ 'A step is one rubric criterion in the submitted version. A student can contribute several steps. Teacher judgments take precedence. A dash means no usable evidence. Different cohorts or problems cannot establish a change in ability on their own.' if EN else '每项对应提交时的一条正文评分标准，一名学生可贡献多项。采用教师改判后的结果。横线表示暂无可用证据。学生构成和题目不同，单看比例无法判断能力是否提高。' }}</p>
+        <p>{{ 'The discussion prompt follows the selected criterion. Otherwise, it prioritises the most students losing marks, then the most recent assignment, then question order.' if EN else '讲评建议跟随所选评分点。未指定时优先显示失分人数最多的一项，人数相同时优先看较近一次作业，再按题序选择。' }}</p>
+        <p>{{ 'Skills without mapped judgments' if EN else '暂无对应评分点的能力' }} ·
+        {% for k,name in report.goals.items() if k != 'C6' and k not in report.coverage %}{{ k }} {{ name }}{{ ' · ' if not loop.last else '' }}{% else %}{{ 'None' if EN else '无' }}{% endfor %}</p>
+      </details>
+    </section>
+
+    <section class="evidence-groups" id="criteria">
+      <h2>{{ 'Original work' if person and EN else '逐题依据' if person else 'Steps to discuss' if EN else '值得讲评的步骤' }}</h2>
+      <p>{% if person %}{{ 'Open a step to see the evidence and grading source.' if EN else '打开评分点查看作答依据与判定来源。' }}{% else %}{{ 'Students losing marks / students assessed on each criterion. Missing responses are separate.' if EN else '失分人数 / 该项有效作答人数。漏答单列。' }}{% endif %}</p>
+      {% if row_key %}
+        <p class="case-filter">
+          <a href="{{ url_for('course.evidence', by=dimension, **filters) }}#criteria">← {{ 'All criteria' if EN else '全部评分点' }}</a>
+          {% if cases %} · {{ cases[0].topic if by_topic else cases[0].action }}{% if column %} · {{ report.titles[column] }}{% endif %}
+          {% else %}{{ 'No matching steps in the latest results.' if EN else '最新记录中没有匹配项。' }}{% endif %}
+        </p>
+      {% endif %}
+      {% for g in cases %}
+        <details class="criterion" id="case-{{ g.ref }}"{% if opened == g.ref %} open{% endif %}>
+          <summary>
+            <span class="criterion-line">
+              <span><b>{{ g.code }} · {{ g.label }}</b><small>{{ report.titles[g.assessment] }} · {{ g.skill }} {{ g.action }}</small></span>
+              <span class="criterion-number">
+                {% if person %}{{ verdicts[g.students[0].verdict][EN|int] }}
+                {% elif g.judged %}<b>{{ g.gaps }} / {{ g.judged }}</b> {{ 'with gaps' if EN else '有失分' }}{% endif %}
+                {% if g.counts.missing and not person %}<small>{{ 'Missing' if EN else '漏答' }} {{ g.counts.missing }}</small>{% endif %}
+              </span>
+            </span>
+          </summary>
+          <div class="criterion-body">
+            <p>{{ g.topic }} · {{ g.goal }} · {{ ('Teacher link' if EN else '教师关联') if g.teacher_link else ('Course rubric' if EN else '课程评分表') }}</p>
+            {% if g.gaps %}<p class="criterion-prompt"><b>{{ 'Ask in class' if EN else '讲评提问' }}</b> {{ g.hint }}</p>{% endif %}
+            {% if not person %}<p>{% for key,pair in verdicts.items() %}{{ pair[EN|int] }} {{ g.counts[key] }}{{ ' · ' if not loop.last else '' }}{% endfor %}</p>{% endif %}
+            {% for s in g.students %}
+              {% if loop.index <= 3 or g.ref == focus %}
+              <div class="criterion-sample">
+                <div>{% if not person %}<a href="{{ url_for('course.evidence',student=s.sid, by=dimension, **scope) }}">{{ s.name or s.number }}</a> · {% endif %}
+                  {{ verdicts[s.verdict][EN|int] }} · {{ ('Teacher' if EN else '教师') if s.source == 'teacher' else ('AI review' if EN else 'AI 初评') }}
+                  {% if s.seen %}<small>{{ 'Tutor reply shown before submission' if EN else '提交前显示过助教回复' }}</small>{% endif %}
+                </div>
+                {% if s.quote %}<blockquote class="math-text">{{ s.quote }}</blockquote>{% endif %}
+                <div class="sample-links"><a href="{{ url_for('submission_detail', aid=s.aid) }}">{{ 'Submission' if EN else '原作答' }} ↗</a>
+                  <a href="{{ url_for('submission_detail', aid=s.aid, _anchor='criterion-' ~ g.point) }}">{{ 'Review this step' if EN else '复核这一项' }} →</a></div>
+              </div>
+              {% endif %}
+            {% endfor %}
+            {% if g.students|length > 3 and g.ref != focus %}
+              <a class="link" href="{{ url_for('course.evidence',focus=g.ref, by=dimension, row=row_key or none, column=column or none, **filters) }}#case-{{ g.ref }}">{{ 'Show all' if EN else '展开全部' }} ({{ g.students|length }})</a>
+            {% endif %}
+          </div>
+        </details>
+      {% endfor %}
+    </section>
+    {% endif %}
+    <section class="evidence-notes">
+      <h2>{{ 'C6 · Checking tutor replies' if EN else 'C6 · 对助教回复的核对' }}</h2>
+      <p>{{ 'Only checks students chose to save before submission appear here. Read the reasoning in context. A missing note carries no judgment.' if EN else '仅列学生提交前自愿保存的核对。请回到原文查看依据，未记录不作评价。' }}</p>
+      {% for s in report.notes %}
+      <a href="{{ url_for('submission_detail', aid=s.aid, reply=s.message, _anchor='tutor-reply-' ~ s.message) }}">
+        {{ report.titles[s.assessment] }} · {{ s.code }} · {{ s.name or s.number }}
+        {% if s.turn %} · {{ ('Round %s' if EN else '第 %s 轮')|format(s.turn) }}{% endif %}
+        → {{ {'supports':('支持这一步','Supports this step'),'conflicts':('有出入','Discrepancy'),'unsure':('还存疑','Unsure')}[s.judgment][EN|int] }}
+      </a>
+      {% else %}<small>{{ 'No saved checks in this selection.' if EN else '当前范围内暂无核对记录。' }}</small>{% endfor %}
+    </section>
+  {% endif %}
+
+  {% if report.quizzes %}
+  <section class="evidence-pairs">
+    <h2>{{ 'Homework and paper quizzes' if EN else '作业与纸面周测对照' }}</h2>
+    <p>{{ 'Homework content points exclude interaction. Quiz marks are per question. Scores alone do not show which step changed or what help was used.' if EN else '父题只计正文和锚点，周测只记逐题成绩。分数无法说明哪一步发生了变化，也无法判定是否使用过帮助。' }}</p>
+    {% for entry in report.pairs %}
+    <div><a href="{{ url_for('course.pairs', quiz_id=entry.quiz, item=entry.position, **scope) }}">{{ entry.code }} → {{ report.titles[entry.quiz] }} · Q{{ entry.position }}</a>
+      {% if person %}{% if entry.valid %}{{ '%g/%g → %g/%g'|format(entry.pair.parent_score,entry.pair.parent_possible,entry.pair.child_score,entry.pair.child_possible) }}{% else %}{{ 'Incomplete pair' if EN else '缺少配对成绩' }}{% endif %}
+      {% else %}{{ entry.valid }} / {{ entry.total }} {{ 'paired results' if EN else '人有配对成绩' }}{% endif %}
+    </div>
+    {% else %}<small>{{ 'No linked homework and quiz questions in this selection.' if EN else '当前范围内没有已关联的父子题。' }}</small>{% endfor %}
+    {% for quiz in report.quizzes %}<a class="link" href="{{ url_for('course.assessment', assessment_id=quiz.id, **scope) }}">{{ quiz.title }} →</a>{% endfor %}
+  </section>
+  {% endif %}
+  {% if not data.assessments %}<p>{{ 'No assessments yet.' if EN else '还没有考核记录。' }} <a class="link" href="{{ url_for('library.assignments') }}">{{ 'Manage assignments' if EN else '管理作业' }} →</a></p>{% endif %}
+</div>
+{% endblock %}

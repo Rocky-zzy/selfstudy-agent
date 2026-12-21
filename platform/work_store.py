@@ -5,7 +5,8 @@
 """
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
+from contextvars import ContextVar
 import hashlib
 import json
 import sqlite3
@@ -295,6 +296,30 @@ def conn() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     return c
+
+
+_grade_db = ContextVar("grade_db", default=None)
+
+
+@contextmanager
+def grade_snapshot():
+    """Reuse a single read-only snapshot while deriving a list of scores. Never share between requests."""
+    if _grade_db.get() is not None:
+        yield
+        return
+    with closing(conn()) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        token = _grade_db.set(db)
+        try:
+            yield
+        finally:
+            _grade_db.reset(token)
+
+
+def _grade_read():
+    db = _grade_db.get()
+    return nullcontext(db) if db is not None else closing(conn())
 
 
 def init() -> None:
@@ -605,7 +630,7 @@ def open_attempt(student_id: str, assignment_id: str, question_id: str, *,
 
 
 def get_attempt(aid: str) -> dict | None:
-    with closing(conn()) as c:
+    with _grade_read() as c:
         r = c.execute("SELECT * FROM attempts WHERE id=?", (aid,)).fetchone()
         return dict(r) if r else None
 
@@ -980,7 +1005,7 @@ def save_submission(attempt_id: str, blocks: dict, anchors: dict, text: str,
 
 
 def get_submission(attempt_id: str) -> dict | None:
-    with closing(conn()) as c:
+    with _grade_read() as c:
         r = c.execute("SELECT * FROM submissions WHERE attempt_id=?", (attempt_id,)).fetchone()
         if not r:
             return None
@@ -994,7 +1019,7 @@ def get_submission(attempt_id: str) -> dict | None:
 
 
 def latest_revision(attempt_id: str) -> dict | None:
-    with closing(conn()) as c:
+    with _grade_read() as c:
         r = c.execute("SELECT * FROM submission_revisions WHERE attempt_id=?"
                       " ORDER BY seq DESC LIMIT 1", (attempt_id,)).fetchone()
         return dict(r) if r else None
@@ -1003,7 +1028,7 @@ def latest_revision(attempt_id: str) -> dict | None:
 def get_revision(rev_id: str) -> dict | None:
     if not rev_id:
         return None
-    with closing(conn()) as c:
+    with _grade_read() as c:
         r = c.execute("SELECT * FROM submission_revisions WHERE id=?", (rev_id,)).fetchone()
         return dict(r) if r else None
 
@@ -1078,7 +1103,7 @@ def latest_ai_run(revision_id: str, *, accepted_only: bool = False) -> dict | No
     """Default includes rejected runs for the teacher audit. Filter only on explicit request."""
     if not revision_id:
         return None
-    with closing(conn()) as c:
+    with _grade_read() as c:
         where = " AND accepted=1" if accepted_only else ""
         r = c.execute("SELECT * FROM ai_review_runs WHERE revision_id=?" + where +
                       " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
@@ -1095,7 +1120,7 @@ def ai_runs(revision_id: str) -> list[dict]:
 def item_grade_map(revision_id: str, kinds: tuple[str, ...] = ("answer", "manual")) -> dict[str, dict]:
     if not revision_id:
         return {}
-    with closing(conn()) as c:
+    with _grade_read() as c:
         rows = c.execute("SELECT * FROM item_grades WHERE revision_id=?",
                          (revision_id,)).fetchall()
         return {str(r["item_id"]): dict(r) for r in rows if r["kind"] in kinds}
@@ -1138,7 +1163,7 @@ def clear_item_grade(revision_id: str, kind: str, item_id: str) -> None:
 def get_teacher_review(revision_id: str) -> dict | None:
     if not revision_id:
         return None
-    with closing(conn()) as c:
+    with _grade_read() as c:
         r = c.execute("SELECT * FROM teacher_reviews WHERE revision_id=?",
                       (revision_id,)).fetchone()
         return dict(r) if r else None
@@ -1173,7 +1198,7 @@ def invalidate_review_confirmation(attempt_id: str) -> None:
 def latest_job_for_revision(revision_id: str) -> dict | None:
     if not revision_id:
         return None
-    with closing(conn()) as c:
+    with _grade_read() as c:
         r = c.execute("SELECT * FROM grading_jobs WHERE revision_id=?"
                       " ORDER BY created_at DESC, rowid DESC LIMIT 1", (revision_id,)).fetchone()
         return dict(r) if r else None
@@ -1320,7 +1345,7 @@ def set_grade(attempt_id: str, points, comment: str = "", grader: str = "") -> N
 
 
 def get_grade(attempt_id: str):
-    with closing(conn()) as c:
+    with _grade_read() as c:
         r = c.execute("SELECT * FROM grades WHERE attempt_id=?", (attempt_id,)).fetchone()
         if not r:
             return None

@@ -3,10 +3,18 @@
 {% block body %}
 <div class="teaching">
   <header class="teach-head">
-    <div><p class="eyebrow">Mathematics for AI</p>
+    <div><p class="course-imprint">AIAA 2711 <span>/</span> {{ 'Teaching' if EN else '教师端' }}</p>
       <h1>{{ 'Teaching overview' if EN else '教学概览' }}</h1></div>
     <a class="btn primary" href="{{ url_for('library.assignments') }}">{{ 'Manage assignments' if EN else '布置与管理作业' }} →</a>
   </header>
+  {% if lead %}
+  <a class="teach-lead" href="{{ url_for('course.evidence', assessment=lead.assessment, focus=lead.ref, _anchor='case-' ~ lead.ref) }}">
+    <div><small>{{ lead.homework }} · {{ lead.code }}</small><h2>{{ lead.label }}</h2><p>{{ lead.hint }}</p></div>
+    <span><b>{{ lead.gaps }} {{ ('student' if lead.gaps == 1 else 'students') if EN else '人' }}</b>
+      {{ ('lost marks out of ' ~ lead.judged ~ ' assessed') if EN else ('在这一步失分，共 ' ~ lead.judged ~ ' 人有效作答') }}</span>
+    <strong>{{ 'Read the work' if EN else '查看原作答' }} →</strong>
+  </a>
+  {% endif %}
   <nav class="teach-tools" aria-label="{{ 'Teaching tools' if EN else '教学工具' }}">
     {% for title, count, link in [
       ('Drafts to review' if EN else '待审核草稿', drafts, url_for('library.index',bank='draft')),
@@ -20,7 +28,8 @@
   {% endif %}
   <section class="teach-section">
     <header><h2>{{ 'Assignments' if EN else '作业' }}</h2>
-      <a class="link" href="{{ url_for('grading') }}">{{ 'All grading' if EN else '全部批改' }} →</a></header>
+      <div class="teach-section-actions"><a class="link" href="{{ url_for('course.evidence') }}">{{ 'Learning evidence' if EN else '学情分析' }}</a>
+      <a class="link" href="{{ url_for('grading') }}">{{ 'All grading' if EN else '全部批改' }} →</a></div></header>
     {% for a in assignments %}
       <article class="teach-row">
         <span class="teach-status {{ 'open' if a.status=='open' }}">{{ ('Open' if EN else '开放中') if a.status=='open' else ('Paused' if EN else '已暂停') }}</span>
@@ -35,8 +44,9 @@
   <section class="teach-section">
     <header><h2>{{ 'Course chapters' if EN else '课程章节' }}</h2>
       <a class="link" href="{{ url_for('course.bank') }}">{{ 'Build a quiz' if EN else '组周测卷' }} →</a></header>
+    {% import "_figures.html" as figures %}
     <div class="teach-chapters">
-      {% for c in chapters %}<a href="{{ url_for('chapter',code=c.code) }}"><span>{{ c.code }}</span>{{ labels[c.code].en if EN else labels[c.code].cn }}</a>{% endfor %}
+      {% for c in chapters %}<a href="{{ url_for('chapter',code=c.code) }}">{{ figures.chapter(c.code) }}<div><span>{{ c.code }}</span>{{ labels[c.code].en if EN else labels[c.code].cn }}</div></a>{% endfor %}
     </div>
   </section>
 </div>

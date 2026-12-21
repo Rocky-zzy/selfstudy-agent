@@ -115,14 +115,14 @@ def _build(db, aid, sid):
             final = grading.compute_final(row["attempt_id"], q, include_items=False)
             if not final["complete"] or final["total"] is None:
                 return None
+            points, maximum = grading.content_scores(final)
             item.update(initial=final["total"], possible=final["possible"],
                         rules=json.loads(rev["rubric_json"]), initial_items=verdict,
                         anchors=json.loads(rev["anchors_json"]),
                         initial_components={name: {"score": final[name].get("known"),
                                                    "maximum": final[name].get("max")}
                                             for name in ("anchor", "body", "interaction") if name in final},
-                        content_score=(final["anchor"]["known"] + final["body"]["known"]),
-                        content_possible=(final["anchor"]["max"] + final["body"]["max"]))
+                        content_score=points, content_possible=maximum)
         else:
             config = q["design"]["traditional"]
             item.update(initial=None if qkind == "short" else row["auto_score"],

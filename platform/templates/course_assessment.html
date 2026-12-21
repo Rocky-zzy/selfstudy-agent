@@ -3,7 +3,9 @@
 {% block body %}
 <p class="crumbs"><a href="{{ url_for('course.overview', **{'class':class_code}) }}">成绩总览</a></p>
 <header class="course-head"><h1>{{ current.title }}</h1>
-{% if current.kind == 'assignment' %}<div class="course-actions"><a class="btn primary" href="{{ url_for('grading_assignment',aid=current.id) }}">{{ 'Grade questions' if EN else '逐题批改' }}</a><a class="btn" href="{{ url_for('course.scope', aid=current.id) }}">参加班级</a></div>
+{% if current.kind == 'assignment' %}<div class="course-actions"><a class="btn primary" href="{{ url_for('grading_assignment',aid=current.id) }}">{{ 'Grade questions' if EN else '逐题批改' }}</a><a class="btn" href="{{ url_for('course.scope', aid=current.id) }}">参加班级</a>
+  <a class="btn" href="{{ url_for('course.evidence', assessment=current.id, **{'class':class_code}) }}">{{ 'Learning evidence' if EN else '学情分析' }}</a>
+</div>
 {% else %}<div class="course-actions">
   <a class="btn" href="{{ url_for('course.quiz_detail', quiz_id=current.id) }}">打开试卷</a>
   {% if items|selectattr('assignment_id')|list %}<a class="btn" href="{{ url_for('course.pairs', quiz_id=current.id, **{'class':class_code}) }}">父子题对照</a>{% endif %}
