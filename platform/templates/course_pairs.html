@@ -1,26 +1,30 @@
 {% extends "course_base.html" %}
 {% block title %}父子题对照 · {{ quiz.title }}{% endblock %}
-{% block body %}
-<p class="crumbs"><a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}">{{ quiz.title }}</a></p>
-<h1>父子题对照</h1>
-<form class="course-actions" method="get">
-  <label>班级 <select name="class"><option value="">全部班级</option>{% for code in classes %}
+{% block course_body %}
+<header class="course-head">
+  <div>
+    <p class="course-meta"><a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}">{{ quiz.title }}</a></p>
+    <h1>{{ 'Compare question scores' if EN else '父子题对照' }}</h1>
+  </div>
+<form class="course-actions course-filters" method="get">
+  <label>{{ 'Class' if EN else '班级' }} <select name="class"><option value="">{{ 'All classes' if EN else '全部班级' }}</option>{% for code in classes %}
   <option value="{{ code }}"{% if code == class_code %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
-  <label>周测题 <select name="item">{% for q in candidates %}
-  <option value="{{ q.position }}"{% if q.position == item.position %} selected{% endif %}>第 {{ q.position }} 题 · {{ q.title }}</option>{% endfor %}</select></label>
-  <button class="btn">查看</button>
+  <label>{{ 'Quiz question' if EN else '周测题' }} <select name="item">{% for q in candidates %}
+  <option value="{{ q.position }}"{% if q.position == item.position %} selected{% endif %}>Q{{ q.position }} · {{ q.title }}</option>{% endfor %}</select></label>
+  <button class="btn" type="submit">{{ 'View' if EN else '查看' }}</button>
 </form>
-<p>
-  {% if item.parent_question_id %}<a href="{{ url_for('question_teacher', qid=item.parent_question_id) }}">父题 {{ item.parent_code }}</a>{% endif %}
-  · <a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}#paper-item-{{ item.position }}">本卷子题</a>
-  · 有效配对 {{ valid|length }} 人 · 缺失 {{ rows|length - valid|length }} 人
+</header>
+<p class="course-meta">
+  <a href="{{ url_for('question_teacher', qid=item.parent_question_id) }}">{{ 'Parent question' if EN else '父题' }} {{ item.parent_code }}</a>
+  · <a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}#paper-item-{{ item.position }}">{{ 'Quiz question' if EN else '本卷子题' }}</a>
+  · {{ 'Paired' if EN else '有效配对' }} {{ valid|length }} · {{ 'Missing' if EN else '缺失' }} {{ rows|length - valid|length }}
 </p>
 <section class="card course-section">
-  <p>横轴为父题内容得分率，只计锚点和正文。纵轴为纸面子题得分率。</p>
   {% if valid %}
+    <p class="course-meta">{{ 'Horizontal: parent question anchors and written work. Vertical: paper quiz question.' if EN else '横轴为父题锚点与正文得分率，纵轴为纸面子题得分率。' }}</p>
     <canvas class="course-chart" data-course-pairs aria-label="父子题内容得分率散点图" role="img"></canvas>
     <script type="application/json" data-pairs-data>[{% for row in valid %}{{ {'x':row.parent_rate,'y':row.child_rate,'label':row.number,'url':url_for('course.student',student_id=row.student_id, **{'class':class_code})}|tojson }}{{ '' if loop.last else ',' }}{% endfor %}]</script>
-  {% else %}<p>{{ '暂无对应作业成绩' if not item.assignment_id else '暂无两题均出分的学生' }}</p>{% endif %}
+  {% else %}<p>{{ 'No students have marks for both questions yet.' if EN else '暂无两题均出分的学生。' }}</p>{% endif %}
 </section>
 <div class="course-table"><table><thead><tr><th>学生</th><th>班级</th><th>父题内容分</th><th>父题得分率</th><th>子题得分</th><th>子题得分率</th></tr></thead><tbody>
 {% for r in rows %}<tr>

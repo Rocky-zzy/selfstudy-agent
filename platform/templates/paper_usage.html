@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Usage & budget' if EN else '用量与预算' }} · Math for AI{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ asset_url('paper.css') }}">
+<link rel="stylesheet" href="{{ asset_url('paper-usage.css') }}">
+{% endblock %}
+{% block body_class %} class="pg-body"{% endblock %}
+{% block body %}
+<div class="pgu-wrap" data-paper-private>
+  {% include "_paper_budget.html" %}
+  <script id="pgu-data" type="application/json">{{ ledger|tojson }}</script>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('paper-usage.js','zh') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,50 @@
+.shell:has(>.teaching,.chapter-head) { padding-top:20px }
+.teaching { margin-top:0 }
+.teach-head h1,.chapter-head h1 { margin:0; font-size:clamp(25px,2.8vw,34px); line-height:1.28 }
+.teach-head h1 small { display:inline-block; font:500 13px var(--mono); color:var(--muted); vertical-align:middle }
+.teach-head .btn,.chapter-actions .btn { padding:8px 15px; font-size:14px }
+.teach-tools { margin:16px 0 }
+.teach-tools a { padding:8px 15px; font-size:14px; gap:10px; justify-content:flex-start }
+.teach-tools span { margin-left:auto }
+.teach-tools b { font-size:18px }
+.teach-section { margin-top:20px }
+.teach-lead { margin-top:15px; padding:12px 0 }
+.teach-lead h2 { font-size:22px }
+.chapter-head { margin:0 0 12px; padding:0; border:0; gap:12px; align-items:center }
+.chapter-head .crumbs { margin:0 0 6px; font-size:13px }
+.chapter-actions { align-items:center; gap:18px }
+.chapter-actions .link { font:500 14px/1.5 var(--sans); min-height:38px; display:flex; align-items:center }
+.chapter-outline { border-block:1px solid var(--line); margin:0 0 18px; font-size:14px; color:var(--ink-2) }
+.chapter-outline summary { cursor:pointer; color:var(--accent); padding-block:10px }
+.chapter-outline p { margin:0 0 10px; overflow-wrap:anywhere }
+.chapter-outline .node-cloud { margin:10px 0 14px }
+@media(max-width:920px){
+  .chapter-head { flex-direction:column; align-items:stretch; gap:8px }
+  .chapter-actions .btn { margin-left:auto; flex:none; padding-inline:12px }
+}
+@media(max-width:760px){
+  .teaching .teach-tools { grid-template-columns:repeat(3,minmax(0,1fr)); margin-block:12px }
+  .teach-tools a { display:flex; flex-direction:column; justify-content:center; gap:2px; padding:8px 3px;
+    text-align:center; line-height:1.3; font-size:13px; overflow-wrap:anywhere }
+  .teach-tools a+a { border-left:1px solid var(--line); border-top:0 }
+  .teach-tools a span { display:none }
+  .teach-head { gap:6px }
+  .teach-head h1 { font-size:22px }
+  .teach-head h1 small { display:block; margin-top:2px; font-size:11px }
+  .teach-head .btn { font-size:13px; padding:8px 10px }
+  .teach-section header { margin-bottom:4px; gap:6px }
+  .teach-section h2 { font-size:20px }
+  .teach-section-actions { gap:12px }
+  .teach-row { display:grid; grid-template-columns:1fr auto; gap:4px 10px; padding:10px 0 }
+  .teach-row div { grid-row:1; min-width:0 }
+  .teach-row .teach-status { text-align:right }
+  .teach-row a:last-child { justify-self:end }
+  .teach-section header a { font-size:13px }
+  .chapter-actions { gap:12px }
+  .chapter-actions .link,.chapter-actions .btn { font-size:13px }
+  .chapter-actions .btn { padding:7px 10px }
+  .chapter-outline { margin-bottom:12px }
+}
+@media(max-width:445px){
+  .teach-head h1 { max-width:58%; line-height:1.15 }
+}

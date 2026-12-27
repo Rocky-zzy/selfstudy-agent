@@ -1,13 +1,15 @@
 {% extends "course_base.html" %}
-{% block title %}{{ quiz.title }} · {{ class_code }} 录分{% endblock %}
-{% block body %}
-<p class="crumbs"><a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}">{{ quiz.title }}</a></p>
-<header class="course-head"><h1>{{ class_code }} 周测录分</h1>
-  <a class="btn" href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=class_code, template='csv') }}">下载录分 CSV</a>
+{% block title %}{{ quiz.title }} · {{ class_code }} {{ 'Marks' if EN else '录分' }}{% endblock %}
+{% block course_body %}
+<header class="course-head">
+  <div>
+    <p class="course-meta"><a href="{{ url_for('course.quiz_detail', quiz_id=quiz.id) }}">{{ quiz.title }}</a></p>
+    <h1>{{ class_code }} {{ 'Quiz marks' if EN else '周测录分' }}</h1>
+  </div>
 </header>
 {% if error %}<p role="alert" class="course-error">{{ ui(error) }}</p>{% endif %}
-{% if saved %}<p role="status">成绩已保存。</p>{% endif %}
-<p>空白为未录，0 为实际零分。缺考时清空该生的逐题得分。</p>
+{% if saved %}<p role="status">{{ 'Marks saved.' if EN else '成绩已保存。' }}</p>{% endif %}
+<p class="course-meta">{{ 'Leave unrecorded marks blank and enter 0 for a zero. Clear marks for absent students.' if EN else '空白为未录，0 为实际零分。缺考时清空该生的逐题得分。' }}</p>
 {% if students %}
 <form method="post">
 <input type="hidden" name="version" value="{{ version }}">
@@ -22,15 +24,18 @@
                aria-label="{{ student.number }} 第 {{ it.position }} 题"></td>{% endfor %}
     <td>{{ '%g'|format(student.score) if student.score is not none else status[student.status] }}</td>
   </tr>{% endfor %}</tbody></table></div>
-  <p><button class="btn primary" name="action" value="grid">保存录分</button></p>
+  <button class="btn primary" name="action" value="grid">{{ 'Save marks' if EN else '保存录分' }}</button>
 </form>
-<form method="post" enctype="multipart/form-data" class="card course-form">
+<details class="course-import course-section"{% if preview or (error and not entered) %} open{% endif %}>
+  <summary>{{ 'Import marks from CSV or clipboard' if EN else '从 CSV 或剪贴板导入录分' }}</summary>
+  <a class="link" href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=class_code, template='csv') }}">{{ 'Download marks CSV' if EN else '下载录分 CSV' }}</a>
+  <form method="post" enctype="multipart/form-data" class="course-form">
   <input type="hidden" name="version" value="{{ version }}">
-  <label>粘贴录分表 <span class="muted">按模板列顺序粘贴，可只更新其中几名学生。</span>
+  <label>{{ 'Paste marks' if EN else '粘贴录分表' }} <span class="muted">{{ 'Follow the template column order. Include only the students you want to update.' if EN else '按模板列顺序粘贴，可只更新其中几名学生。' }}</span>
     <textarea name="content" rows="6">{{ content }}</textarea></label>
-  <label>或选择 UTF-8 CSV <input type="file" name="upload" accept=".csv,text/csv"></label>
-  <div class="course-actions"><button class="btn" name="action" value="preview">预览导入</button>
-  {% if preview %}<button class="btn primary" name="action" value="save">确认导入</button>{% endif %}</div>
+  <label>{{ 'Or select a UTF-8 CSV' if EN else '或选择 UTF-8 CSV' }} <input type="file" name="upload" accept=".csv,text/csv"></label>
+  <div class="course-actions"><button class="btn" name="action" value="preview">{{ 'Preview import' if EN else '预览导入' }}</button>
+  {% if preview %}<button class="btn primary" name="action" value="save">{{ 'Confirm import' if EN else '确认导入' }}</button>{% endif %}</div>
 </form>
 {% if preview %}
 <div class="course-table"><table><thead><tr><th>学号</th><th>缺考</th>
@@ -39,5 +44,8 @@
   {% for score in row.scores %}<td>{{ '%g'|format(score) if score is not none else '—' }}</td>{% endfor %}
   <td>{{ '%g'|format(row.total) if row.total is not none else '—' }}</td></tr>{% endfor %}
 </tbody></table></div>{% endif %}
-{% else %}<p class="card">这份试卷没有该班的参加学生。</p>{% endif %}
+</details>
+{% else %}<p class="card">{{ 'No students from this class are on this quiz.' if EN else '这份试卷没有该班的参加学生。' }}</p>
+  <a class="link" href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=class_code, template='csv') }}">{{ 'Download marks CSV' if EN else '下载录分 CSV' }}</a>
+{% endif %}
 {% endblock %}

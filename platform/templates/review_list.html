@@ -2,10 +2,11 @@
 {% block title %}{{ 'Mistakes & review' if EN else '错题与复盘' }} · Math for AI{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset_url('learning.css') }}">
+<link rel="stylesheet" href="{{ asset_url('student-focus.css') }}">
 {% endblock %}
 {% block body %}
 {% import "_study.html" as study with context %}
-<div class="review-page" data-lang="{{ LANG }}">
+<div class="review-page student-review-list" data-lang="{{ LANG }}">
   <header class="review-head">
     <div>
       <h1>{{ 'Mistakes & review' if EN else '错题与复盘' }}</h1>
@@ -14,7 +15,6 @@
     <p class="rv-lang"><a href="{{ switch_url }}">{{ switch_label }}</a></p>
     {% endif %}
   </header>
-  {% if status in ('open','all','passed') %}{{ study.notebook(plan) }}{% endif %}
 
   <nav class="review-tabs" aria-label="{{ 'Review filters' if EN else '复盘筛选' }}">
     {% for tab, zh, en in [('open','待订正','Needs correction'),('all','全部','All'),('passed','已通过','Passed'),('bookmark','收藏','Bookmarked'),('review','待复核','Needs review')] %}
@@ -25,26 +25,36 @@
     {% endfor %}
   </nav>
 
-  <form class="review-filters" method="get" action="{{ url_for('student_review_list') }}">
-    <input type="hidden" name="status" value="{{ status }}">
-    {% if lang_override %}<input type="hidden" name="lang" value="{{ lang_override }}">{% endif %}
-    <label>{{ 'Source' if EN else '来源' }}
-      <select name="source">
-        <option value=""{% if not source %} selected{% endif %}>{{ 'All' if EN else '全部' }}</option>
-        <option value="assignment"{% if source == 'assignment' %} selected{% endif %}>{{ 'Assignment' if EN else '作业' }}</option>
-        <option value="practice"{% if source == 'practice' %} selected{% endif %}>{{ 'Practice' if EN else '练习' }}</option>
-      </select>
-    </label>
-    <label>{{ 'Chapter' if EN else '章节' }}
-      <select name="chapter">
-        <option value=""{% if not chapter %} selected{% endif %}>{{ 'All' if EN else '全部' }}</option>
-        {% for c in site_chapters %}
-        <option value="{{ c.code }}"{% if chapter == c.code %} selected{% endif %}>{{ c.code }} · {{ chapter_names[c.code].en if EN else chapter_names[c.code].cn }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <button type="submit">{{ 'Filter' if EN else '筛选' }}</button>
-  </form>
+  <details class="student-review-filters">
+    <summary>{{ 'Filter by source or chapter' if EN else '按来源或章节筛选' }}{% if source %} · {{ source_labels[source][1 if EN else 0] }}{% endif %}{% if chapter %} · {{ chapter }}{% endif %}</summary>
+    <form class="review-filters" method="get" action="{{ url_for('student_review_list') }}">
+      <input type="hidden" name="status" value="{{ status }}">
+      {% if lang_override %}<input type="hidden" name="lang" value="{{ lang_override }}">{% endif %}
+      <label>{{ 'Source' if EN else '来源' }}
+        <select name="source">
+          <option value=""{% if not source %} selected{% endif %}>{{ 'All' if EN else '全部' }}</option>
+          <option value="assignment"{% if source == 'assignment' %} selected{% endif %}>{{ 'Assignment' if EN else '作业' }}</option>
+          <option value="practice"{% if source == 'practice' %} selected{% endif %}>{{ 'Practice' if EN else '练习' }}</option>
+        </select>
+      </label>
+      <label>{{ 'Chapter' if EN else '章节' }}
+        <select name="chapter">
+          <option value=""{% if not chapter %} selected{% endif %}>{{ 'All' if EN else '全部' }}</option>
+          {% for c in site_chapters %}
+          <option value="{{ c.code }}"{% if chapter == c.code %} selected{% endif %}>{{ c.code }} · {{ chapter_names[c.code].en if EN else chapter_names[c.code].cn }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">{{ 'Filter' if EN else '筛选' }}</button>
+    </form>
+  </details>
+
+  {% if status in ('open','all','passed') and (plan.priorities or plan.changes) %}
+  <details class="student-review-plan">
+    <summary>{% if plan.priorities %}{{ 'Suggested step' if EN else '建议先看' }} · {{ plan.priorities[0].action }}{% else %}{{ 'Recent progress' if EN else '近期变化' }}{% endif %}</summary>
+    {{ study.notebook(plan) }}
+  </details>
+  {% endif %}
 
   {% if rows %}
   <div class="review-list">

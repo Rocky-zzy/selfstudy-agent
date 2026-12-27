@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Paper Grading' if EN else '纸卷批改' }} · Math for AI{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('paper.css') }}">{% endblock %}
+{% block body_class %} class="pg-body"{% endblock %}
+{% block body %}
+<div class="pg-home" data-paper-private>
+  <header class="pg-home-head">
+    <div><p class="pg-kicker"></p>
+      <h1>{{ 'Paper Grading' if EN else '纸卷批改' }}</h1>
+      <p class="pg-muted"></p>
+    </div>
+    <div class="pg-actions">
+      <a class="pg-link pg-usage-link" href="{{ url_for('paper.usage') }}">{{ 'Usage & budget' if EN else '用量与预算' }}</a>
+      <button class="btn primary" id="pg-create">{{ '+ New assessment' if EN else '＋ 新建考试' }}</button>
+    </div>
+  </header>
+  {% set labels = {'draft': ('Draft','草稿'), 'processing': ('Processing','处理中'), 'review': ('Reviewing','复核中'), 'final': ('Finalized','已确认'), 'ready': ('Ready for scans','待扫描'), 'trial': ('Trial','试批'), 'paused':('Paused','已暂停'), 'failed':('Needs attention','待处理')} %}
+  {% set kinds = {'quiz':('Quiz','小测'),'midterm':('Midterm','期中考试'),'final':('Final','期末考试'),'other':('Other','其他')} %}
+  {% set steps = {
+    'tasks': ('tasks','View tasks','查看任务'), 'questions': ('questions','Prepare rubric','编辑评分表'),
+    'scans': ('scans','Upload scans','上传扫描卷'), 'identity': ('scans','Match students','核对身份'),
+    'transcription': ('review?filter=recognition','Check handwriting','校对转写'),
+    'trial': ('trial','Grading runs','试批与重批'), 'review': ('review?filter=review','Review flags','处理疑点'),
+    'confirm': ('review?filter=unconfirmed','Confirm marks','确认评分'), 'results': ('results','View results','查看成绩')
+  } %}
+  {% if items %}
+  <div class="pg-table-wrap"><table class="pg-table pg-index-table">
+    <thead><tr>{% for label in ([ 'Assessment','Students','Recognition','Grading','Review','Status','Actions' ] if EN else ['考试','学生','识别','批改','待核','状态','操作']) %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for a in items %}
+      {% set link=url_for('paper.workspace',aid=a.id) %}
+      {% set next_step=steps[a.step] %}
+      <tr>
+        <th scope="row"><a href="{{ link }}">{{ a.title }}</a>
+          <small>{{ kinds[a.kind][0 if EN else 1] }} · {{ a.day }} · {{ a.classes|join(', ') }}</small></th>
+        <td><span class="pg-cell-title">{{ 'Students' if EN else '学生' }}</span>{{ a.count }}</td>
+        {% for n in [a.recognized,a.graded] %}<td><span class="pg-cell-title">{{ ('Read' if EN else '识别') if loop.first else ('Graded' if EN else '批改') }}</span><span>{{ n }} / {{ a.count }}</span><progress max="{{ [1,a.count]|max }}" value="{{ n }}"></progress></td>{% endfor %}
+        <td><span class="pg-cell-title">{{ 'Review' if EN else '待核' }}</span>{% if a.review %}<a class="pg-warn" href="{{ link }}#{{ next_step[0] if a.step in ('identity','transcription') else 'review?filter=review' }}">{{ a.review }}</a>{% else %}—{% endif %}</td>
+        <td><span class="pg-status pg-{{ a.status }}">{{ labels[a.status][0 if EN else 1] }}</span></td>
+        <td><a class="pg-link pg-next-step" href="{{ link }}#{{ next_step[0] }}">{{ next_step[1 if EN else 2] }} →</a>
+          {% if a.archive_id %}<a class="pg-small pg-link" href="{{ url_for('paper.export',aid=a.id,fmt='xlsx') }}">{{ 'Export' if EN else '导出' }}</a>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody></table>
+  </div>
+  {% else %}
+  <div class="pg-empty pg-first">
+    <svg viewBox="0 0 106 87" width="106" height="87" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 12 61 5 71 74 23 81Z M29 9 30 18 47 16 46 7 M26 32 56 28 M28 41 50 38 M29 50 45 48"/><path d="m46 65 7-14L85 15l7 6-32 36Z M81 20l6 6 M53 51l7 6" stroke="var(--plum)"/><path d="m70 55 7 7 17-20" stroke="var(--accent)" stroke-width="2.5"/></g></svg>
+    <h2>{{ 'Your first assessment' if EN else '创建第一场考试' }}</h2>
+    <p>{{ 'Start with a class roster and the marking key. Upload the class PDF when the rubric is ready.' if EN else '先选班级并录入试题和答案，确认采分点后上传全班扫描卷。' }}</p>
+    <a class="pg-link" href="{{ url_for('course.roster') }}">{{ 'Manage class rosters' if EN else '管理班级名单' }} →</a>
+  </div>
+  {% endif %}
+  <p class="pg-note">{{ 'Only you can open these scans. Students see their own total only after you publish.' if EN else '原卷仅本场考试的创建教师可见。学生仅在发布后看到本人总分。' }}</p>
+  <dialog class="pg-dialog" id="pg-create-dialog" aria-labelledby="pg-new-title">
+    <form id="pg-new" class="pg-form" autocomplete="off">
+      <div class="pg-row"><h2 id="pg-new-title">{{ 'New assessment' if EN else '新建考试' }}</h2><button class="pg-close" type="button" aria-label="{{ 'Close' if EN else '关闭' }}">×</button></div>
+      <label>{{ 'Assessment name' if EN else '考试名称' }}<input name="title" required maxlength="120" autofocus placeholder="{{ 'e.g. Midterm examination' if EN else '例如，期中考试' }}"></label>
+      <div class="pg-pair">
+        <label>{{ 'Type' if EN else '类型' }}<select name="kind">{% for key,caption in kinds.items() %}<option value="{{ key }}">{{ caption[0 if EN else 1] }}</option>{% endfor %}</select></label>
+        <label>{{ 'Date' if EN else '考试日期' }}<input type="date" name="day" required value="{{ today }}"></label>
+      </div>
+      <label>{{ 'Maximum points' if EN else '试卷满分' }}<input type="number" name="total" min="0.0001" max="100000" step="any" required value="100"></label>
+      <fieldset><legend>{{ 'Participating classes' if EN else '参加班级' }}</legend>
+        <div class="pg-actions">{% for code in classes %}<label class="pg-inline"><input type="checkbox" name="classes" value="{{ code }}"{% if classes|length==1 %} checked{% endif %}> {{ code }}</label>{% endfor %}</div>
+        <a class="pg-link pg-small" href="{{ url_for('course.roster') }}">{{ 'Import a class roster' if EN else '导入班级名单' }} →</a>
+      </fieldset>
+      <div role="alert"></div>
+      <button type="submit" class="btn primary"{% if not classes %} disabled{% endif %}>{{ 'Create and add questions' if EN else '创建并添加试题' }} →</button>
+    </form>
+  </dialog>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ asset_url('paper-index.js','zh') }}" defer></script>{% endblock %}

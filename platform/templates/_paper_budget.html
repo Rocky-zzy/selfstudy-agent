@@ -1,0 +1,99 @@
+{% macro t(en, zh) -%}{{ en if EN else zh }}{%- endmacro %}
+{% macro field(name,en,zh,value,high,low=0,step=1) -%}
+<label>{{ t(en,zh) }}<input class="pg-field" type="number" name="{{ name }}" value="{{ value }}" min="{{ low }}" max="{{ high }}" step="{{ step }}" required></label>
+{%- endmacro %}
+<section id="pg-usage">
+  <header class="pgu-head">
+    {% if offline %}<p class="pg-kicker">Math for AI　/　{{ t('Paper Grading','纸卷批改') }}</p>{% endif %}
+    {% if not offline %}<a class="pg-back" href="{{ url_for('paper.index') }}" aria-label="{{ t('Back to Paper Grading','返回纸卷批改') }}" title="{{ t('Paper Grading','纸卷批改') }}">←</a>{% endif %}
+    <h1>{{ t('Semester budget','学期用量预算') if offline else t('Usage & budget','用量与预算') }}</h1>
+    {% if not offline %}
+    <nav class="pg-tabs" aria-label="{{ t('Usage views','用量视图') }}">
+      <a href="#plan" aria-current="page">{{ t('Semester budget','学期预算') }}</a>
+      <a href="#actual">{{ t('Recorded usage','实际用量') }}</a>
+    </nav>
+    {% endif %}
+  </header>
+  <section id="pgu-plan">
+    <form id="pgu-fields" novalidate>
+      <div class="pgu-inputs">
+        {{ field('students','Students','学生人数',200,10000,1) }}
+        {{ field('quizzes','Quizzes','周测次数',12,100) }}
+        {{ field('finals','Finals','期末次数',1,20) }}
+        {{ field('factor','Budget multiplier','预算倍数',1.5,10,1,0.01) }}
+        <button type="reset" class="pg-link">{{ t('Reset','恢复默认') }}</button>
+      </div>
+      <details class="pgu-advanced">
+        <summary>{{ t('Paper length & marking units','调整页数与题量') }}<span id="pgu-design"></span></summary>
+        <div class="pgu-inputs">
+          {{ field('quizPages','Pages per quiz','周测页数',2,100,1) }}
+          {{ field('quizItems','Items per quiz','周测平均题数',3,200,0.1,0.1) }}
+          {{ field('examPages','Pages per final','期末总页数',11,200,1) }}
+          {{ field('dense','Dense pages in final','其中密集计算页',6,200) }}
+          {{ field('short','True/false + short','判断与短答题数',15,300) }}
+          {{ field('long','Long answers','长答题数',6,200) }}
+          {{ field('localTF','Local T/F cells','其中本地判断格',0,20) }}
+        </div>
+        <p>{{ t('Count items graded separately. Set local T/F to 0 for a conservative estimate. For a dedicated ruled table, enter 4–20 cells to exclude one page and those items from API usage.','按分开评分的作答计题数。本地判断格默认填 0，保守估算全部走接口。若期末有一张独立判断表，填入 4 至 20 格，扣除一页识别及对应判分用量。') }}</p>
+      </details>
+      <p id="pgu-error" role="alert" hidden></p>
+    </form>
+    <div id="pgu-estimate">
+      <div class="pgu-hero" aria-live="polite" aria-atomic="true">
+        <div><h2>{{ t('Planned allowance','建议预留') }}</h2><strong id="pgu-total"></strong> <span>tokens</span><p id="pgu-equation"></p></div>
+        <div class="pgu-cost"><h2>{{ t('Estimated API cost · CNY','预计接口费用') }}</h2><p>{{ t('Off-peak','全在空闲时段') }} <strong id="pgu-off"></strong></p><p>{{ t('Peak','全在高峰时段') }} <strong id="pgu-peak"></strong></p></div>
+      </div>
+      <div class="pg-row pgu-title">
+        <h2>{{ t('Where the tokens go','用量构成') }}</h2>
+        <button class="pg-link" id="pgu-export">{{ t('Download CSV','导出预算 CSV') }}</button>
+      </div>
+      <div class="pg-table-wrap">
+        <table class="pg-table pgu-table" aria-label="{{ t('Plan by paper type','按考试类型统计用量') }}">
+          <thead><tr>{% for s in (['Assessment','Papers','Tokens / paper','Base tokens','Budget tokens'] if EN else ['考试类型','份数','每份 token','基础 token','预留后 token']) %}<th scope="col">{{ s }}</th>{% endfor %}</tr></thead>
+          <tbody id="pgu-totals"></tbody>
+        </table>
+      </div>
+      <div id="pgu-bar" aria-hidden="true"></div><div id="pgu-legend"></div>
+      <p id="pgu-message"></p>
+      <details class="pgu-more">
+        <summary>{{ t('How this estimate was calculated','查看测算依据和计价方式') }}</summary>
+        <p>{{ t('Two trials used 44,882 and 47,629 tokens. Reading estimates use 5 new quizzes and 5 dense final pages across both trials. Grading and verification use the first trial’s complete set. We exclude the image probe and do not count blocked answers as costing zero.','两轮实测用量分别为 44,882 和 47,629 token。周测按新测的 5 份卷估算，每 10 页含 5 次局部复读和 2 次逐行核对。期末密集页采用两轮 5 个样本。判分和独立核验按首轮完整批改记录估算，剔除单次试读，避免把被拦截的作答当成零成本。') }}</p>
+        <div class="pg-table-wrap">
+          <table class="pg-table pgu-table" aria-label="{{ t('Measured inputs','实测依据') }}">
+            <thead><tr>{% for s in (['Measured stage','Units','Input','Output','Tokens / unit'] if EN else ['实测环节','样本单位','输入','输出','每单位 token']) %}<th scope="col">{{ s }}</th>{% endfor %}</tr></thead>
+            <tbody id="pgu-units"></tbody>
+          </table>
+        </div>
+        <p>{{ t('All 866 historical quiz scans had two pages. Ten answer keys averaged 2.7 top-level questions or 3.8 separately marked items. The measured quiz had three questions.','历史 866 份周测均为两页。10 套参考答案平均每套有 2.7 道大题，按独立标分拆开为 3.8 道。默认按实测周测的 3 道大题估计。') }}</p>
+        <p>{{ t('The median of 147 final scans was 11 pages. The default treats six pages as dense, one for each long answer. The other pages use the quiz reading rate. The 10 true/false items and 5 short answers use the quiz marking rate. Long answers use the same projection problem sampled on three papers. No full final was measured.','147 份期末扫描的中位数为 11 页。默认每道长答占一页密集计算页，其他页按周测页估算。10 道判断和 5 道短答按周测单题估算，6 道长答按同一投影题的三份作答估算。未实测整份期末。') }}</p>
+        <p>{{ t('The multiplier is applied once. The baseline assumes unchanged trial marks are reused. Extra retries, rubric generation, material import and whole-class regrades are not individually forecast.','预算倍数只乘一次。默认沿用未变更的试批结果。额外重试、生成评分表、材料导入和整班重批未单独建模。') }}</p>
+        <p><a class="pg-link" href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/" target="_blank" rel="noreferrer">{{ t('DeepSeek Flash pricing','DeepSeek Flash 官方计价') }}</a> · 2026-12-27</p>
+        <p>{{ t('Per million tokens, CNY 1 for uncached input and 4 for output off-peak, 2 and 8 at peak. No cache discount assumed. Peak hours are 09:00–12:00 and 14:00–18:00 Beijing time on weekdays excluding Chinese public holidays. Prices may change.','每百万 token 按未命中缓存计。空闲时输入 1 元、输出 4 元，高峰时输入 2 元、输出 8 元。高峰是北京时间周一至周五 09:00–12:00、14:00–18:00，中国法定节假日除外。价格变动以服务商为准。') }}</p>
+      </details>
+    </div>
+  </section>
+  {% if not offline %}
+  <section id="pgu-actual" hidden>
+    <form class="pgu-inputs" id="pgu-period">
+      <label>{{ t('Exam date from','考试起始日') }}<input class="pg-field" type="date" name="start"></label>
+      <label>{{ t('Through','考试截止日') }}<input class="pg-field" type="date" name="end"></label>
+      <button type="reset" class="pg-link">{{ t('All dates','全部日期') }}</button>
+    </form>
+    <p id="pgu-dates" role="alert" hidden></p>
+    <div id="pgu-recorded">
+      <div class="pg-row pgu-title">
+        <h2 id="pgu-count" aria-live="polite"></h2>
+        <button class="pg-link" id="pgu-save">{{ t('Download usage CSV','导出用量 CSV') }}</button>
+      </div>
+      <div class="pg-table-wrap">
+        <table class="pg-table pgu-table" aria-label="{{ t('Recorded model usage','模型用量明细') }}">
+          <thead><tr>{% for s in (['Assessment','Model / stage','Calls','Input','Cached input','Output','Total'] if EN else ['考试','模型与环节','请求数','输入','其中缓存命中','输出','合计']) %}<th scope="col">{{ s }}</th>{% endfor %}</tr></thead>
+          <tbody id="pgu-rows"></tbody>
+        </table>
+      </div>
+      <p id="pgu-unreported"></p>
+      <p class="pg-note">{{ t('Only your assessments with recorded calls appear here. Dates refer to assessments. Retries and regrades are included. Cached input is part of input. The provider invoice is authoritative.','仅列出本人创建且有调用记录的考试。按考试日期筛选，包含重试与重批。命中缓存的输入已计入输入总量。费用以服务商账单为准。') }}</p>
+    </div>
+  </section>
+  {% endif %}
+</section>

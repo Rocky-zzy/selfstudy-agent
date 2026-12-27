@@ -1,11 +1,13 @@
 {% extends "course_base.html" %}
 {% block title %}布置与管理作业{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
-<p class="crumbs"><a href="{{ url_for('library.index') }}">教师题库</a></p>
-<h1>布置与管理作业</h1>
+<header class="author-heading">
+  <h1>布置与管理作业</h1>
+  <a class="author-back" href="{{ url_for('library.index') }}">← 教师题库</a>
+</header>
 {% if error %}<p class="course-error" role="alert">{{ error }}</p>{% endif %}
 <form method="post" class="card course-section course-form" data-publish-homework>
-  <h2>发布线上作业</h2>
   <label>作业名称 <input name="title" required maxlength="100" value="{{ request.form.get('title','') }}"></label>
   <fieldset><legend>参与班级</legend>{% for code in classes %}<label><input type="checkbox" name="classes" value="{{ code }}"{% if code in request.form.getlist('classes') %} checked{% endif %}> {{ code }}</label>
   {% else %}<a href="{{ url_for('course.roster') }}">先导入班级名单</a>{% endfor %}</fieldset>

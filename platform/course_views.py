@@ -47,14 +47,15 @@ def _filters():
 @bp.get("/scores")
 def overview():
     class_code, assessment_id = _filters()
-    data = grades.records(class_code, assessment_id)
+    data = grades.records(class_code, assessment_id, paper_owner=session["teacher_id"])
     if assessment_id and not data["assessments"]:
         abort(404)
     lookup = {(r["student_id"], r["assessment_id"]): r for r in data["totals"]}
     returns = (r for r in data["review_rows"] if (not class_code or r["class_code"] == class_code)
                and (not assessment_id or r["assignment_id"] == assessment_id))
     return render_template("course_scores.html", data=data, classes=course.classes(), class_code=class_code,
-                           assessment_id=assessment_id, lookup=lookup, reviews=list(returns), status=grades.STATUS)
+                           assessment_id=assessment_id, lookup=lookup, reviews=list(returns), status=grades.STATUS,
+                           kinds=grades.ASSESSMENT_KINDS)
 
 
 @bp.get("/scores/evidence")
@@ -85,13 +86,14 @@ def evidence():
 @bp.get("/scores/student/<student_id>")
 def student(student_id):
     class_code, _ = _filters()
-    data = grades.records(class_code, student_id=student_id)
+    data = grades.records(class_code, student_id=student_id, paper_owner=session["teacher_id"])
     if not data["students"]:
         abort(404)
     totals = {r["assessment_id"]: r for r in data["totals"]}
     assessments = [a for a in data["assessments"] if a["id"] in totals]
     return render_template("course_student.html", student=data["students"][0], class_code=class_code,
-                           assessments=assessments, totals=totals, details=data["details"], status=grades.STATUS)
+                           assessments=assessments, totals=totals, details=data["details"], status=grades.STATUS,
+                           kinds=grades.ASSESSMENT_KINDS)
 
 
 @bp.route("/scores/assignment/<aid>/review/<sid>", methods=["GET", "POST"])
@@ -129,7 +131,7 @@ def assignment_review(aid, sid):
 @bp.get("/scores/assessment/<assessment_id>")
 def assessment(assessment_id):
     class_code, _ = _filters()
-    data = grades.records(class_code, assessment_id)
+    data = grades.records(class_code, assessment_id, paper_owner=session["teacher_id"])
     if not data["assessments"]:
         abort(404)
     current = data["assessments"][0]
@@ -149,7 +151,7 @@ def assessment(assessment_id):
         rows = [r for r in rows if r["rate"] is not None and _band(r["rate"]) == int(choice)]
     return render_template("course_assessment.html", current=current, rows=rows, status=grades.STATUS,
                            class_code=class_code, classes=course.classes(), items=items, selected=raw, band=choice,
-                           chart=chart, summary=summary)
+                           chart=chart, summary=summary, kinds=grades.ASSESSMENT_KINDS)
 
 
 def _band(rate):
@@ -180,7 +182,7 @@ def export(format):
     class_code, assessment_id = _filters()
     if format not in ("xlsx", "zip"):
         abort(404)
-    data = grades.records(class_code, assessment_id)
+    data = grades.records(class_code, assessment_id, paper_owner=session["teacher_id"])
     if assessment_id and not data["assessments"]:
         abort(404)
     result = grades.workbook(data) if format == "xlsx" else grades.analysis_zip(data)

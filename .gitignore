@@ -107,3 +107,4 @@ data/proof_audit/
 
 # Process artifacts for the 2026-11 review (keep on disk, not in git)
 /work/
+/data/paper-private/

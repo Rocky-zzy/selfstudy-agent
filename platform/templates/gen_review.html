@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}人审 · {{ q.title }}{% endblock %}
 {% block head %}
+<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">
 <style>
 .rv-wrap{max-width:1080px;margin:0 auto;padding:26px 20px 80px}
 .rv-wrap h1{font-family:var(--serif);font-size:26px;margin:6px 0 4px}
@@ -25,9 +26,24 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--paper);padding:1p
 </style>
 {% endblock %}
 {% block body %}
-<div class="rv-wrap">
-  <a href="{{ url_for('gen_review_list') }}" class="muted small">← 全部产物</a>
-  <h1>{{ q.title }}</h1>
+<div class="rv-wrap author-review">
+  <header class="author-heading">
+    <h1>{{ q.title }}</h1>
+    <a class="author-back" href="{{ url_for('gen_review_list') }}">← {{ 'Authoring review' if EN else '出题审核' }}</a>
+  </header>
+  {% if vm.review.status or vm.imported.qid %}
+  <p class="muted small author-review-status">
+    {% if vm.review.status %}
+      当前状态：
+      {% if vm.review.status == 'approved' %}<b>已通过</b>{% else %}<b>已打回</b>{% endif %}
+    {% endif %}
+    {% if vm.imported.qid %}
+      · 已入库：<a href="{{ url_for('question', qid=vm.imported.qid) }}">{{ vm.imported.qid }}</a>
+    {% endif %}
+  </p>
+  {% endif %}
+  <details class="author-inline-details author-review-checks"{% if not vm.machine_ok %} open{% endif %}>
+    <summary>{{ 'Generation brief and automated checks' if EN else '生成要求与自动检查' }}</summary>
   <p class="muted small">老师想要：{{ vm.input.intent }}</p>
   {% if vm.nearest %}
   <p class="muted small">与题库最像：<b>{{ vm.nearest.code }}</b>《{{ vm.nearest.title }}》·
@@ -38,14 +54,8 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--paper);padding:1p
     {% for name, ok, detail in vm.gates %}
       <span class="pill {{ 'ok' if ok else 'bad' }}">{{ name }} {{ '✓' if ok else '✗' }}</span>
     {% endfor %}
-    {% if vm.review.status %}
-      · 当前状态：
-      {% if vm.review.status == 'approved' %}<b>已通过</b>{% else %}<b>已打回</b>{% endif %}
-    {% endif %}
-    {% if vm.imported.qid %}
-      · 已入库：<a href="{{ url_for('question', qid=vm.imported.qid) }}">{{ vm.imported.qid }}</a>
-    {% endif %}
   </p>
+  </details>
 
   <div class="card">
     <h2>题面</h2>
@@ -103,7 +113,7 @@ code{font-family:var(--mono);font-size:12.5px;background:var(--paper);padding:1p
   <div class="card">
     <h2>人审清单<span class="hint">正确性由机器管；这里只判断"合不合适、有没有意义"</span></h2>
     <label><input type="checkbox" data-q="1"> 1. 考的是我们想考的那个知识点，不是换个壳的算术题。</label>
-    <label><input type="checkbox" data-q="2"> 2. 和题库已有的题不重复（情境、数据、设问都不同——看上面那行"与题库最像"）。</label>
+    <label><input type="checkbox" data-q="2"> {{ '2. The setting, data, and questions differ from existing bank entries. Check for similar questions under Generation brief and automated checks.' if EN else '2. 情境、数据与设问和题库已有题目有区别。相似题目见「生成要求与自动检查」。' }}</label>
     <label><input type="checkbox" data-q="3"> 3. 难度合适（basic）：学生做得出来，又不能一次抄到。</label>
     <label><input type="checkbox" data-q="4"> 4. 三步校验有意义：学生做它真能发现自己错在哪，不是走个过场。</label>
     <label><input type="checkbox" data-q="5"> 5. 值得占用学生的一次作业。</label>

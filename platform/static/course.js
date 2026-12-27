@@ -8,6 +8,7 @@
     download.click();
   }
   const form = document.querySelector("[data-paper-builder]");
+  const english = document.documentElement.lang === "en";
   if (form) {
     const rows = new Map(Array.from(form.querySelectorAll("[data-question]"), row => [row.dataset.question, row]));
     const sources = new Map();
@@ -42,7 +43,11 @@
         const label = document.createElement("span");
         label.textContent = row.dataset.label + " ";
         entry.append(input, label);
-        for (const [symbol, shift, name] of [["↑", -1, "上移"], ["↓", 1, "下移"], ["×", 0, "移除"]]) {
+        for (const [symbol, shift, name] of [
+          ["↑", -1, english ? "Move up" : "上移"],
+          ["↓", 1, english ? "Move down" : "下移"],
+          ["×", 0, english ? "Remove" : "移除"],
+        ]) {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "btn ghost";
@@ -70,7 +75,8 @@
         if (sources.has(id)) entry.append(sources.get(id));
         order.append(entry);
       });
-      total.textContent = chosen.length + " 题 · " + Number(points.toFixed(2)) + " 分";
+      const questionCount = english ? (chosen.length === 1 ? " question" : " questions") : " 题";
+      total.textContent = chosen.length + questionCount + " · " + Number(points.toFixed(2)) + (english ? " pts" : " 分");
       submit.disabled = !chosen.length || chosen.length > 30;
     };
     for (const [id, row] of rows) {
@@ -178,19 +184,32 @@
       }
       const v = y(paired ? record.y : record.rate);
       if (!paired && previous) stroke(previous[0], previous[1], h, v, blue);
-      ctx.fillStyle = !paired && record.kind === "quiz" ? plum : blue;
-      if (!paired && record.kind === "quiz") ctx.fillRect(h - 4, v - 4, 8, 8);
-      else {
+      const kind = paired ? "pair" : record.kind;
+      ctx.fillStyle = ["quiz", "midterm", "final", "other"].includes(kind) ? plum : blue;
+      if (kind === "quiz") ctx.fillRect(h - 4, v - 4, 8, 8);
+      else if (kind === "midterm" || kind === "final") {
+        ctx.beginPath();
+        ctx.moveTo(h, v - 5);
+        ctx.lineTo(h + 5, kind === "midterm" ? v + 4 : v);
+        if (kind === "final") ctx.lineTo(h, v + 5);
+        ctx.lineTo(h - 5, kind === "midterm" ? v + 4 : v);
+        ctx.closePath();
+        ctx.fill();
+      } else {
         ctx.beginPath();
         ctx.arc(h, v, 4.5, 0, Math.PI * 2);
-        ctx.fill();
+        if (kind === "other") {
+          ctx.strokeStyle = plum;
+          ctx.stroke();
+        } else ctx.fill();
       }
       points.push({h, v, record});
       previous = [h, v];
     });
     if (paired) {
       ctx.fillStyle = ink;
-      ctx.fillText("父题内容得分率", width / 2 - 42, height - 4);
+      ctx.textAlign = "center";
+      ctx.fillText(english ? "Parent question score (%)" : "父题内容得分率", width / 2, height - 4);
     }
   }
   const hit = event => points.find(({h, v}) => Math.hypot(h - event.offsetX, v - event.offsetY) < 10);

@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block title %}出题审核{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
-<div class="rv-wrap">
+<div class="rv-wrap author-review">
   <style>
   .rv-wrap{max-width:1080px;margin:0 auto;padding:26px 20px 80px}
   .pill{font-size:12px;border:1px solid var(--line-2);border-radius:999px;padding:1px 9px;color:var(--muted);white-space:nowrap}
   .pill.ok{color:var(--ok);border-color:var(--ok-line)}.pill.bad{color:var(--danger);border-color:var(--danger-line)}
   </style>
-  <h1>出题审核</h1>
-  <p class="muted small">这里只列已经通过自动检查的草稿。点标题可以先看题面和标准解答，满意再入库。</p>
+  <header class="author-heading"><h1>出题审核</h1></header>
   {% if not items %}
     <div class="empty muted">暂时没有待审的草稿。</div>
   {% else %}

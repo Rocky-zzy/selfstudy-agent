@@ -1,0 +1,6 @@
+# Optional local paper readers, in addition to the main platform runtime.
+# Reuse an existing cv2 provider instead of installing a second OpenCV variant.
+numpy>=1.24
+opencv-python-headless>=4.8
+onnxruntime>=1.17
+tokenizers>=0.19

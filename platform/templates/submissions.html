@@ -3,10 +3,10 @@
 {% block head %}
 <style>
 .sub-wrap{max-width:1240px;margin:0 auto;padding:8px 0 30px}
-.sub-head-top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.sub-head h1{font-family:var(--serif);font-size:clamp(26px,3vw,38px);margin:6px 0 8px}
-.sub-head .meta{color:var(--muted);font-size:13px;margin-bottom:14px}
-.sub-actions{display:flex;align-items:center;gap:9px 16px;flex-wrap:wrap;max-width:100%}
+.sub-head-top{display:flex;align-items:baseline;justify-content:space-between;gap:6px 18px;flex-wrap:wrap;margin-bottom:8px}
+.sub-head h1{font-family:var(--serif);font-size:clamp(26px,3vw,38px);margin:4px 0;overflow-wrap:anywhere}
+.sub-head .eyebrow{margin:0}
+.sub-actions{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;max-width:100%}
 .sub-actions .btn{white-space:normal}
 .sub-actions .btn:not(.primary){border-color:transparent;background:transparent;padding-inline:0;color:var(--accent)}
 .sub-actions .btn:not(.primary):is(:hover,:focus-visible){text-decoration:underline}
@@ -15,8 +15,6 @@
 .tabs a.on{color:var(--accent);box-shadow:0 2px var(--accent);font-weight:600}
 .tabs a:hover{text-decoration:underline;text-underline-offset:3px}
 .tabs .n{margin-left:6px;font:13px var(--mono)}
-.tabs .filter-label{font-size:12.5px;align-self:center}
-.tabs a.btn{padding:6px 12px;color:var(--on-accent)}
 .sub-table{font-size:13.5px}
 .sub-table th{font-size:12px;white-space:nowrap}
 .sub-table td{vertical-align:middle}
@@ -38,7 +36,10 @@ a.rowlink{color:var(--accent)}
 .sub-search{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 .sub-search input{max-width:170px;font:inherit;padding:6px 10px;background:var(--field);border:1px solid var(--line-2);border-radius:var(--radius-small)}
 .sub-table .num{white-space:nowrap}
-.sub-head .meta{margin-top:16px}
+.sub-more summary,.sub-filters summary{cursor:pointer;color:var(--accent)}
+.sub-more[open]{flex-basis:100%}
+.sub-more .sub-actions,.sub-filters .sub-search{padding-block-start:6px}
+.sub-filters,.sub-queue-next{margin-block:0 8px}
 </style>
 {% endblock %}
 {% block body %}
@@ -52,44 +53,45 @@ a.rowlink{color:var(--accent)}
       <div class="sub-actions" role="group" aria-label="{% if EN %}Page actions{% else %}页面操作{% endif %}">
         <a class="btn small primary" href="{{ url_for('course.evidence',assessment=p.id) }}">{{ 'Learning evidence' if EN else '学情分析' }}</a>
         <a class="btn small" href="{{ url_for('course.assessment',assessment_id=p.id) }}">{{ 'Final scores & review' if EN else '最终成绩与整卷复核' }}</a>
-        {% if has_interactive %}<button class="btn small" id="btnReviewAll"
-          data-queuing="{% if EN %}Queuing…{% else %}入队中…{% endif %}"
-          data-queued-prefix="{% if EN %}Queued {% else %}已入队 {% endif %}"
-          data-queued-mid="{% if EN %} and skipped {% else %} 份，跳过 {% endif %}"
-          data-failed="{% if EN %}Failed, retry{% else %}失败，重试{% endif %}">{% if EN %}Retry missing grades{% else %}补判未完成或失败的作答{% endif %}</button>{% endif %}
-        <a class="btn small" href="{{ url_for('export_scores', aid=p.id) }}">{% if EN %}Question scores CSV{% else %}导出成绩 CSV{% endif %}</a>
-        <a class="btn small" href="{{ url_for('export_dataset') }}">{% if EN %}Export research dataset (zip){% else %}导出分析数据集（zip）{% endif %}</a>
+        <details class="sub-more">
+          <summary>{{ 'Retry or export' if EN else '补判与导出' }}</summary>
+          <div class="sub-actions">
+            {% if has_interactive %}<button class="btn small" id="btnReviewAll"
+              data-queuing="{% if EN %}Queuing…{% else %}入队中…{% endif %}"
+              data-queued-prefix="{% if EN %}Queued {% else %}已入队 {% endif %}"
+              data-queued-mid="{% if EN %} and skipped {% else %} 份，跳过 {% endif %}"
+              data-failed="{% if EN %}Failed, retry{% else %}失败，重试{% endif %}">{% if EN %}Retry missing grades{% else %}补判未完成或失败的作答{% endif %}</button>{% endif %}
+            <a class="btn small" href="{{ url_for('export_scores', aid=p.id) }}">{% if EN %}Question scores CSV{% else %}导出成绩 CSV{% endif %}</a>
+            <a class="btn small" href="{{ url_for('export_dataset') }}">{% if EN %}Export research dataset (zip){% else %}导出分析数据集（zip）{% endif %}</a>
+          </div>
+        </details>
       </div>
     </div>
-    <div class="meta">
-      {% if EN %}Total {{ n_total }} attempts · {{ n_submitted }} submitted ·
-      {{ counts.todo_ai }} awaiting AI · {{ counts.todo_review }} awaiting review ·
-      {{ counts.todo_interaction }} awaiting interaction{% else %}共 {{ n_total }} 次作答 · {{ n_submitted }} 次已提交 ·
-      待 AI 判 {{ counts.todo_ai }} · 待复核 {{ counts.todo_review }} · 待批交互 {{ counts.todo_interaction }}{% endif %}
-    </div>
-    <form class="sub-search" method="get">
-      <input name="f" type="hidden" value="{{ f }}"><input name="q" type="hidden" value="{{ qcode }}">
-      <input name="student" type="search" value="{{ query }}" aria-label="{{ 'Student ID' if EN else '学号' }}" placeholder="{{ 'Student ID' if EN else '学号' }}">
-      <button class="btn small">{{ 'Find' if EN else '查找' }}</button>
-      {% if query or qcode or f!='all' %}<a class="rowlink" href="{{ url_for('grading_assignment',aid=p.id) }}">{{ 'Reset filters' if EN else '清空筛选' }}</a>{% endif %}
-    </form>
-    <div class="tabs">
+    <nav class="tabs" aria-label="{{ 'Submission status' if EN else '提交状态' }}">
       <a class="{{ 'on' if f=='all' }}" href="?f=all&amp;q={{ qcode|urlencode }}&amp;student={{ query|urlencode }}">{% if EN %}All{% else %}全部{% endif %}<span class="n">{{ counts.all }}</span></a>
       <a class="{{ 'on' if f=='submitted' }}" href="?f=submitted&amp;q={{ qcode|urlencode }}&amp;student={{ query|urlencode }}">{% if EN %}Submitted{% else %}已提交{% endif %}<span class="n">{{ counts.submitted }}</span></a>
       <a class="{{ 'on' if f=='todo_ai' }}" href="?f=todo_ai&amp;q={{ qcode|urlencode }}&amp;student={{ query|urlencode }}">{% if EN %}Awaiting AI{% else %}待 AI 判{% endif %}<span class="n">{{ counts.todo_ai }}</span></a>
       <a class="{{ 'on' if f=='todo_review' }}" href="?f=todo_review&amp;q={{ qcode|urlencode }}&amp;student={{ query|urlencode }}">{% if EN %}Needs review{% else %}待复核{% endif %}<span class="n">{{ counts.todo_review }}</span></a>
       <a class="{{ 'on' if f=='todo_interaction' }}" href="?f=todo_interaction&amp;q={{ qcode|urlencode }}&amp;student={{ query|urlencode }}">{% if EN %}Awaiting interaction{% else %}待批交互{% endif %}<span class="n">{{ counts.todo_interaction }}</span></a>
-    </div>
-    <div class="tabs">
-      <span class="weak filter-label">{% if EN %}By question:{% else %}按题：{% endif %}</span>
-      <a class="{{ 'on' if not qcode }}" href="?f={{ f }}&amp;student={{ query|urlencode }}">{% if EN %}All questions{% else %}全部题{% endif %}</a>
-      {% for c in codes %}
-      <a class="{{ 'on' if qcode==c }}" href="?f={{ f }}&amp;q={{ c|urlencode }}&amp;student={{ query|urlencode }}">{{ c }}</a>
-      {% endfor %}
-      {% if qcode and queue_next %}
-      <a class="btn small primary" href="{{ url_for('submission_detail', aid=queue_next) }}?q={{ qcode }}">{% if EN %}Start grading {{ qcode }} (next pending){% else %}开始批改 {{ qcode }}（下一份待批）{% endif %}</a>
-      {% endif %}
-    </div>
+    </nav>
+    <details class="sub-filters">
+      <summary>{{ 'Filter by question or student ID' if EN else '按题目或学号筛选' }}{% if qcode %} · {{ qcode }}{% endif %}{% if query %} · {{ query }}{% endif %}</summary>
+      <form class="sub-search" method="get">
+        <input name="f" type="hidden" value="{{ f }}"><input name="q" type="hidden" value="{{ qcode }}">
+        <input name="student" type="search" value="{{ query }}" aria-label="{{ 'Student ID' if EN else '学号' }}" placeholder="{{ 'Student ID' if EN else '学号' }}">
+        <button class="btn small">{{ 'Find' if EN else '查找' }}</button>
+        {% if query or qcode or f!='all' %}<a class="rowlink" href="{{ url_for('grading_assignment',aid=p.id) }}">{{ 'Reset filters' if EN else '清空筛选' }}</a>{% endif %}
+      </form>
+      <nav class="tabs" aria-label="{{ 'Filter by question' if EN else '按题目筛选' }}">
+        <a class="{{ 'on' if not qcode }}" href="?f={{ f }}&amp;student={{ query|urlencode }}">{% if EN %}All questions{% else %}全部题{% endif %}</a>
+        {% for c in codes %}
+        <a class="{{ 'on' if qcode==c }}" href="?f={{ f }}&amp;q={{ c|urlencode }}&amp;student={{ query|urlencode }}">{{ c }}</a>
+        {% endfor %}
+      </nav>
+    </details>
+    {% if qcode and queue_next %}
+    <a class="btn small primary sub-queue-next" href="{{ url_for('submission_detail', aid=queue_next) }}?q={{ qcode }}">{% if EN %}Start grading {{ qcode }} (next pending){% else %}开始批改 {{ qcode }}（下一份待批）{% endif %}</a>
+    {% endif %}
   </div>
 
   {% if rows %}

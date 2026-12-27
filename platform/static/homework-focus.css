@@ -1,0 +1,84 @@
+.homework-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  margin-block-end: .85rem;
+}
+.homework-head > div { min-width: 0 }
+.homework-head h1 { margin: 0; overflow-wrap: anywhere }
+.homework-meta { margin: .15rem 0 .3rem; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere }
+.homework-meta a { color: var(--accent) }
+.homework-actions, .homework-submission-meta, .homework-queue-order, .homework-jumps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem .65rem;
+}
+.homework-head .homework-actions { max-width: 100% }
+.homework-tools { position: relative }
+.homework-tools summary { cursor: pointer; color: var(--accent); font-weight: 600; padding-block: .35rem }
+.homework-tool-panel {
+  position: absolute;
+  z-index: 5;
+  inset-inline-start: 0;
+  width: max-content;
+  max-width: min(16rem, 78vw);
+  padding: .3rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-small);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.homework-actions .homework-tool-panel { inset-inline: auto 0 }
+.homework-tool-panel > * { display: block; padding: .5rem .7rem }
+.homework-tool-panel a { color: var(--accent) }
+.homework-tool-panel a:is(:hover, :focus-visible) { background: var(--accent-soft) }
+.homework-compare { gap: .55rem 1.2rem }
+.homework-compare > :first-child { flex: 1 1 23rem }
+.homework-compare > .homework-actions { flex: 0 1 auto }
+.homework-followup .homework-head { padding-block-end: .75rem; margin-block-end: .8rem }
+.homework-followup .homework-head > div { flex: 1 1 22rem }
+.homework-followup .homework-head .homework-meta:last-child { margin: .35rem 0 0 }
+.homework-followup > .prose:first-of-type { margin-block-start: 0 }
+.homework-records .table-scroll { overflow-x: auto }
+.homework-records .records-table { min-width: 40rem }
+.homework-records .records-table th[scope=row] { text-align: start; white-space: nowrap }
+.homework-records .records-table th[scope=row] a { color: var(--accent); text-decoration: underline }
+.homework-detail .homework-submission-head h1 { margin-block-start: 0 }
+.homework-detail .homework-submission-meta { margin-block-end: .45rem }
+.homework-detail .queue { gap: .4rem .85rem; margin-block-end: .65rem }
+.homework-detail .homework-jumps a {
+  color: var(--accent);
+  border: 0;
+  background: transparent;
+  padding-inline: .25rem;
+}
+.homework-detail .homework-jumps a:is(:hover, :focus-visible) { text-decoration: underline }
+.homework-detail .score-summary { padding-block: .75rem }
+.homework-detail .score-summary h2 { display: flex; align-items: baseline; gap: .25rem .65rem }
+.homework-pending { color: var(--muted); font-size: .875rem }
+.homework-pending summary { cursor: pointer; color: var(--accent) }
+.homework-pending ul { margin: .3rem 0 0; padding-inline-start: 1.35rem }
+.homework-detail .notes h3 { margin-bottom: .25rem }
+.homework-detail .homework-answer { padding-block-start: .85rem }
+.homework-detail .homework-answer h2 { margin-block-end: .55rem }
+.grading-index .qcard { padding-block: .85rem; row-gap: .4rem }
+
+@media (max-width: 640px) {
+  .homework-compare > :first-child { flex-basis: 100% }
+  .homework-compare .homework-actions .followup-menu-panel { inset-inline: auto 0 }
+  .homework-compare .homework-actions .homework-tool-panel { inset-inline: 0 auto }
+  .homework-detail .score-summary { gap: .4rem }
+  .homework-detail .scoreline {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .4rem .65rem;
+    align-items: start;
+  }
+  .homework-detail .scoreline .total { grid-column: span 2 }
+  .homework-detail .scoreline .total b { font-size: 1.65rem }
+  .homework-detail .scoreline .cell span { display: block }
+}

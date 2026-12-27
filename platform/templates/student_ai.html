@@ -1,23 +1,22 @@
 {% extends "base.html" %}
 {% block title %}{{ '出题 AI · Math for AI' if is_teacher else '我的 AI · Math for AI' }}{% endblock %}
+{% block head %}{% if not is_teacher %}<link rel="stylesheet" href="{{ asset_url('student-focus.css') }}">{% endif %}{% endblock %}
 {% block body %}
-<div class="ai-page">
+<div class="ai-page{% if not is_teacher %} student-ai-page{% endif %}">
+  {% if is_teacher %}
   <p class="eyebrow">AI 设置</p>
+  {% endif %}
   <h1>{{ '出题 AI' if is_teacher else '我的 AI' }}</h1>
   {% if is_teacher %}
+  <p><a class="link" href="{{ url_for('paper.index') }}">{{ 'Paper Grading' if EN else '纸卷批改' }}</a> · {{ 'Set recognition, grading and verification models in the assessment’s Grading Policy.' if EN else '在考试内的评分规则中选择识别、批改与核验模型。' }}</p>
   <p class="lede">
     平台默认用课程自己的模型。你可以把出题用的 API 换成自己的——出题、复核、修改都用这一份配置；
     生成的题目里只有连接信息是你填的，Key 不会回到浏览器。
   </p>
-  {% else %}
-  <p class="lede">
-    平台默认用课程自己的模型。如果你觉得它不够用，可以把你自己的 API 接进来——
-    助教、出题、批改三个人工智能都用这一份配置。
-  </p>
-  {% endif %}
   <p class="muted small ai-privacy">
     密钥只存在课程服务器上，只用于你自己的请求；导出的研究数据和任何日志都不包含它。
   </p>
+  {% endif %}
 
   {% set init_preset = current.preset_id if current.kind == 'preset' else (providers[0].id if current.kind == 'platform' else '') %}
   {% set init_base = cfg.base_url if cfg.base_url else providers[0].base_url %}
@@ -38,7 +37,7 @@
         {% if current.masked %}<span class="ai-mask">{{ current.masked }}</span>{% endif %}
       {% endif %}
     </div>
-    {% if current.kind != 'platform' %}
+    {% if is_teacher and current.kind != 'platform' %}
     <button class="btn ghost small" type="button" id="btnClearTop">清空，用回平台默认</button>
     {% endif %}
   </div>
@@ -112,11 +111,28 @@
 
     <div class="ai-actions">
       <button class="btn primary" type="button" id="btnSaveTest">保存并测试</button>
+      {% if not is_teacher %}
+      <details class="student-ai-more">
+        <summary>{{ 'More actions' if EN else '更多操作' }}</summary>
+        <div class="ai-actions">
+      {% endif %}
       <button class="btn" type="button" id="btnSave">仅保存</button>
       <button class="btn" type="button" id="btnTest">测试连接</button>
       <button class="btn ghost" type="button" id="btnClear">清空，用回平台默认</button>
+      {% if not is_teacher %}
+        </div>
+      </details>
+      {% endif %}
       <span id="aiMsg" class="muted small" role="status"></span>
     </div>
+
+    {% if not is_teacher %}
+    <details class="student-ai-help">
+      <summary>{{ 'How your configuration is used' if EN else '配置用途与密钥隐私' }}</summary>
+      <p>{{ 'The course model is available by default. Your own API configuration applies to Tutor, question generation and grading.' if EN else '默认可使用课程模型。接入自己的 API 后，助教、出题和批改共用这份配置。' }}</p>
+      <p>{{ 'Your key stays on the course server and is used for your requests only. Logs and research exports exclude it.' if EN else '密钥保存在课程服务器上，仅用于你自己的请求。日志与研究数据导出均不包含密钥。' }}</p>
+    </details>
+    {% endif %}
 
     <details class="ai-advanced" id="aiAdvanced">
       <summary>高级设置（接口地址 / 模型）</summary>

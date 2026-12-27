@@ -1,8 +1,11 @@
 {% extends "course_base.html" %}
 {% block title %}{{ assignment.title }} · 作业复核{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
-<p class="crumbs"><a href="{{ url_for('course.assessment', assessment_id=assignment.id) }}">作业成绩</a></p>
-<h1>{{ assignment.title }} · {{ ui(status.get('audit_' ~ review.status, status.get(review.status))) }}</h1>
+<header class="author-heading">
+  <h1>{{ assignment.title }} · {{ ui(status.get('audit_' ~ review.status, status.get(review.status))) }}</h1>
+  <a class="author-back" href="{{ url_for('course.assessment', assessment_id=assignment.id) }}">← 作业成绩</a>
+</header>
 {% if error %}<p class="course-error" role="alert">{{ error }}</p>{% endif %}
 {% if review.status == 'failed' %}
 <form method="post" class="card course-section">

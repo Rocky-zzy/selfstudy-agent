@@ -1,39 +1,37 @@
 {% extends "base.html" %}
 {% block title %}AI 出题{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
 {% if followup_parent %}
-<section class="gen-head">
+<header class="author-heading">
   <h1>{{ 'Design a Follow-up' if EN else '设计 Follow-up' }}</h1>
-</section>
+</header>
 {% endif %}
 <div id="gen-standard"{% if followup_parent %} hidden{% endif %}>
-<section class="gen-head">
-  <p class="eyebrow">AI 出题</p>
-  <h1>先说清要考什么，<br>再一步一步出。</h1>
-  <p class="lede">{% if EN %}Three steps: statement → anchors → checks. Review each step before moving on. After saving to the bank, generate a paper Follow-up bound to the parent.{% else %}题面、锚点、校验分三步：每一步看着行，才往下走一步；保存入库后，可以接着为它生成一道纸面小测 Follow-up，父子题直接绑定。{% endif %}</p>
-</section>
-
-<div class="gen-model-bar">
-  <span class="muted small">出题模型</span>
-  {% if teacher_ai and teacher_ai.base_url %}
-    <b>{{ teacher_preset.name if teacher_preset else '自定义接口' }}</b>
-    <span class="muted small">{{ teacher_ai.model }}</span>
-  {% else %}
-    <b>平台默认</b><span class="muted small">{{ platform_model }}</span>
-  {% endif %}
-  <a href="{{ url_for('teacher_ai_page') }}">更换 / 接自己的 API →</a>
-</div>
-
-<section class="gen-drafts" id="gen-drafts" hidden>
-  <div class="gen-drafts-head">
-    <div>
-      <p class="eyebrow">{{ 'Continue' if EN else '继续上次' }}</p>
-      <h2>{{ 'Unfinished authoring drafts' if EN else '未完成的出题草稿' }}</h2>
-    </div>
-    <span class="muted small">{{ 'Latest 10 unfinished drafts. Every step is saved on the server.' if EN else '最近 10 份未完成草稿；每一步都已自动存到服务器，离开本页后从这里接着做。' }}</span>
+<header class="author-heading">
+  <h1>{{ 'AI question authoring' if EN else 'AI 出题' }}</h1>
+  <div class="author-actions">
+    <details class="author-disclosure" id="gen-drafts" hidden>
+      <summary>{{ 'Resume a draft' if EN else '继续草稿' }}</summary>
+      <div class="author-panel">
+        <p class="muted small">{{ 'Latest 10 unfinished drafts. Every step is saved on the server.' if EN else '最近 10 份未完成草稿。每一步均自动保存。' }}</p>
+        <div class="gen-draft-list" id="gen-draft-list"></div>
+      </div>
+    </details>
+    <details class="author-disclosure">
+      <summary>{{ 'Model' if EN else '模型' }}</summary>
+      <div class="author-panel">
+        {% if teacher_ai and teacher_ai.base_url %}
+          <b>{{ teacher_preset.name if teacher_preset else '自定义接口' }}</b>
+          <span class="muted small">{{ teacher_ai.model }}</span>
+        {% else %}
+          <b>平台默认</b><span class="muted small">{{ platform_model }}</span>
+        {% endif %}
+        <a href="{{ url_for('teacher_ai_page') }}">更换 / 接自己的 API →</a>
+      </div>
+    </details>
   </div>
-  <div class="gen-draft-list" id="gen-draft-list"></div>
-</section>
+</header>
 
 <div class="gen-layout">
   <form id="gen-form" class="card gen-form">
@@ -190,11 +188,14 @@
 {% if followup_parent %}
 <div class="followup-design-layout">
   <aside class="card followup-parent" aria-labelledby="followup-parent-title">
-    <p class="eyebrow">{{ 'Parent question' if EN else '父题' }}</p>
-    <h2 id="followup-parent-title">
+    <div class="author-parent-title" id="followup-parent-title">
+      <span class="muted small">{{ 'Parent question' if EN else '父题' }}</span>
       <a href="{{ url_for('question_teacher', qid=followup_parent.id) }}">{{ followup_parent.code }} · {{ followup_parent.title }}</a>
-    </h2>
-    <div class="md">{{ followup_parent.statement_html | safe }}</div>
+    </div>
+    <details class="author-parent-statement">
+      <summary>{{ 'Read parent question' if EN else '查看父题题面' }}</summary>
+      <div class="md">{{ followup_parent.statement_html | safe }}</div>
+    </details>
   </aside>
   <div class="followup-design-work">
 <section class="card gen-form" id="followup-designer"

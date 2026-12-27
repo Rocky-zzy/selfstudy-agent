@@ -1,21 +1,23 @@
 {% extends "course_base.html" %}
 {% block title %}{{ 'Learning evidence' if EN else '学情分析' }} · Math for AI{% endblock %}
 {% block head %}{{ super() }}<link rel="stylesheet" href="{{ asset_url('learning.css') }}">{% endblock %}
-{% block body %}
+{% block course_body %}
 {% set sid = person.student_id if person else '' %}
 {% set scope = {'class':class_code or none} %}
 {% set filters = {'class':class_code or none, 'assessment':assessment_id or none, 'student':sid or none} %}
 {% set dimension = 'topic' if by_topic else none %}
 {% set verdicts = {'correct':('达成','Met'),'partial':('部分达成','Partial'),'wrong':('未达成','Not met'),'missing':('漏答','Missing')} %}
 <div class="evidence-page">
-  <p class="crumbs">
-    <a href="{{ url_for('course.overview',assessment=assessment_id, **scope) }}">{{ 'Gradebook' if EN else '成绩总览' }}</a>
-    {% if person %} / <a href="{{ url_for('course.student',student_id=sid, **scope) }}">{{ person.name or person.number }}</a>
-    / <a href="{{ url_for('course.evidence', assessment=assessment_id, **scope) }}">{{ 'Class evidence' if EN else '查看班级' }}</a>{% endif %}
-  </p>
   <header class="course-head">
-    <h1>{% if person %}{{ person.name or person.number }} · {{ 'Skills over time' if EN else '历次能力表现' }}{% else %}{{ 'Learning evidence' if EN else '学情分析' }}{% endif %}</h1>
-    <form method="get" class="course-actions">
+    <div>
+      <p class="course-meta">
+        <a href="{{ url_for('course.overview',assessment=assessment_id, **scope) }}">{{ 'Gradebook' if EN else '成绩总览' }}</a>
+        {% if person %} · <a href="{{ url_for('course.student',student_id=sid, **scope) }}">{{ 'Student grades' if EN else '个人成绩' }}</a>
+        · <a href="{{ url_for('course.evidence', assessment=assessment_id, **scope) }}">{{ 'Class evidence' if EN else '查看班级' }}</a>{% endif %}
+      </p>
+      <h1>{% if person %}{{ person.name or person.number }} · {{ 'Skills over time' if EN else '历次能力表现' }}{% else %}{{ 'Learning evidence' if EN else '学情分析' }}{% endif %}</h1>
+    </div>
+    <form method="get" class="course-actions course-filters{% if person %} course-filters-single{% endif %}">
       {% if by_topic %}<input type="hidden" name="by" value="topic">{% endif %}
       {% if person %}<input type="hidden" name="student" value="{{ sid }}"><input type="hidden" name="class" value="{{ class_code }}">
       {% else %}

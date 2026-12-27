@@ -8,30 +8,43 @@
 </section>
 {% endmacro %}
 {% block title %}{{ q.title or '录入传统题' }}{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
-<p class="crumbs"><a href="{{ back }}">教师题库</a></p>
-<header class="course-head">
-  <h1>{{ q.title or '录入传统题' }}</h1>
-  {% if kind == 'interactive' %}<a class="btn" href="{{ url_for('question', qid=q.id) }}">交互题对照</a>{% endif %}
-  {% if kind in ('follow_up','similar') %}<a class="btn" href="{{ url_for('followup_detail', fid=q.id) }}">查看父子题及 AI 复核</a>{% endif %}
+{% set sources = q.design.get('import_sources', []) %}
+<header class="author-heading">
+  <h1>{{ q.title or ('Add a question' if EN else '录入题目') }}</h1>
+  <div class="author-actions">
+    <a class="author-back" href="{{ back }}">← {{ 'Question bank' if EN else '题库' }}</a>
+    {% if q.id or sources %}
+    <details class="author-disclosure">
+      <summary>{{ 'References' if EN else '对照资料' }}</summary>
+      <div class="author-panel">
+        {% if kind == 'interactive' %}<a href="{{ url_for('question', qid=q.id) }}">交互题对照</a>{% endif %}
+        {% if kind in ('follow_up','similar') %}<a href="{{ url_for('followup_detail', fid=q.id) }}">查看父子题及 AI 复核</a>{% endif %}
+        {% if q.id and kind != 'interactive' %}<a href="{{ url_for('library.paper_preview', qid=q.id) }}">预览 A4 学生卷</a>{% endif %}
+        {% for source in sources %}<a href="{{ url_for('library.source', source_id=source.id) }}">原稿 {{ source.filename }}</a>{% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  </div>
 </header>
 {% if error %}<p role="alert" class="course-error" data-library-error tabindex="-1">{{ error }}</p>{% endif %}
-<form method="post" class="card course-section course-form library-editor" data-library-editor
+<form method="post" class="card course-form library-editor author-editor" data-library-editor
       data-question="{{ q.id or '' }}" data-suggest="{{ url_for('library.suggest_rubric') }}"
       data-answer-points="{{ q.answer_points or '' }}">
-  {% if q.id and kind != 'interactive' %}<a href="{{ url_for('library.paper_preview', qid=q.id) }}">预览 A4 学生卷</a>{% endif %}
-  {% for source in q.design.get('import_sources',[]) %}<a href="{{ url_for('library.source', source_id=source.id) }}">原稿 {{ source.filename }}</a>{% endfor %}
   <input type="hidden" name="action" value="save"><input type="hidden" name="version" value="{{ version }}">
+  <div class="author-edit-fields">
+  <label>标题 <input name="title" value="{{ q.title or '' }}" required></label>
   {% if kind in ('choice','fill','short','paper') %}
   <label>题型 <select name="kind" data-library-kind>{% for key in ('choice','fill','short','paper') %}<option value="{{ key }}"{% if key == (request.form.get('kind') or kind) %} selected{% endif %}>{{ ui(types[key]) }}</option>{% endfor %}</select></label>
   {% else %}<input type="hidden" name="kind" value="{{ kind }}" data-library-kind>{% endif %}
   <label>章节 <select name="chapter">{% for code in chapters %}<option{% if code == q.chapter %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
   {% if kind in ('choice','fill','short','paper') %}<label>满分 <input type="number" name="points" step="any" min="0.01" max="1000" value="{{ q.points }}" required></label>{% endif %}
-  {% if kind in ('choice','fill','short','paper') %}<label>知识点（每行一项） <textarea name="nodes" rows="2">{{ request.form.get('nodes', q.design.get('nodes',[])|join('\n')) }}</textarea></label>{% endif %}
-  <label>标题 <input name="title" value="{{ q.title or '' }}" required></label>
+  </div>
   {{ prose_field('statement', 'Statement' if EN else '题面', statement) }}
   {{ prose_field('delivery', 'Submission requirements' if EN else '作答要求', delivery) }}
   {{ prose_field('solution', 'Reference solution' if EN else '参考解答', answer) }}
+  {% if kind in ('choice','fill','short','paper') %}<label>知识点（每行一项） <textarea name="nodes" rows="2">{{ request.form.get('nodes', q.design.get('nodes',[])|join('\n')) }}</textarea></label>{% endif %}
   {% if kind in ('choice','fill','short','paper') %}
   <fieldset data-library-fields="choice"><legend>选择题</legend>
     {% if choice_preview %}

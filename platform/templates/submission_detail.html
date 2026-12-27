@@ -119,45 +119,65 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
 .ev .pl{color:var(--ink-2);overflow-wrap:anywhere;font:13px/1.5 var(--mono)}
 .event-history summary{cursor:pointer;font:600 18px var(--serif)}
 </style>
+<link rel="stylesheet" href="{{ asset_url('homework-focus.css') }}">
 {% endblock %}
 {% block body %}
 {% set vlabel = {'correct':'达成','partial':'部分达成','wrong':'错误','missing':'未作答','uncertain':'待复核','pending':'待批改'} %}
 {% macro review_button(kind, id, label) %}
   {% if submitted and not a.student_id.startswith('__tryout__:') and kind and id %}
-  <button type="button" class="item-review-trigger" aria-label="复核 {{ label }}"
+  <button type="button" class="item-review-trigger" aria-label="{{ 'Review' if EN else '复核' }} {{ label }}"
           data-review-kind="{{ kind }}" data-review-id="{{ id }}">{{ 'Review' if EN else '复核' }}</button>
   {% endif %}
 {% endmacro %}
-<div class="det">
-  <p class="eyebrow">{{ 'Submission' if EN else '学生作答' }} · {{ stu.external_id or '（未填学号）' }} · {{ q.code }}</p>
-  <h1>{{ q.title }}</h1>
-  <div class="meta">
-    状态：{% if submitted %}已提交{% if not a.locked %}（可继续修改）{% endif %}{% else %}进行中（未交）{% endif %} ·
-    开始 {{ started_fmt or '—' }} · 提交 {{ submitted_fmt or '—' }} ·
-    {% if a.assignment_id %}<a href="{{ url_for('grading_assignment', aid=a.assignment_id) }}">← 返回作业</a>
-    {% else %}<a href="{{ url_for('question_submissions_page', qid=a.question_id) }}">← 这题的作答</a>{% endif %}
-  </div>
+<div class="det homework-detail">
+  <header class="homework-submission-head">
+    <p class="homework-meta">
+      {% if a.assignment_id %}<a href="{{ url_for('grading_assignment', aid=a.assignment_id) }}">{{ 'Assignment submissions' if EN else '本次作业作答' }}</a>
+      {% else %}<a href="{{ url_for('question_submissions_page', qid=a.question_id) }}">{{ 'Question submissions' if EN else '这题的作答' }}</a>{% endif %}
+      · {{ stu.external_id or ('No student ID' if EN else '未填学号') }}{% if q.code %} · {{ q.code }}{% endif %}
+    </p>
+    <h1>{{ q.title }}</h1>
+    <div class="homework-submission-meta homework-meta">
+      <span>
+        {% if submitted %}{{ 'Submitted' if EN else '已提交' }}{% if not a.locked %}{{ ' · Editing allowed' if EN else ' · 可继续修改' }}{% endif %}
+        {% else %}{{ 'In progress' if EN else '进行中（未交）' }}{% endif %}
+      </span>
+      <details class="homework-tools">
+        <summary>{{ 'Timestamps' if EN else '作答时间' }}</summary>
+        <div class="homework-tool-panel">
+          <span>{{ 'Started' if EN else '开始' }} {{ started_fmt or '—' }}</span>
+          <span>{{ 'Submitted' if EN else '提交' }} {{ submitted_fmt or '—' }}</span>
+        </div>
+      </details>
+    </div>
+  </header>
 
   {% if queue and queue.total %}
   <div class="queue">
-    {% if a.assignment_id %}<span>{{ 'This assignment' if EN else '本次作业' }}</span>{% endif %}
+    <nav class="homework-queue-order" aria-label="{{ 'Submission order' if EN else '作答顺序' }}">
     {% if queue.prev %}
-      <a href="{{ url_for('submission_detail', aid=queue.prev) }}?q={{ queue.code }}">← 上一份</a>
-    {% else %}<span class="off">← 上一份</span>{% endif %}
-    <span class="pos">{{ queue.pos }} / {{ queue.total }} · {{ queue.code }}</span>
+      <a href="{{ url_for('submission_detail', aid=queue.prev) }}?q={{ queue.code }}">{{ '← Previous' if EN else '← 上一份' }}</a>
+    {% else %}<span class="off">{{ '← Previous' if EN else '← 上一份' }}</span>{% endif %}
+    <span class="pos">{{ queue.pos }} / {{ queue.total }}</span>
     {% if queue.next %}
-      <a href="{{ url_for('submission_detail', aid=queue.next) }}?q={{ queue.code }}">下一份 →</a>
-    {% else %}<span class="off">下一份 →</span>{% endif %}
-    {% if queue.next_pending %}
-      <a class="primary" href="{{ url_for('submission_detail', aid=queue.next_pending) }}?q={{ queue.code }}">跳到下一份待批 →</a>
+      <a {% if queue.next_pending == queue.next %}class="primary" {% endif %}href="{{ url_for('submission_detail', aid=queue.next) }}?q={{ queue.code }}">
+        {% if queue.next_pending == queue.next %}{{ 'Next pending →' if EN else '下一份待批 →' }}
+        {% else %}{{ 'Next →' if EN else '下一份 →' }}{% endif %}
+      </a>
+    {% else %}<span class="off">{{ 'Next →' if EN else '下一份 →' }}</span>{% endif %}
+    </nav>
+    {% if queue.next_pending and queue.next_pending != queue.next %}
+      <a class="primary" href="{{ url_for('submission_detail', aid=queue.next_pending) }}?q={{ queue.code }}">{{ 'Jump to next pending →' if EN else '跳到下一份待批 →' }}</a>
     {% endif %}
-    <a href="#answerReview">{{ 'Review decision' if EN else '复核结论' }}</a>
-    <a href="#interactionForm">{{ 'Interaction score' if EN else '交互评分' }}</a>
+    <nav class="homework-jumps" aria-label="{{ 'Grading sections' if EN else '批改区域' }}">
+      <a href="#answerReview">{{ 'Review decision' if EN else '复核结论' }}</a>
+      <a href="#interactionForm">{{ 'Interaction score' if EN else '交互评分' }}</a>
+    </nav>
   </div>
   {% endif %}
 
   <div class="card score-summary">
-    <h2>总览<span class="hint">{{ status_label }}</span></h2>
+    <h2>{{ 'Score overview' if EN else '成绩总览' }}<span class="hint">{{ status_label }}</span></h2>
     <div class="scoreline">
       <div class="cell"><b>{% if final.anchor.known is not none %}{{ "%.1f"|format(final.anchor.known) }}{% else %}—{% endif %}</b>
         <span>锚点 / {{ "%.0f"|format(final.anchor.max if final.anchor.max is not none else 4) }}{% if not final.anchor.complete %} · 待判{% endif %}</span></div>
@@ -171,16 +191,20 @@ sup.note-no{color:var(--annotation);font-weight:700;font-size:11px;margin-left:1
         <span>缺项（不参与合计）</span></div>
     </div>
     {% if pending_labels %}
-    <p class="muted small" style="margin:10px 0 0">待处理：{{ pending_labels|join('；') }}</p>
+    <details class="homework-pending">
+      <summary>{{ 'Pending items' if EN else '待处理' }} ({{ pending_labels|length }})</summary>
+      <ul>{% for label in pending_labels %}<li>{{ label }}</li>{% endfor %}</ul>
+    </details>
     {% endif %}
   </div>
 
-  <div class="card">
-    <h2>作答<span class="hint">{{ 'Double-click a note or select Review to edit.' if EN else '双击批注或点「复核」即可就地修改' }}</span></h2>
+  <div class="card homework-answer">
+    <h2>{{ 'Submitted work' if EN else '作答' }}</h2>
     <div class="grade-view">
       <div class="answer" id="answer"></div>
       <aside class="notes">
-        <h3>批注</h3>
+        <h3>{{ 'Annotations' if EN else '批注' }}</h3>
+        <p class="homework-meta">{{ 'Double-click a note or select Review to edit.' if EN else '双击批注或点「复核」即可就地修改' }}</p>
         <div id="noteList"><span class="muted">—</span></div>
       </aside>
     </div>

@@ -1,0 +1,130 @@
+.pge-editor {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.pge-nav, .pge-question-head, .pge-question-fields, .pge-actions, .pge-rubric-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pge-nav select {
+  flex: 1 1 11rem;
+  max-width: 24rem;
+}
+
+.pge-panel {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+}
+
+.pge-question-head, .pge-rubric-head { justify-content: space-between; }
+.pge-question-head { align-items: end; }
+.pge-question-fields { flex-wrap: nowrap; }
+.pge-actions { font-size: 13px; }
+
+.pge-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pge-button, .pge-editor input:not([type=checkbox]), .pge-editor select, .pge-editor textarea {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-small);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+
+.pge-button { color: var(--ink-2); cursor: pointer; font-size: 13px; }
+.pge-button:hover:not(:disabled) { color: var(--plum); border-color: var(--plum); }
+.pge-button:disabled { opacity: .55; cursor: default; }
+.pge-button.pge-remove { color: var(--danger); }
+.pge-button.pge-remove:hover { border-color: var(--danger); color: var(--danger-hover); }
+.pge-editor input[type=number] { width: 6.25rem; font-variant-numeric: tabular-nums; }
+.pge-label input { width: 8rem; }
+.pge-editor textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; font-size: 14px; }
+.pge-editor [hidden] { display: none; }
+
+.pge-total, .pge-criteria-total, .pge-empty, .pge-suggest-feedback {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pge-attention { color: var(--warn); }
+.pge-warnings {
+  margin: 0;
+  padding: 8px 10px 8px 28px;
+  border-left: 2px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.pge-prose { display: grid; min-width: 0; gap: 5px; }
+.pge-prose h4 { margin: 0; font-size: 14px; font-weight: 620; }
+.pge-prose-single .preview-field-head > span { font-size: 14px; font-weight: 620; }
+.pge-prose .field-preview:empty::before { content: attr(data-empty); color: var(--muted); }
+.pge-prose .field-preview { white-space: pre-wrap; }
+.pge-prose .field-preview > * { white-space: normal; }
+
+.pge-rubric { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line-2); }
+.pge-rubric h3 { margin: 0; font-size: 18px; }
+.pge-criteria, .pge-criterion-body { display: grid; min-width: 0; gap: 10px; }
+.pge-criterion { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-small); }
+.pge-criterion > summary {
+  padding: 7px 12px;
+  background: var(--paper);
+  color: var(--ink-2);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.pge-criterion > summary strong { font-family: var(--mono); color: var(--plum); }
+.pge-criterion-title {
+  display: inline-block;
+  max-width: calc(100% - 8rem);
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.pge-criterion-points { float: right; font-variant-numeric: tabular-nums; }
+.pge-criterion-body { padding: 10px 12px 14px; }
+.pge-criterion-actions { align-items: end; }
+.pge-dependencies { margin: 0; padding: 4px 10px 8px; border: 1px solid var(--line); }
+.pge-dependencies legend { color: var(--muted); font-size: 13px; }
+.pge-dependencies label { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; font-size: 13px; }
+
+.pge-split-area:empty, .pge-suggest-feedback:empty { display: none; }
+.pge-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.pge-split small { grid-column: 1 / -1; color: var(--muted); }

@@ -19,11 +19,14 @@
 .test-card .test-meta{margin:0;color:var(--ink-2)}
 .test-card .test-score{font-variant-numeric:tabular-nums}
 </style>
+<link rel="stylesheet" href="{{ asset_url('homework-focus.css') }}">
 {% endblock %}
 {% block body %}
 <div class="grading-index">
-  <h1>{% if EN %}Homework grading{% else %}作业复核批改{% endif %}</h1>
-  <p><a class="link" href="{{ url_for('course.evidence') }}">{{ 'Compare skills across homework' if EN else '对照历次作业的能力表现' }} →</a></p>
+  <header class="homework-head">
+    <h1>{{ 'Homework grading' if EN else '作业复核批改' }}</h1>
+    <a class="link" href="{{ url_for('course.evidence') }}">{{ 'Learning evidence' if EN else '学情分析' }} →</a>
+  </header>
 
   {% for r in rows %}
   <div class="qcard">

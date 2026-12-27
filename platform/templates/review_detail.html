@@ -2,6 +2,7 @@
 {% block title %}{{ fb.title or ('Review' if EN else '复盘') }} · Math for AI{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ asset_url('learning.css') }}">
+<link rel="stylesheet" href="{{ asset_url('student-focus.css') }}">
 {% endblock %}
 {% macro source_label(s) -%}
   {%- if s == 'teacher' -%}{{ 'Teacher' if EN else '教师' }}
@@ -71,18 +72,20 @@
     <a href="{{ url_for('student_review_list', lang=lang_override, status=request.args.get('status','open'), source=request.args.get('source',''), chapter=request.args.get('chapter','')) }}">← {{ 'Mistakes & review' if EN else '错题与复盘' }}</a>
     {% if fb.code %}<span>{{ fb.code }}</span>{% endif %}
     {% if fb.chapter and not fb.code %}<span>{{ fb.chapter }}</span>{% endif %}
+    {% if switch_url %}<a class="rv-lang" href="{{ switch_url }}">{{ switch_label }}</a>{% endif %}
   </nav>
 
   <header class="rv-head">
     <div>
-      <p class="eyebrow">{{ 'Assignment' if fb.source == 'assignment' and EN else ('作业' if fb.source == 'assignment' else ('Practice' if EN else '练习')) }}{% if fb.source_title %} · {{ fb.source_title }}{% endif %}</p>
       <h1>{{ fb.title or ('Untitled submission' if EN else '未命名提交') }}</h1>
-      <p class="rv-meta">{{ fb.submitted_fmt }}{% if fb.teacher_overall %} · {{ 'teacher overall score' if EN else '教师整体改分' }}{% endif %}</p>
+      <p class="rv-meta">{{ 'Assignment' if fb.source == 'assignment' and EN else ('作业' if fb.source == 'assignment' else ('Practice' if EN else '练习')) }}{% if fb.source_title %} · {{ fb.source_title }}{% endif %} · {{ fb.submitted_fmt }}{% if fb.teacher_overall %} · {{ 'teacher overall score' if EN else '教师整体改分' }}{% endif %}</p>
     </div>
     <div class="rv-head-actions">
-      {% if switch_url %}<a class="rv-lang" href="{{ switch_url }}">{{ switch_label }}</a>{% endif %}
       {% set sl = labels.get(fb.status, ('待复核','Needs review')) %}
       <span class="review-status is-{{ fb.status }}">{{ sl[1] if EN else sl[0] }}</span>
+      {% if fb.correction.available and fb.status in ('needs_fix','verify') %}
+      <a class="btn primary jump-correction" href="#correction">{{ 'Correct this answer' if EN else '去订正' }} ↓</a>
+      {% endif %}
       <button id="btnBookmark" class="btn ghost{% if fb.bookmark %} is-on{% endif %}" type="button">
         <span id="bookmarkText">{{ ('★ ' + ('Bookmarked' if EN else '已收藏')) if fb.bookmark else ('☆ ' + ('Bookmark' if EN else '收藏')) }}</span>
       </button>
@@ -151,7 +154,6 @@
   {{ learning.single(study) }}
   {% if issues %}
   <section class="rv-section">
-    {% if fb.correction.available and fb.status in ('needs_fix','verify') %}<a class="jump-correction" href="#correction">{{ 'Correct this answer' if EN else '去订正' }} ↓</a>{% endif %}
     <h2>{{ ('Original feedback' if EN else '原作答反馈') if cur and cur.status == 'passed' else ('Key issues' if EN else '关键问题') }}</h2>
     <ul class="rv-items md math-text">
       {% for it in issues[:3] %}

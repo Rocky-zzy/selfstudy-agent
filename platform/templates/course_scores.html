@@ -1,31 +1,34 @@
 {% extends "course_base.html" %}
-{% block title %}成绩总览 · Math for AI{% endblock %}
-{% block body %}
-<header class="course-head"><h1>成绩总览</h1>
+{% block title %}{{ 'Gradebook' if EN else '成绩总览' }} · Math for AI{% endblock %}
+{% block course_body %}
+<header class="course-head"><h1>{{ 'Gradebook' if EN else '成绩总览' }}</h1>
   <div class="course-actions">
+    {% if not assessment_id or not data.assessments[0].paper %}
     <a class="btn primary" href="{{ url_for('course.evidence', assessment=assessment_id, **{'class':class_code}) }}">{{ 'Learning evidence' if EN else '学情分析' }}</a>
-    <a class="btn" href="{{ url_for('course.roster') }}">导入班级名单</a>
-    <a class="btn" href="{{ url_for('course.bank') }}">纸质测试题库</a>
+    {% endif %}
+    <details class="course-tools">
+      <summary>{{ 'Gradebook tools' if EN else '成绩册工具' }}</summary>
+      <div class="course-tool-links">
+        <a href="{{ url_for('course.roster') }}">{{ 'Import class roster' if EN else '导入班级名单' }}</a>
+        <a href="{{ url_for('course.bank') }}">{{ 'Paper quiz bank' if EN else '纸质测试题库' }}</a>
+        <a href="{{ url_for('course.export', format='xlsx', assessment=assessment_id, **{'class':class_code}) }}">{{ 'Gradebook Excel' if EN else '成绩册 Excel' }}</a>
+        <a href="{{ url_for('course.export', format='zip', assessment=assessment_id, **{'class':class_code}) }}">{{ 'Analysis data ZIP' if EN else '分析数据 ZIP' }}</a>
+      </div>
+    </details>
   </div>
 </header>
-<div class="course-bar">
-  <form class="course-actions" method="get">
-    <label>班级 <select name="class"><option value="">全部班级</option>{% for code in classes %}
+<form class="course-actions course-filters" method="get">
+    <label>{{ 'Class' if EN else '班级' }} <select name="class"><option value="">{{ 'All classes' if EN else '全部班级' }}</option>{% for code in classes %}
       <option value="{{ code }}"{% if code == class_code %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
-    <label>考核 <select name="assessment"><option value="">全部考核</option>
-      {% for a in data.assignments + data.quizzes %}<option value="{{ a.id }}"{% if a.id == assessment_id %} selected{% endif %}>{{ a.title }}</option>{% endfor %}</select></label>
-    <button class="btn" type="submit">筛选</button>
-  </form>
-  <div class="course-actions">
-    <a class="btn" href="{{ url_for('course.export', format='xlsx', assessment=assessment_id, **{'class':class_code}) }}">成绩册 Excel</a>
-    <a class="btn" href="{{ url_for('course.export', format='zip', assessment=assessment_id, **{'class':class_code}) }}">分析数据 ZIP</a>
-  </div>
-</div>
+    <label>{{ 'Assessment' if EN else '考核' }} <select name="assessment"><option value="">{{ 'All assessments' if EN else '全部考核' }}</option>
+      {% for a in data.assignments + data.quizzes + data.exams %}<option value="{{ a.id }}"{% if a.id == assessment_id %} selected{% endif %}>{{ a.title }}{% if a.paper %} · {{ kinds[a.kind][1 if EN else 0] }} · {{ 'Paper grading' if EN else '纸卷批改' }}{% elif a.kind == 'quiz' %} · {{ 'Manual marks' if EN else '手工录分' }}{% endif %}</option>{% endfor %}</select></label>
+    <button class="btn" type="submit">{{ 'Filter' if EN else '筛选' }}</button>
+</form>
 {% if data.students %}
 <div class="course-table course-grid" tabindex="0" role="region" aria-label="班级成绩册">
   <table><thead><tr><th scope="col">学生</th><th scope="col">当前班级</th>
   {% for a in data.assessments %}
-  <th scope="col"><small>{{ ('Homework' if EN else '作业') if a.kind == 'assignment' else ('Quiz' if EN else '周测') }}</small>
+  <th scope="col"><small>{{ kinds[a.kind][1 if EN else 0] }}{% if a.paper %} · {{ 'Paper grading' if EN else '纸卷批改' }}{% elif a.kind == 'quiz' %} · {{ 'Manual marks' if EN else '手工录分' }}{% endif %}</small>
     <a href="{{ url_for('course.assessment', assessment_id=a.id, **{'class':class_code}) }}">{{ a.title }}</a></th>{% endfor %}
   </tr></thead><tbody>
   {% for student in data.students %}

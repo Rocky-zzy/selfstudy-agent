@@ -162,3 +162,104 @@
 .course-form .criterion-link label{display:grid;gap:4px;color:var(--muted);font-size:13px;min-width:0}
 .criterion-link select{min-width:0;width:100%;max-width:100%}
 @media(max-width:720px){.course-form .criterion-link{grid-template-columns:100%;row-gap:10px}}
+
+.course-page { min-width: 0 }
+.course-page .course-head { gap: .5rem 1rem; margin-block-end: .7rem }
+.course-page .course-head h1 { overflow-wrap: anywhere }
+.course-page .course-quiz-head { justify-content: initial }
+.course-quiz-head > div:first-child { margin-inline-end: auto }
+.course-page .course-meta { margin: .25rem 0; color: var(--muted); font-size: .875rem }
+.course-page .course-meta a { color: var(--accent) }
+.course-page .course-meta:first-child { margin-block-start: 0 }
+.course-page .course-meta:last-child { margin-block-end: 0 }
+.course-page .course-actions { gap: .45rem .65rem }
+.course-page .course-filters { max-width: 100%; align-items: end }
+.course-filters select { max-width: 22rem }
+.course-page .course-filters label { align-self: center }
+.course-tools { position: relative }
+.course-tools > summary,
+.course-builder-filters > summary,
+.course-import > summary { color: var(--accent); cursor: pointer; font-weight: 600 }
+.course-tools > summary { padding-block: .45rem }
+.course-tool-links {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  width: max-content;
+  max-width: min(18rem, 78vw);
+  padding: .3rem;
+  background: var(--paper);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-small);
+  box-shadow: var(--shadow);
+}
+.course-tool-links a { display: block; padding: .5rem .75rem; color: var(--accent) }
+.course-tool-links a:is(:focus-visible,:hover) { background: var(--accent-soft) }
+.course-page .course-table { margin-block: .65rem }
+.course-page .course-result-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem .8rem;
+  margin-block-end: .5rem;
+}
+.course-result-head h2, .course-result-head p { margin: 0 }
+.course-distribution { padding-block: 1rem }
+.course-distribution-scroll { overflow-x: auto }
+.course-bank-search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem .8rem;
+}
+.course-bank-search input[type=search] {
+  flex: 1 1 12rem;
+  min-width: 0;
+  padding: .5rem .65rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-small);
+}
+.course-builder-filters { margin-block: .35rem }
+.course-builder-filters > summary { padding-block: .25rem }
+.course-builder-filters .course-tool-links {
+  display: grid;
+  align-items: start;
+  gap: .55rem;
+  inset-inline-start: 0;
+  padding: .65rem;
+}
+.course-builder-filters label:has(input[type=checkbox]) { display: flex; flex-basis: auto }
+.course-page .course-bank-list { margin-block-start: .45rem }
+.course-page .course-bank-list > li { overflow-wrap: anywhere }
+.course-page #quiz-builder, .course-page #saved-quizzes { scroll-margin-block-start: 6rem }
+.course-import { border-block-start: 1px solid var(--line); padding-block-start: .65rem }
+.course-import form { margin-block: .65rem }
+.course-page .evidence-page .evidence-empty,
+.course-page .evidence-page .teaching-focus { margin-block-start: .8rem }
+
+@media (max-width: 640px) {
+  .course-page .course-quiz-head { display: grid; grid-template-columns: minmax(0, 1fr) auto }
+  .course-quiz-head > .course-actions { grid-row: 2; grid-column: 1 / -1 }
+  .course-quiz-head > .course-tools { grid-row: 1; grid-column: 2 }
+  .course-quiz-head > .course-tools .course-tool-links { position: absolute }
+  .course-page .course-builder > .card { padding: 1rem }
+  .course-page .course-quiz-head + .course-section { margin-block-start: .65rem }
+  .course-page .course-filters {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto;
+    gap: .35rem;
+  }
+  .course-page .course-filters-single { grid-template-columns: minmax(0, 1fr) auto }
+  .course-page .course-filters label { align-self: stretch; align-content: end }
+  .course-page .course-filters .btn { padding-inline: .55rem }
+  .course-filters :is(label, select) { overflow: hidden }
+  .course-page .course-filters select { max-width: 100%; text-overflow: ellipsis }
+  .course-tool-links { position: static }
+  .course-builder-filters .course-actions { grid-template-columns: 1fr 1fr }
+  .course-builder-filters label:has(input[type=checkbox]) { grid-column: 1 / -1 }
+}

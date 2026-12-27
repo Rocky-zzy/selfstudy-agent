@@ -1,27 +1,24 @@
 {% extends "base.html" %}
-{% block title %}{{ q.title }} · 作答记录{% endblock %}
+{% block title %}{{ q.title }} · {{ 'Submissions' if EN else '作答记录' }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('homework-focus.css') }}">{% endblock %}
 {% block body %}
-<nav class="crumbs">
-  <a href="{{ url_for('index') }}">课程</a><span>/</span>
-  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
-  <a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a><span>/</span>
-  <span>作答记录</span>
-</nav>
-
-<div class="card">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <h2 class="folio-page-title" style="margin:0">{{ q.title }} · 作答记录（{{ rows|length }}）</h2>
+<div class="homework-records">
+  <header class="homework-head">
     <div>
-      <a class="btn ghost" href="{{ url_for('question', qid=q.id) }}">看题目</a>
-      <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">自己试做</a>
+      <p class="homework-meta">
+        <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a>
+        · <a href="{{ url_for('question', qid=q.id) }}">{{ 'View question' if EN else '看题目' }}</a>
+        · {{ ('Submissions' if EN else '作答记录') ~ ' (' ~ rows|length ~ ')' }}
+      </p>
+      <h1>{{ q.title }}</h1>
     </div>
-  </div>
-  <p class="muted small">作业里做的和在练习区做的都在这张表里；同一学生同一道题只有一份作答。</p>
+    <a class="link" href="{{ url_for('work_question', qid=q.id) }}">{{ 'Try the question' if EN else '自己试做' }}</a>
+  </header>
 
   {% if not rows %}
-    <p class="muted">还没有人作答。</p>
+    <p class="muted">{{ 'No submissions yet.' if EN else '还没有人作答。' }}</p>
   {% else %}
-  <div class="table-scroll">
+  <div class="table-scroll" role="region" tabindex="0" aria-label="{{ 'Homework and practice submissions' if EN else '作业与练习作答' }}">
   <table class="records-table">
     <tr>
       <th scope="col">学号</th>
@@ -32,12 +29,12 @@
       <th scope="col">提交</th>
       <th scope="col">批改</th>
       <th scope="col">合计</th>
-      <th scope="col"></th>
     </tr>
     {% for r in rows %}
     {% set fin = r.final or {} %}
     <tr>
-      <td>{{ r.external_id }}</td>
+      <th scope="row"><a href="{{ url_for('submission_detail', aid=r.attempt_id) }}"
+        aria-label="{{ ('Review ' if EN else '批改 ') ~ r.external_id }}">{{ r.external_id }}</a></th>
       <td class="answer-summary">
         {% if r.answer_summary %}<span class="muted small">{{ r.answer_summary }}</span>
         {% else %}<span class="muted">—</span>{% endif %}</td>
@@ -53,8 +50,6 @@
         {% if fin.complete %}{{ "%.1f"|format(fin.total or 0) }}
         {% elif r.is_submitted %}已知 {{ "%.1f"|format(fin.known or 0) }}<div class="muted small">待处理</div>
         {% else %}—{% endif %}</td>
-      <td>
-        <a href="{{ url_for('submission_detail', aid=r.attempt_id) }}">批改</a></td>
     </tr>
     {% endfor %}
   </table>

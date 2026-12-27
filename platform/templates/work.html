@@ -21,15 +21,11 @@
     <div class="wk-crumb">
       <a href="{{ back_url }}">{{ back_label_en if EN else back_label }}</a>
       <a class="wk-jump" href="#writing">{{ 'Jump to answer' if EN else '跳到作答' }} ↓</a>
-      {% if q.section %}<span>{{ q.section }}</span>{% endif %}
       {% if lang_switch_url %}<a class="wk-lang" href="{{ lang_switch_url }}">{{ 'English' if work_lang == 'zh' else '中文' }}</a>{% endif %}
-    </div>
-    {% if not tryout and q.code and q.code.startswith('L') and '-P' in q.code %}
-      {% set chapter_number, question_number = q.code[1:].split('-P', 1) %}
-      {% if chapter_number.isdigit() and question_number.isdigit() %}
-      <div class="wk-folio-number" aria-label="{{ q.code }}">{{ chapter_number.zfill(2) }} / {{ question_number.zfill(2) }}</div>
+      {% if q.code or q.section %}
+      <small class="wk-question-meta">{{ q.code }}{% if q.code and q.section %} · {% endif %}{{ q.section }}</small>
       {% endif %}
-    {% endif %}
+    </div>
     <h1>{{ q.title }}{% if q.status == 'draft' %}
       <span style="font-size:12px;font-weight:400;border:1px solid var(--warn);color:var(--warn);
         border-radius:999px;padding:1px 8px;vertical-align:middle">草稿</span>{% endif %}</h1>
@@ -42,21 +38,25 @@
     <div class="wk-qhint" id="qHint" hidden></div>
     <div class="wk-toolbar" id="toolbar">
       <button data-act="fx" data-group="formula">插入公式</button>
-      <span class="sep"></span>
-      <button data-fx="\begin{bmatrix}0&0\\0&0\end{bmatrix}" data-group="matrix">2×2</button>
-      <button data-fx="\begin{bmatrix}0&0\\0&0\\0&0\end{bmatrix}" data-group="matrix">3×2</button>
-      <button data-fx="\begin{bmatrix}0\\0\\0\end{bmatrix}" data-group="matrix">3×1</button>
-      <span class="sep"></span>
-      <button data-ins="∈" data-group="symbols">∈</button>
-      <button data-ins="⊂" data-group="symbols">⊂</button>
-      <button data-ins="⊥" data-group="symbols">⊥</button>
-      <button data-ins="≤" data-group="symbols">≤</button>
-      <button data-ins="λ" data-group="symbols">λ</button>
-      <button data-ins="ρ" data-group="symbols">ρ</button>
-      <button data-ins="‖" data-group="symbols">‖</button>
+      <details class="wk-insert-tools">
+        <summary>{{ 'Matrices & symbols' if EN else '矩阵与符号' }}</summary>
+        <div class="wk-insert-options">
+          <button data-fx="\begin{bmatrix}0&0\\0&0\end{bmatrix}" data-group="matrix">2×2</button>
+          <button data-fx="\begin{bmatrix}0&0\\0&0\\0&0\end{bmatrix}" data-group="matrix">3×2</button>
+          <button data-fx="\begin{bmatrix}0\\0\\0\end{bmatrix}" data-group="matrix">3×1</button>
+          <button data-ins="∈" data-group="symbols">∈</button>
+          <button data-ins="⊂" data-group="symbols">⊂</button>
+          <button data-ins="⊥" data-group="symbols">⊥</button>
+          <button data-ins="≤" data-group="symbols">≤</button>
+          <button data-ins="λ" data-group="symbols">λ</button>
+          <button data-ins="ρ" data-group="symbols">ρ</button>
+          <button data-ins="‖" data-group="symbols">‖</button>
+        </div>
+      </details>
       <button type="button" id="askSelection" disabled
+              aria-label="{{ 'Ask Tutor about selection' if EN else '就选中内容问助教' }}"
               title="{{ 'Select text or an equation in your answer' if EN else '选中作答中的文字或公式' }}">
-        {{ 'Ask Tutor about selection' if EN else '就选中内容问助教' }}
+        {{ 'Ask Tutor' if EN else '问助教' }}
       </button>
     </div>
 

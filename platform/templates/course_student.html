@@ -1,29 +1,43 @@
 {% extends "course_base.html" %}
 {% block title %}{{ student.name or student.number }} · 个人成绩{% endblock %}
-{% block body %}
-<p class="crumbs"><a href="{{ url_for('course.overview', **{'class':class_code}) }}">成绩总览</a></p>
-<header class="course-head"><div><h1>{{ student.name or student.number }}</h1><p>{{ student.class_code }} · {{ student.number }}</p></div>
+{% block course_body %}
+<header class="course-head"><div>
+  <p class="course-meta"><a href="{{ url_for('course.overview', **{'class':class_code}) }}">{{ 'Gradebook' if EN else '成绩总览' }}</a></p>
+  <h1>{{ student.name or student.number }}</h1>
+  <p class="course-meta">{{ student.class_code }}{% if student.name %} · {{ student.number }}{% endif %}</p>
+</div>
   <a class="btn primary" href="{{ url_for('course.evidence', student=student.student_id, **{'class':class_code}) }}">{{ 'Skills over time' if EN else '历次作业能力表现' }}</a>
 </header>
 {% if assessments %}
-<section class="card course-section">
-  <h2>历次作业与周测</h2>
+<section class="card course-section course-distribution">
+  <div class="course-result-head">
+  <h2>{{ 'Assessment history' if EN else '历次考核' }}</h2>
   <p class="course-chart-legend">
     <span><b aria-hidden="true" class="assignment-mark">●</b> {{ 'Assignments' if EN else '作业' }}</span>
     <span><b aria-hidden="true" class="quiz-mark">■</b> {{ 'Quizzes' if EN else '周测' }}</span>
+    {% for kind, mark in [('midterm','▲'),('final','◆'),('other','○')] %}
+    {% if assessments|selectattr('kind', 'equalto', kind)|list %}<span><b aria-hidden="true" class="quiz-mark">{{ mark }}</b> {{ kinds[kind][1 if EN else 0] }}</span>{% endif %}
+    {% endfor %}
   </p>
+  </div>
   <canvas class="course-chart" data-course-trend aria-label="个人成绩得分率趋势" role="img"></canvas>
-  <script type="application/json" data-trend-data>[{% for a in assessments %}{{ {'label':a.title,'day':a.day,'kind':a.kind,'rate':totals[a.id].rate,'id':a.id}|tojson }}{{ '' if loop.last else ',' }}{% endfor %}]</script>
+  <script type="application/json" data-trend-data>[{% for a in assessments %}
+    {% set source = ('Paper grading' if EN else '纸卷批改') if a.paper else (('Manual marks' if EN else '手工录分') if a.kind == 'quiz' else '') %}
+    {{ {'label':a.title ~ (' · ' ~ source if source else ''),'day':a.day,'kind':a.kind,'rate':totals[a.id].rate,'id':a.id}|tojson }}{{ '' if loop.last else ',' }}
+  {% endfor %}]</script>
 </section>
 {% endif %}
 {% for a in assessments %}
 {% set row = totals[a.id] %}
 <details class="card course-section" id="{{ a.id }}">
-  <summary>{{ a.day }} · {{ a.title }} · {{ '作业' if a.kind == 'assignment' else '周测' }} ·
+  <summary>{{ a.day }} · {{ a.title }} · {{ kinds[a.kind][1 if EN else 0] }}
+    {% if a.paper %} · {{ 'Paper grading' if EN else '纸卷批改' }}{% elif a.kind == 'quiz' %} · {{ 'Manual marks' if EN else '手工录分' }}{% endif %} ·
     {% if row.score is not none %}{{ '%g'|format(row.score) }}/{{ '%g'|format(row.possible) }}
     {% elif row.status == 'partial' %}已交 {{ row.submitted }}/{{ row.item_count }} 题
     {% else %}{{ ui(status[row.status]) }}{% endif %}</summary>
-  {% if row.managed and row.status in ('graded','audit_running','audit_disputed','audit_failed') %}
+  {% if a.paper %}
+  <p><a href="{{ url_for('paper.workspace', aid=a.id) }}#results">{{ 'Paper results' if EN else '查看纸卷成绩' }}</a></p>
+  {% elif row.managed and row.status in ('graded','audit_running','audit_disputed','audit_failed') %}
   <p><a href="{{ url_for('course.assignment_review', aid=a.id, sid=row.student_id) }}">查看作业复核</a></p>{% endif %}
   <div class="course-table"><table><thead><tr><th>题目</th><th>得分</th><th>满分</th><th>状态</th></tr></thead>
   <tbody>{% for item in details if item.assessment_id == a.id %}

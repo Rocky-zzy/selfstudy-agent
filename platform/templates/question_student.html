@@ -1,28 +1,28 @@
 {% extends "base.html" %}
 {% block title %}{{ q.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('student-focus.css') }}">{% endblock %}
 {% block body %}
-<nav class="crumbs">
-  <a href="{{ url_for('index') }}">课程</a><span>/</span>
-  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
-  <span>{{ q.title }}</span>
-</nav>
-
-<article class="question-page">
+<article class="question-page student-question-preview">
   <header class="q-head">
-    <div class="q-head-top">
-      <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
-      <span class="muted small">{{ q.chapter }}</span>
-    </div>
-    <h1>{{ q.title }}</h1>
-    <div class="q-meta">
-      {% if q.design.get('judgment') %}<span class="chip">判断：{{ (q.design.get('judgment') | replace('**', '')) | truncate(24, True, '…') }}</span>{% endif %}
-      {% if q.design.get('capability') %}<span class="chip">能力：{{ (q.design.get('capability') | replace('**', '') | replace('_', '')) | truncate(22, True, '…') }}</span>{% endif %}
+    <div>
+      <div class="student-question-meta">
+        <a href="{{ url_for('index') }}">{{ 'Course' if EN else '课程' }}</a>
+        <span aria-hidden="true">/</span>
+        <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a>
+        <span class="status {{ q.status }}">{{ ('Active' if EN else '已启用') if q.status == 'active' else ('Draft' if EN else '草稿') }}</span>
+      </div>
+      <h1>{{ q.title }}</h1>
     </div>
     <div class="q-actions">
-      <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">开始做题</a>
+      <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">{{ 'Start question' if EN else '开始做题' }}</a>
       {% if q.status == 'draft' %}
-      <a class="btn" href="{{ url_for('library.item', qid=q.id) }}">审核与发布</a>
-      <button class="btn danger" data-action="delete" data-id="{{ q.id }}">删除</button>
+      <details class="student-question-more">
+        <summary>{{ 'Manage draft' if EN else '管理草稿' }}</summary>
+        <div>
+          <a class="btn" href="{{ url_for('library.item', qid=q.id) }}">{{ 'Review and publish' if EN else '审核与发布' }}</a>
+          <button class="btn danger" data-action="delete" data-id="{{ q.id }}">{{ 'Delete' if EN else '删除' }}</button>
+        </div>
+      </details>
       {% endif %}
     </div>
   </header>
@@ -37,6 +37,13 @@
     <h2>交付</h2>
     <p class="delivery md">{{ q.delivery }}</p>
   </section>
+  {% endif %}
+  {% if q.design.get('judgment') or q.design.get('capability') %}
+  <details class="student-question-more">
+    <summary>{{ 'Question details' if EN else '题目详情' }}</summary>
+    {% if q.design.get('judgment') %}<p>{{ 'Judgment' if EN else '判断' }} · {{ (q.design.get('judgment') | replace('**', '')) | truncate(24, True, '…') }}</p>{% endif %}
+    {% if q.design.get('capability') %}<p>{{ 'Skill' if EN else '能力' }} · {{ (q.design.get('capability') | replace('**', '') | replace('_', '')) | truncate(22, True, '…') }}</p>{% endif %}
+  </details>
   {% endif %}
 </article>
 {% endblock %}

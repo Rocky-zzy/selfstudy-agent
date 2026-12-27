@@ -21,6 +21,9 @@ import home_views  # noqa: F401
 import i18n
 import library_store
 import library_views
+import paper_queue
+import paper_store
+import paper_views
 import pipeline
 import review_views  # noqa: F401
 import shared_login
@@ -44,6 +47,7 @@ from werkzeug.exceptions import HTTPException
 
 app.register_blueprint(course_views.bp)
 app.register_blueprint(library_views.bp)
+app.register_blueprint(paper_views.bp)
 
 
 @app.errorhandler(work_store.PublicationClosed)
@@ -145,10 +149,11 @@ def _auth_guard():
 @app.before_request
 def _ensure_grading_worker():
     """首个请求（含健康检查）才启动本进程 worker；fork 后按 PID 重建。"""
-    try:
-        grading_queue.ensure_worker()
-    except Exception:
-        app.logger.exception("grading_queue.ensure_worker failed")
+    for queue in (grading_queue, paper_queue):
+        try:
+            queue.ensure_worker()
+        except Exception:
+            app.logger.exception("%s.ensure_worker failed", queue.__name__)
     return None
 
 
@@ -179,6 +184,7 @@ store.sync_seed_meta()
 work_store.init()
 course_store.init()
 library_store.init()
+paper_store.init()
 if teacher_password := os.environ.get("MATH_BOOTSTRAP_TEACHER_PASSWORD"):
     work_store.ensure_default_teacher(password=teacher_password)
 

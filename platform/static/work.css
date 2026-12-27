@@ -13,8 +13,9 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
 @media(max-width:999px){
   .wk-jump{display:inline-flex;align-items:center;min-height:32px;font-size:14px}
   #writing{scroll-margin-top:8px}
+  .wk-statement{padding-block:14px}
+  .wk-statement .wk-delivery{margin:12px 0 0}
 }
-.wk-crumb span{background:var(--section-soft);color:var(--section);padding:1px 8px;border-radius:999px}
 .wk-statement .md{font-size:14.5px;line-height:1.85;color:var(--ink-2);overflow-x:auto}
 .wk-statement .md .katex{font-size:.95em}
 .wk-statement .md .katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0;margin:.4em 0}
@@ -31,7 +32,13 @@ body{overflow:hidden}   /* 整页不滚，只有三栏各自滚 */
   background:var(--paper-2);border-radius:var(--radius);cursor:pointer;color:var(--ink-2)}
 .wk-toolbar button:hover{border-color:var(--accent);color:var(--accent)}
 .wk-toolbar button:disabled{opacity:.55;cursor:default;border-color:var(--line-2);color:var(--muted)}
-.wk-toolbar .sep{width:1px;background:var(--line);margin:2px 4px}
+.wk-insert-tools{position:relative;min-width:0}
+.wk-insert-tools summary{cursor:pointer;color:var(--ink-2);padding:4px 8px;font-size:12.5px}
+.wk-insert-tools summary:hover,.wk-insert-tools[open] summary{color:var(--accent)}
+.wk-insert-options{position:absolute;inset-block-start:100%;inset-inline-start:0;z-index:1;
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:max-content;
+  padding:8px;background:var(--paper);border:1px solid var(--line-2);border-radius:var(--radius-small)}
+.wk-question-meta{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .wk-qhint{margin:12px 18px 0;padding:9px 0;border-block:1px solid var(--line-2);
   background:transparent;color:var(--ink-2);font-size:14px}
 
@@ -365,7 +372,7 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
   }
 }
 
-.wk-folio-number, .wk-draft-title, .wk-reference-layer, .wk-reference-card { display: none; }
+.wk-draft-title, .wk-reference-layer, .wk-reference-card { display: none; }
 .wk-draft { min-width: 0; }
 
 /* Desktop student workbench. The workbench uses the shared paper and pencil palette. */
@@ -384,33 +391,17 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
     grid-template-columns: clamp(240px, 25vw, 390px) minmax(0, 1fr) clamp(242px, 22vw, 340px);
   }
   .folio-work .wk-statement {
-    padding: 26px clamp(17px, 1.75vw, 25px) 24px;
+    padding: 16px clamp(17px, 1.75vw, 25px) 24px;
     border: 0;
     border-right: 1px solid var(--line);
     min-width: 0;
     min-height: 0;
   }
-  .folio-work .wk-statement:has(.wk-folio-number) h1::after { content: none; }
-  .folio-work .wk-statement h1 { font-size: clamp(21px, 1.7vw, 24px); line-height: 1.35; margin: 12px 0 20px; overflow-wrap: anywhere; }
+  .folio-work .wk-statement h1 { font-size: clamp(21px, 1.7vw, 24px); line-height: 1.35; margin: 6px 0 12px; overflow-wrap: anywhere; }
   .folio-work .wk-statement .md { color: var(--ink); line-height: 1.75; }
   .folio-work .wk-statement .wk-delivery { background: transparent; border-left-width: 2px; border-radius: 0; padding-inline: 12px 0; }
   .folio-work .wk-statement .math-block { border-radius: 3px; background: var(--paper); }
-  .folio-work :is(.wk-lang, .wk-crumb span) { border-radius: 3px; }
-  .folio-work .wk-folio-number {
-    position: relative;
-    display: block;
-    margin-top: 24px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid transparent;
-    color: var(--section);
-    font: 700 12px/1.35 var(--mono);
-    letter-spacing: .1em;
-  }
-  .folio-work .wk-folio-number::after {
-    content: ""; position: absolute; left: 0; bottom: -2px; width: 100%; height: 7px;
-    background: var(--section); opacity: .8; pointer-events: none;
-    mask: var(--pencil-stroke) center / 100% 100% no-repeat;
-  }
+  .folio-work .wk-lang { border-radius: 3px; }
   .folio-work .wk-answer { --work-gutter: clamp(24px, 2.25vw, 36px); scroll-padding-top: 88px; }
   .folio-work .wk-answer > * { flex: 0 0 auto; }
   .folio-work .wk-toolbar { background: var(--paper); padding-block: 8px; }
@@ -543,7 +534,6 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 
 @media (min-width: 1000px) and (max-width: 1100px) {
   .folio-work .wk-toolbar { gap: 4px; }
-  .folio-work .wk-toolbar .sep { margin-inline: 2px; }
   .folio-work .wk-editor { min-height: 218px; }
   .folio-work .disp .q { flex-basis: 100%; }
 }

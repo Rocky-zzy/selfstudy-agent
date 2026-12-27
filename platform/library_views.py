@@ -382,6 +382,7 @@ def import_items():
 
 
 def _sections(text):
+    text = text.replace("\r\n", "\n")
     parts = re.split(r"(?m)^===[ \t]*([A-Za-z0-9_.()-]{1,24})[ \t]*===[ \t]*$", text)
     if len(text) > 180000 or parts[0].strip():
         raise ValueError("请为每段保留一行题号标记，例如 === 1 ===")

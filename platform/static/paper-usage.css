@@ -1,0 +1,64 @@
+.pgu-wrap { max-width:1000px;margin:0 auto;font-variant-numeric:tabular-nums }
+.pgu-head h1 { margin:12px 0 20px;font-size:clamp(29px,3vw,38px) }
+.pgu-head:has(.pg-tabs) { display:flex; align-items:center; flex-wrap:wrap; gap:0 8px; margin-bottom:18px; border-bottom:1px solid var(--line) }
+.pgu-head:has(.pg-tabs) h1 { font-size:clamp(21px,2vw,29px); margin:0 0 7px }
+.pgu-head .pg-back { margin-bottom:7px }
+.pgu-head .pg-tabs { margin:0 0 -1px auto; border:0; gap:16px; align-self:flex-end }
+.pgu-head .pg-tabs a { padding-block:9px 12px }
+@media(max-width:500px){
+  .pgu-head:has(.pg-tabs) { gap:4px; margin-bottom:12px }
+  .pgu-head .pg-tabs { gap:12px }
+  .pgu-head .pg-tabs a { font-size:13px }
+}
+.pgu-inputs { display:flex;gap:18px;align-items:end;flex-wrap:wrap }
+.pgu-inputs label { display:grid;gap:4px;color:var(--ink-2);font-size:14px;min-width:0;flex:1 1 110px }
+.pgu-inputs .pg-field { width:100%;font-variant-numeric:tabular-nums;font-weight:500;font-size:16px }
+.pgu-inputs button { align-self:end;padding:10px 4px;line-height:1.7 }
+.pgu-advanced,.pgu-more { margin-top:12px;font-size:14px;color:var(--muted) }
+#pg-usage summary { cursor:pointer;color:var(--accent);width:fit-content;max-width:100%;font-size:14px }
+#pg-usage details[open] summary { margin-bottom:12px }
+#pgu-design { margin-left:18px;color:var(--muted);font-size:13px;display:inline-block }
+.pgu-advanced .pgu-inputs { gap:12px }
+.pgu-advanced label { flex:1 1 134px }
+#pgu-error,#pgu-dates { color:var(--danger);font-size:15px }
+.pgu-hero { display:grid;grid-template-columns:1fr minmax(270px,33%);gap:20px;align-items:center;
+  padding-block:22px;border-block:1px solid var(--line-2);margin-top:20px }
+.pgu-hero h2 { color:var(--muted);font:500 15px/1.5 var(--sans);margin:0 0 6px }
+.pgu-hero p { margin:0 }
+.pgu-hero span,#pgu-equation { color:var(--muted);font-size:14px }
+#pgu-total { font:600 clamp(36px,4vw,52px)/1.25 var(--serif);color:var(--accent);margin-inline-end:5px;overflow-wrap:anywhere }
+.pgu-cost { padding-inline-start:36px;border-inline-start:1px solid var(--line-2);font-size:15px }
+.pgu-cost p { display:flex;align-items:center;justify-content:space-between;gap:15px }
+.pgu-cost strong { font:600 21px/1.75 var(--sans) }
+.pgu-title { margin-top:24px }
+.pgu-title h2 { font-size:21px;margin:0 }
+.pgu-table :is(td,th):not(:first-child) { text-align:right }
+.pgu-table :is(td,th) { padding-block:10px }
+.pgu-table th[scope=row] { white-space:normal;overflow-wrap:anywhere;min-width:6em }
+.pgu-sum>* { font-weight:600!important }
+#pgu-bar { display:flex;height:7px;gap:2px;margin-top:22px;overflow:hidden }
+#pgu-legend { display:flex;gap:6px 24px;align-items:center;flex-wrap:wrap;font-size:14px;margin-top:8px }
+#pgu-legend span::before { content:"";display:inline-block;width:9px;height:9px;background:var(--stage);margin-right:7px;border-radius:50% }
+#pgu-bar span { background:var(--stage) }
+:is(#pgu-bar,#pgu-legend) span:nth-child(1) { --stage:var(--accent) }
+:is(#pgu-bar,#pgu-legend) span:nth-child(2) { --stage:var(--plum) }
+:is(#pgu-bar,#pgu-legend) span:nth-child(3) { --stage:var(--ok) }
+#pgu-message,#pgu-unreported { font-size:14px;color:var(--muted);margin:15px 0 0 }
+#pgu-period { max-width:620px }
+.pgu-more { border-top:1px solid var(--line);padding-top:10px }
+#pgu-actual .pgu-table :is(th,td):nth-child(2) { text-align:left;max-width:230px;overflow-wrap:anywhere;white-space:normal }
+@media(max-width:680px){
+  .pgu-hero { display:block;padding-block:14px }
+  .pgu-cost { margin-top:15px;border:none;padding:0 }
+  .pgu-cost strong { font-size:18px }
+  .pgu-inputs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px }
+  .pgu-inputs button { justify-self:start;padding:3px 0 }
+  #pgu-design { display:block;margin:4px 0 }
+  .pgu-table { font-size:13px }
+}
+@media print {
+  .pg-body:has(#pg-usage) :is(.nav,.pg-crumbs,.pg-tabs,button) { display:none }
+  .pgu-hero,.pgu-table tr { break-inside:avoid }
+  .pgu-wrap .pg-table-wrap { overflow:visible }
+  .pgu-inputs,.pgu-hero,#pgu-message,.pgu-title { margin-block:6px }
+}

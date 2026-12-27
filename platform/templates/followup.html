@@ -1,42 +1,38 @@
 {% extends "base.html" %}
 {% from "_rubric.html" import rubric_rows with context %}
 {% block title %}{{ f.title }} · Follow-up{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('homework-focus.css') }}">{% endblock %}
 {% block body %}
-<nav class="crumbs">
-  <a href="{{ url_for('index') }}">课程</a><span>/</span>
-  <a href="{{ url_for('chapter', code=f.chapter) }}">{{ f.chapter }}</a><span>/</span>
-  {% if parent %}<a href="{{ url_for('question', qid=parent.id) }}">{{ parent.code }} · {{ parent.title }}</a><span>/</span>{% endif %}
-  <span>Follow-up</span>
-</nav>
-
-<article class="question-page">
-  <header class="q-head">
-    <div class="q-head-top">
-      <span class="status draft">Follow-up · 纸面小测</span>
-      <span class="muted small">{{ f.id }} · 父题 {{ f.parent_code }}{% if parent %} · {{ parent.code }}{% endif %}</span>
-      {% if parent %}<a class="btn ghost" href="{{ url_for('question', qid=parent.id) }}">打开父题</a>{% endif %}
+<article class="question-page homework-followup">
+  <header class="q-head homework-head">
+    <div>
+      <p class="homework-meta">
+        <a href="{{ url_for('chapter', code=f.chapter) }}">{{ f.chapter }}</a>
+        {% if parent %} · <a href="{{ url_for('question', qid=parent.id) }}">{{ 'Parent question' if EN else '父题' }} {{ f.parent_code or parent.code }}</a>
+        {% elif f.parent_code %} · {{ 'Parent question' if EN else '父题' }} {{ f.parent_code }}{% endif %}
+      </p>
+      <h1>{{ f.title }}</h1>
+      <p class="homework-meta">{{ 'Paper quiz' if EN else '纸面小测' }} · {{ ui(f.status) }}</p>
     </div>
-    <h1>{{ f.title }}</h1>
-    <a class="btn" href="{{ url_for('library.item', qid=f.id) }}">审核与入库</a>
-    <p class="muted small">纸面题；无 AI 交互；学生看不到原题。状态：{{ f.status }}。</p>
+    <a class="btn primary" href="{{ url_for('library.item', qid=f.id) }}">{{ 'Review for the question bank' if EN else '审核与入库' }}</a>
   </header>
 
   {% include "_followup_review.html" %}
 
   <section class="prose">
-    <h2>题面（纸面考试用）</h2>
+    <h2>{{ 'Question' if EN else '题面' }}</h2>
     <div class="md">{{ statement_html | safe }}</div>
     {% if f.delivery %}<p class="delivery md"><b>作答要求：</b>{{ f.delivery }}</p>{% endif %}
   </section>
 
   <section class="prose">
-    <h2>标准答案 / 评分标准（教师侧）</h2>
+    <h2>{{ 'Reference answer and rubric' if EN else '标准答案与评分标准' }}</h2>
     <div class="md">{{ solution_html | safe }}</div>
     {% if f.rubric %}{{ rubric_rows(f.rubric) }}{% endif %}
   </section>
 
   {% if f.design %}
-  <details class="prose design" open>
+  <details class="prose design">
     <summary>父子关联 / 设计依据</summary>
     <div class="design-grid">
       {% for k, v in f.design.items() if k != 'content_review' %}

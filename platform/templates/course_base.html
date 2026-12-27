@@ -1,3 +1,8 @@
 {% extends "base.html" %}
 {% block head %}<link rel="stylesheet" href="{{ asset_url('course.css') }}">{% endblock %}
 {% block scripts %}<script src="{{ asset_url('course.js') }}" defer></script>{% endblock %}
+{% block body %}
+<div class="course-page">
+  {% block course_body %}{% endblock %}
+</div>
+{% endblock %}

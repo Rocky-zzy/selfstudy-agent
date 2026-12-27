@@ -1,0 +1,158 @@
+.pgp-dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(620px, 100vw);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-inline-start: 1px solid var(--line-2);
+  background: var(--paper-2);
+  color: var(--ink);
+  box-shadow: var(--shadow-hover);
+  font: 14px/1.55 var(--sans);
+}
+
+.pgp-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.pgp-dialog::backdrop { background: var(--backdrop); }
+.pgp-dialog :focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.pgp-header, .pgp-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px clamp(14px, 2vw, 24px);
+  background: var(--paper);
+}
+
+.pgp-header { border-bottom: 1px solid var(--line); }
+.pgp-header h2 { margin: 0; }
+.pgp-footer { border-top: 1px solid var(--line); }
+.pgp-footer .pgp-button { margin-inline-start: auto; flex: none; }
+.pgp-body {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 18px clamp(14px, 2vw, 24px) 24px;
+}
+
+.pgp-fields, .pgp-grid {
+  display: grid;
+  min-width: 0;
+  gap: 10px 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pgp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.pgp-label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }
+.pgp-button, .pgp-dialog :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-small);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.pgp-dialog :is(input, textarea, select) { width: 100%; }
+.pgp-dialog select { text-overflow: ellipsis; }
+.pgp-dialog textarea { resize: vertical; }
+.pgp-button { background: var(--paper-2); font-weight: 550; cursor: pointer; }
+.pgp-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pgp-button.pgp-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pgp-button.pgp-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent);
+}
+.pgp-button:disabled, .pgp-fields :disabled { opacity: .55; cursor: default; }
+
+.pgp-muted, .pgp-hint, .pgp-feedback, .pgp-text { margin: 0; overflow-wrap: anywhere; }
+.pgp-muted, .pgp-feedback { font-size: 13px; color: var(--muted); }
+.pgp-feedback:empty { display: none; }
+.pgp-hint {
+  padding: 7px 9px;
+  border-inline-start: 2px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 13px;
+}
+.pgp-text { white-space: pre-wrap; }
+.pgp-text .katex-display { margin-block: 8px; overflow: auto hidden; padding-block: 3px; }
+.pgp-text .katex { white-space: normal; }
+.pgp-text .katex .base { white-space: nowrap; }
+
+.pgp-preview, .pgp-priority {
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--paper);
+}
+.pgp-preview h3, .pgp-priority h3 { margin: 0 0 6px; font-size: 16px; }
+.pgp-preview[hidden] { display:none }
+.pgp-preview:not([hidden]) { border-left:3px solid var(--accent);background:var(--accent-soft) }
+.pgp-changes p { margin:5px 0;font-size:14px }
+.pgp-changes .pgp-scope { color:var(--accent);font-size:13px }
+.pgp-complete { border:1px solid var(--line);border-radius:var(--radius-small) }
+.pgp-complete>div { padding:10px 12px }
+.pgp-dialog h4, .pgp-dialog h5 { margin: 6px 0 2px; font-size: 13px; }
+.pgp-priority ol { margin: 0 0 4px; padding-inline-start: 20px; }
+.pgp-priority li::marker { color: var(--plum); }
+.pgp-rule-list { display: grid; margin: 0; font-size: 13px; }
+.pgp-rule-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 4px 12px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.pgp-rule-list > div:last-child { border-bottom: 0; }
+.pgp-rule-list dt { color: var(--muted); }
+.pgp-rule-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+.pgp-models, .pgp-history, .pgp-version, .pgp-history-questions, .pgp-history-rubric {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+}
+.pgp-dialog summary {
+  padding: 8px 12px;
+  border-radius: var(--radius-small);
+  background: var(--paper);
+  color: var(--plum);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pgp-dialog summary:hover { background: var(--plum-soft); }
+.pgp-dialog details[open] > summary { border-bottom: 1px solid var(--line); }
+.pgp-models > .pgp-form, .pgp-versions, .pgp-version-body,
+.pgp-history-question-select, .pgp-history-rubric > div {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.pgp-model-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.pgp-version-body > .pgp-button { justify-self: start; }
+.pgp-history-rubric { margin-top: 8px; }
+.pgp-history-criterion + .pgp-history-criterion { padding-top: 6px; border-top: 1px solid var(--line); }
+.pgp-version-reason { color: var(--ink-2); }
+
+@media (max-width: 520px) {
+  .pgp-grid { grid-template-columns: minmax(0, 1fr); }
+  .pgp-footer { flex-wrap: wrap; }
+}

@@ -1,28 +1,49 @@
 {% extends "course_base.html" %}
 {% block title %}教师题库{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
 {% import "_figures.html" as figures %}
-<header class="course-head library-head">
+<header class="course-head library-head author-heading">
   <h1>{{ 'Question bank' if EN else '题库' }}</h1>
-  <div class="course-actions"><a class="btn" href="{{ url_for('library.item') }}">录入传统题</a>
-    <a class="btn" href="{{ url_for('library.import_items') }}">导入 Word / PDF</a>
-    <a class="btn" href="{{ url_for('generate_page') }}">AI 出题</a>
-    <a class="btn" href="{{ url_for('library.assignments') }}">布置与管理作业</a>
-    <a class="btn primary" href="{{ url_for('course.bank') }}">组周测卷</a></div>
+  <div class="author-actions">
+    <a class="btn primary" href="{{ url_for('library.item') }}">{{ 'Add a question' if EN else '录入题目' }}</a>
+    <details class="author-disclosure">
+      <summary>{{ 'More actions' if EN else '更多操作' }}</summary>
+      <div class="author-panel">
+        <a href="{{ url_for('library.import_items') }}">导入 Word / PDF</a>
+        <a href="{{ url_for('generate_page') }}">AI 出题</a>
+        <a href="{{ url_for('library.assignments') }}">布置与管理作业</a>
+        <a href="{{ url_for('course.bank') }}">组周测卷</a>
+      </div>
+    </details>
+  </div>
 </header>
 <nav class="bank-tabs" aria-label="{{ 'Question banks' if EN else '题库分类' }}">
   {% for key,label in banks.items() %}<a
     {% if bank == key %}aria-current="page"{% endif %} href="{{ url_for('library.index', bank=key) }}">{{ ui(label) }} <span>{{ count[key] }}</span></a>{% endfor %}
 </nav>
-<form class="course-actions course-section library-filters">
+{% set advanced_active = request.args.get('chapter') or request.args.get('node') or request.args.get('kind') or request.args.get('used') %}
+<form class="library-filters author-bank-search">
   <input type="hidden" name="bank" value="{{ bank }}">
-  <label>题号或标题 <input type="search" name="q" value="{{ request.args.get('q','') }}"></label>
-  <label>章节 <select name="chapter"><option value="">全部</option>{% for code in chapters %}<option{% if code == request.args.get('chapter') %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
-  <label>知识点 <input name="node" value="{{ request.args.get('node','') }}"></label>
-  <label>题型 <select name="kind"><option value="">全部</option>{% for key,label in types.items() %}<option value="{{ key }}"{% if key == request.args.get('kind') %} selected{% endif %}>{{ ui(label) }}</option>{% endfor %}</select></label>
-  <label>使用记录 <select name="used"><option value="">全部</option><option value="yes"{% if request.args.get('used') == 'yes' %} selected{% endif %}>已有记录</option><option value="no"{% if request.args.get('used') == 'no' %} selected{% endif %}>暂无记录</option></select></label>
-  <button class="btn">筛选</button>
-  {% if searching %}<a class="link" href="{{ url_for('library.index',bank=bank) }}">{{ 'Reset filters' if EN else '清空筛选' }}</a>{% endif %}
+  <input type="search" name="q" value="{{ request.args.get('q','') }}"
+    aria-label="{{ 'Question code or title' if EN else '题号或标题' }}"
+    placeholder="{{ 'Question code or title' if EN else '题号或标题' }}">
+  <button class="btn">{{ 'Search' if EN else '搜索' }}</button>
+  <details class="author-disclosure author-filter-options">
+    <summary>{% if advanced_active %}{{ 'Filters applied' if EN else '已筛选' }}{% else %}{{ 'Filters' if EN else '筛选' }}{% endif %}</summary>
+    <div class="author-panel">
+      <div class="author-filter-fields">
+        <label>章节 <select name="chapter"><option value="">全部</option>{% for code in chapters %}<option{% if code == request.args.get('chapter') %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
+        <label>知识点 <input name="node" value="{{ request.args.get('node','') }}"></label>
+        <label>题型 <select name="kind"><option value="">全部</option>{% for key,label in types.items() %}<option value="{{ key }}"{% if key == request.args.get('kind') %} selected{% endif %}>{{ ui(label) }}</option>{% endfor %}</select></label>
+        <label>使用记录 <select name="used"><option value="">全部</option><option value="yes"{% if request.args.get('used') == 'yes' %} selected{% endif %}>已有记录</option><option value="no"{% if request.args.get('used') == 'no' %} selected{% endif %}>暂无记录</option></select></label>
+      </div>
+      <div class="author-actions">
+        <button class="btn primary">{{ 'Apply filters' if EN else '应用筛选' }}</button>
+        {% if searching %}<a class="link" href="{{ url_for('library.index',bank=bank) }}">{{ 'Reset filters' if EN else '清空筛选' }}</a>{% endif %}
+      </div>
+    </div>
+  </details>
 </form>
 <div class="library-chapters" data-library-chapters>
 {% for chapter, rows in groups %}

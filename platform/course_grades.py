@@ -21,6 +21,13 @@ STATUS = {
     "pending_initial": "待初评", "audit_pending": "待整份复核", "audit_running": "整份复核中",
     "audit_disputed": "待教师裁决", "audit_failed": "复核待重试",
 }
+ASSESSMENT_KINDS = {
+    "assignment": ("作业", "Homework"),
+    "quiz": ("周测", "Quiz"),
+    "midterm": ("期中考试", "Midterm"),
+    "final": ("期末考试", "Final"),
+    "other": ("其他考核", "Other assessment"),
+}
 
 
 def _result(score, possible, status, **fields):
@@ -39,12 +46,75 @@ def catalog(db):
     return assignments, quizzes
 
 
+def _paper_archives(db, owner):
+    # A database from before the paper-grading migration has no archives.
+    tables = db.execute(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('pg_assessments','pg_archives')"
+    ).fetchone()[0]
+    if tables != 2:
+        return []
+    entries = []
+    for row in db.execute(
+        "SELECT a.id,a.kind,a.day,a.created AS created_at,a.source_quiz,r.snapshot"
+        " FROM pg_assessments a JOIN pg_archives r ON r.id=a.archive_id AND r.aid=a.id WHERE a.owner=?",
+        (owner,),
+    ):
+        snapshot = json.loads(row["snapshot"])
+        assessment = {key: row[key] for key in ("id", "kind", "day", "created_at", "source_quiz")}
+        assessment.update(title=snapshot["title"], paper=True)
+        entries.append((assessment, snapshot))
+    return entries
+
+
+def _paper_rows(assessment, snapshot, people, class_code, student_id):
+    items = [
+        {"id": question["id"], "title": question["label"], "points": question["points"],
+         "code": f"Q{position}", "position": position}
+        for position, question in enumerate(snapshot["questions"], 1)
+    ]
+    totals, details = [], []
+    for saved in snapshot["rows"]:
+        sid, recorded_class = saved["student_id"], saved["class_code"]
+        if (class_code and recorded_class != class_code) or (student_id and sid != student_id):
+            continue
+        person = people.get(sid, {})
+        member = {"student_id": sid, "assessment_id": assessment["id"], "number": saved["number"],
+                  "class_code": recorded_class, "name": person.get("name", ""), "anon": person.get("anon"),
+                  "kind": assessment["kind"], "paper": True}
+        status = saved["status"]
+        absent = status == "absent"
+        grades = {question["id"]: question for question in saved["questions"]} if not absent else {}
+        rows = []
+        for item in items:
+            grade = grades.get(item["id"], {})
+            score = grade.get("score")
+            item_status = "absent" if absent else "unrecorded" if score is None else "graded"
+            rows.append({
+                **member, **_result(score, item["points"], item_status, initial_score=grade.get("ai_score")),
+                "item_id": item["id"], "position": item["position"], "item_title": item["title"],
+                "item_code": item["code"],
+            })
+        details.extend(rows)
+        total = saved["score"] if status == "graded" else None
+        initial = (round(sum(row["initial_score"] for row in rows), 8)
+                   if rows and all(row["initial_score"] is not None for row in rows) else None)
+        totals.append({
+            **member, **_result(total, snapshot["total"], status, initial_score=initial),
+            "submitted": sum(row["score"] is not None for row in rows), "item_count": len(rows),
+        })
+    return items, totals, details
+
+
 @work_store.grade_snapshot()
-def records(class_code="", assessment_id="", student_id="", *, with_evidence=False):
+def records(class_code="", assessment_id="", student_id="", *, with_evidence=False, paper_owner=""):
     """Return only roster participants. Unallocated legacy work needs explicit scope."""
     with course_store.connection() as db:
         assignments, quizzes = catalog(db)
-        assessments = sorted(assignments + quizzes, key=lambda a: (a["day"], a.get("seq", 0), a["created_at"], a["id"]))
+        archives = _paper_archives(db, paper_owner) if paper_owner and not with_evidence else []
+        quizzes += [a for a, _ in archives if a["kind"] == "quiz"]
+        exams = [a for a, _ in archives if a["kind"] != "quiz"]
+        assessments = sorted(assignments + quizzes + exams,
+                             key=lambda a: (a["day"], a.get("seq", 0), a["created_at"], a["id"]))
         visible = [a for a in assessments if not assessment_id or a["id"] == assessment_id]
         visible_ids = {a["id"] for a in visible}
         items = defaultdict(list)
@@ -73,6 +143,11 @@ def records(class_code="", assessment_id="", student_id="", *, with_evidence=Fal
             audits[row["assignment_id"], row["student_id"]] = audit
         roster = [dict(r) for r in db.execute(
             "SELECT r.*,s.anon FROM course_roster r JOIN students s ON s.id=r.student_id ORDER BY r.class_code,r.number")]
+        people = {r["student_id"]: r for r in roster}
+        if any(saved["student_id"] not in people for a, archive in archives if a["id"] in visible_ids
+               for saved in archive["rows"]):
+            for row in db.execute("SELECT id,anon FROM students"):
+                people.setdefault(row["id"], dict(row))
         participants = [dict(r) for r in db.execute(
             "SELECT p.*,r.number,r.name,s.anon FROM course_participants p"
             " JOIN course_roster r USING(student_id) JOIN students s ON s.id=p.student_id"
@@ -193,13 +268,24 @@ def records(class_code="", assessment_id="", student_id="", *, with_evidence=Fal
         totals.append({**member, **_result(score, sum(r["possible"] or 0 for r in rows), status),
                        "initial_score": initial_total, "submitted": submitted, "item_count": len(rows),
                        "managed": aid in managed})
+    for assessment, snapshot in archives:
+        aid = assessment["id"]
+        if aid not in visible_ids:
+            continue
+        items[aid], paper_totals, paper_details = _paper_rows(assessment, snapshot, people, class_code, student_id)
+        for row in paper_totals:
+            display_roster.setdefault(row["student_id"], {
+                key: row[key] for key in ("student_id", "number", "name", "class_code", "anon")
+            })
+        totals.extend(paper_totals)
+        details.extend(paper_details)
     if with_evidence and student_id:
         eligible = {m["assessment_id"] for m in participants if m["student_id"] == student_id
                     and (not class_code or m["class_code"] == class_code)}
         assignments = [a for a in assignments if a["id"] in eligible]
         quizzes = [a for a in quizzes if a["id"] in eligible]
         visible = [a for a in visible if a["id"] in eligible]
-    return {"assessments": visible, "assignments": assignments, "quizzes": quizzes,
+    return {"assessments": visible, "assignments": assignments, "quizzes": quizzes, "exams": exams,
             "students": sorted(display_roster.values(), key=lambda x: (x["class_code"], x["number"])),
             "totals": totals, "details": details, "pairs": pairs, "items": items, "review_rows": review_rows}
 
@@ -217,10 +303,10 @@ def _incomplete_status(kind, rows, submitted):
 
 
 _TOTAL_COLUMNS = ("anon", "class_code", "kind", "assessment_id", "score", "possible", "rate", "status", "initial_score",
-                  "submitted", "item_count")
+                  "submitted", "item_count", "paper")
 _ITEM_COLUMNS = _TOTAL_COLUMNS[:4] + ("item_id", "position", "item_code", "item_title", "score", "possible",
                                       "rate", "status", "initial_score", "submitted_at", "revision_id",
-                                      "content_score", "content_possible")
+                                      "content_score", "content_possible", "paper")
 _PAIR_COLUMNS = _TOTAL_COLUMNS[:4] + (
     "position", "parent_id", "parent_code", "parent_assignment_id", "parent_revision_id", "child_id",
     "parent_score", "parent_possible", "parent_rate", "parent_status",
@@ -241,14 +327,16 @@ def analysis_zip(data):
             writer.writerows([_csv_cell(row.get(key)) for key in columns] for row in rows)
             archive.writestr(name + ".csv", buffer.getvalue().encode("utf-8-sig"))
         source_ids = {r["parent_assignment_id"] for r in data["pairs"] if r["parent_assignment_id"]}
-        labels = {a["id"]: {"title": a["title"], "kind": a["kind"], "date": a["day"]}
+        labels = {a["id"]: {"title": a["title"], "kind": a["kind"], "date": a["day"],
+                              "paper": bool(a.get("paper"))}
                   for a in data["assessments"] + [a for a in data["assignments"] if a["id"] in source_ids]}
         archive.writestr("data_dictionary.json", json.dumps({
             "assessments": labels, "status": STATUS,
             "fields": {
                 "anon": "Stable anonymous student identifier.",
                 "class_code": "Class recorded when the assessment roster was saved.",
-                "assessment_id": "Assignment ID or immutable quiz version ID.",
+                "assessment_id": "Assignment, manual quiz, or archived paper assessment ID.",
+                "paper": "True for grades from a confirmed paper-grading archive.",
                 "item_id": "Question ID in the assignment or Follow-up bank ID used in the quiz.",
                 "position": "Position in the assignment (zero-based) or printed quiz (one-based).",
                 "revision_id": "Effective assignment submission revision. Blank for paper scores.",
@@ -314,16 +402,28 @@ def workbook(data):
             cells.append(f'{row["score"]:g}/{row["possible"]:g}' if row and row["score"] is not None
                          else STATUS[row["status"]] if row else None)
         wide.append([student["number"], student["name"], student["class_code"], *cells])
-    table("总成绩", ["学号", "姓名", "当前班级"] + [a["title"] for a in data["assessments"]], wide)
-    names = {a["id"]: a["title"] for a in data["assignments"] + data["quizzes"]}
-    for kind, name in (("assignment", "作业逐题"), ("quiz", "周测逐题")):
+    names = {}
+    for a in data["assignments"] + data["quizzes"] + data.get("exams", []):
+        title_text = a["title"]
+        if a.get("paper"):
+            title_text += " · " + ASSESSMENT_KINDS[a["kind"]][0] + "纸卷"
+        elif a["kind"] == "quiz":
+            title_text += " · 手工录分"
+        names[a["id"]] = title_text
+    table("总成绩", ["学号", "姓名", "当前班级"] + [names[a["id"]] for a in data["assessments"]], wide)
+    kinds = {a["kind"] for a in data["assessments"]} | {"assignment", "quiz"}
+    for kind, name in (("assignment", "作业逐题"), ("quiz", "周测逐题"), ("midterm", "期中逐题"),
+                       ("final", "期末逐题"), ("other", "其他考核逐题")):
+        if kind not in kinds:
+            continue
         table(name, ["学号", "姓名", "考核班级", "考核", "题号", "初分", "得分", "满分", "得分率", "状态"], [
             [r["number"], r["name"], r["class_code"], names[r["assessment_id"]], r["item_code"],
              r.get("initial_score"), r["score"], r["possible"], r["rate"], STATUS[r["status"]]]
             for r in data["details"] if r["kind"] == kind], (8,))
-    table("考核总分明细", ["学号", "姓名", "班级", "考核", "初分", "总分", "满分", "得分率", "状态"], [
+    table("考核总分明细", ["学号", "姓名", "班级", "考核", "初分", "总分", "满分", "得分率", "状态", "考核类型"], [
         [r["number"], r["name"], r["class_code"], names[r["assessment_id"]], r.get("initial_score"),
-         r["score"], r["possible"], r["rate"], STATUS[r["status"]]] for r in data["totals"]], (7,))
+         r["score"], r["possible"], r["rate"], STATUS[r["status"]], ASSESSMENT_KINDS[r["kind"]][0]]
+        for r in data["totals"]], (7,))
     table("父子题对照", ["学号", "姓名", "周测班级", "周测", "子题", "来源作业", "父题", "父题内容分", "父题内容满分",
                     "父题内容得分率", "子题得分", "子题满分", "子题得分率", "父题状态", "子题状态"], [
         [r["number"], r["name"], r["class_code"], names[r["assessment_id"]], f'Q{r["position"]}',

@@ -1,37 +1,28 @@
 {% extends "base.html" %}
 {% block title %}{{ c.code }} · {{ c.cn }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('overview.css') }}">{% endblock %}
 {% block body %}
-<nav class="crumbs"><a href="{{ url_for('index') }}">课程</a><span>/</span><span>{{ c.code }}</span></nav>
-
 <section class="chapter-head">
   <div>
-    <p class="eyebrow">{{ c.code }}{% if c.en %} · {{ c.en }}{% endif %}</p>
-    <h1>{{ c.cn }}</h1>
-    <p class="lede">{{ c.summary }}</p>
+    <nav class="crumbs"><a href="{{ url_for('index') }}">{{ 'Course' if EN else '课程' }}</a><span>/</span><span>{{ c.code }}{% if not EN and c.en %} · {{ c.en }}{% endif %}</span></nav>
+    <h1>{{ c.en if EN and c.en else c.cn }}</h1>
   </div>
   <div class="chapter-actions">
-    <a class="btn ghost" href="{{ url_for('library.index', bank='draft', chapter=c.code) }}">{{ 'Review questions' if EN else '本章待审题目' }}</a>
-    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">{{ '出综合题' if c.code == 'MIX' else 'AI 出题' }}</a>
+    <a class="link" href="{{ url_for('library.index', bank='draft', chapter=c.code) }}">{{ 'Review drafts' if EN else '待审题目' }}</a>
     {% if c.code != 'MIX' %}
-    <a class="btn ghost" href="{{ url_for('new_question', chapter=c.code) }}">手动新建</a>
+    <a class="link" href="{{ url_for('new_question', chapter=c.code) }}">{{ 'Write one' if EN else '手动新建' }}</a>
     {% endif %}
+    <a class="btn primary" href="{{ url_for('generate_page', chapter=c.code) }}">{{ ('Mixed question' if EN else '出综合题') if c.code == 'MIX' else ('AI draft' if EN else 'AI 出题') }}</a>
   </div>
 </section>
-
-<section class="nodes-line">
-  <span class="nodes-label">{{ '跨讲综合：按主线选 2–4 个节点' if c.code == 'MIX' else '本章 ' ~ c.node_count ~ ' 个知识点' }}</span>
-  <span class="nodes-short">
-    {% for k in c.key_points %}<span class="key-point">{{ k }}</span>{% endfor %}
-  </span>
-  {% if c.node_count > 6 %}
-  <details class="nodes-more">
-    <summary>展开全部</summary>
-    <div class="node-cloud">
-      {% for n in c.nodes %}<span class="node-chip {{ 'proc' if n.type == 'procedure' }}">{{ n.title }}</span>{% endfor %}
-    </div>
-  </details>
-  {% endif %}
-</section>
+<details class="chapter-outline">
+  <summary>{{ ('Choose 2–4 related concepts' if EN else '跨讲综合 · 按主线选 2–4 个节点') if c.code == 'MIX' else (('Overview · ' ~ c.node_count ~ ' concepts') if EN else ('章节简介 · ' ~ c.node_count ~ ' 个知识点')) }}</summary>
+  <p>{{ c.summary }}</p>
+  <div class="nodes-short">{% for k in c.key_points %}<span class="key-point">{{ k }}</span>{% endfor %}</div>
+  <div class="node-cloud">
+    {% for n in c.nodes %}<span class="node-chip {{ 'proc' if n.type == 'procedure' }}">{{ n.title }}</span>{% endfor %}
+  </div>
+</details>
 
 <section class="qlist">
   <div class="panel-head">

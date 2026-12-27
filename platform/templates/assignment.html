@@ -1,17 +1,20 @@
 {% extends "base.html" %}
 {% block title %}{{ a.title }} · Math for AI{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('student-focus.css') }}">{% endblock %}
 {% block body %}
-<div style="max-width:1000px;margin:30px auto;padding:0 22px">
-  <p class="eyebrow" style="margin:0">作业</p>
-  <h1 style="font-family:var(--serif);font-size:28px;margin:6px 0 6px">{{ a.title }}</h1>
-  <p class="muted">{{ a.description }}</p>
-  <p class="muted small">{{ a.chapters|join(' + ') if a.chapters else '' }} · 共 {{ items|length }} 题
-    · 已完成 {{ items|selectattr('done')|list|length }}</p>
+<div class="student-assignment">
+  <header>
+    <a class="small" href="{{ url_for('index') }}#assignments">← {{ 'Assignments' if EN else '作业' }}</a>
+    <h1>{{ a.title }}</h1>
+    <p class="muted small">{% if a.chapters %}{{ a.chapters|join(' + ') }} · {% endif %}
+      {{ items|selectattr('done')|list|length }}/{{ items|length }} {{ 'submitted' if EN else '题已交' }}</p>
+    {% if a.description %}<p class="muted">{{ a.description }}</p>{% endif %}
+  </header>
 
   {% for it in items %}
-  <div class="qcard" style="margin-top:12px">
+  <div class="qcard">
     <div class="qcard-top">
-      <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span>
         {% if it.done %}<span class="status active">已交</span>
         {% elif it.state and it.state.status == 'open' %}<span class="status draft">草稿</span>
         {% else %}<span class="status">未开始</span>{% endif %}
@@ -19,12 +22,14 @@
       </span>
       <span class="muted small">{{ it.q.code or '' }}</span>
     </div>
-    <h3 style="margin:6px 0 8px">{{ loop.index }}. {{ it.q.title }}</h3>
-    {% if it.q.preview %}<p class="qcard-preview math-text">{{ it.q.preview }}</p>{% endif %}
-    <div class="qcard-foot">
-      <a class="link" href="{{ url_for('work_in_assignment', aid=a.id, qid=it.q.id) }}">
-        {% if it.done %}{{ 'View submission' if EN else '查看提交' }}{% elif it.state %}{{ 'Continue' if EN else '继续作答' }}{% else %}{{ 'Start' if EN else '开始作答' }}{% endif %} →</a>
+    <div class="student-assignment-question">
+      <h2>{{ loop.index }}. {{ it.q.title }}</h2>
+      <div class="qcard-foot">
+        <a class="link" href="{{ url_for('work_in_assignment', aid=a.id, qid=it.q.id) }}">
+          {% if it.done %}{{ 'View submission' if EN else '查看提交' }}{% elif it.state %}{{ 'Continue' if EN else '继续作答' }}{% else %}{{ 'Start' if EN else '开始作答' }}{% endif %} →</a>
+      </div>
     </div>
+    {% if it.q.preview %}<p class="qcard-preview math-text">{{ it.q.preview }}</p>{% endif %}
   </div>
   {% endfor %}
   {% if not items %}<p class="muted">这次作业还没有题目。</p>{% endif %}

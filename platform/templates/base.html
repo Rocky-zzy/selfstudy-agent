@@ -7,16 +7,18 @@
 <link rel="stylesheet" href="{{ asset_url('style.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/katex/katex.min.css') }}">
 {% block head %}{% endblock %}
+<link rel="stylesheet" href="{{ asset_url('navigation.css') }}">
 </head>
 <body{% block body_class %}{% endblock %}>
 {% if isolated_http_fixture %}
 <div role="alert" class="http-test-notice">HTTP TEST ONLY / HTTP 隔离测试：禁止输入真实密码、个人 API Key 或使用真实学习记录。<a href="/">共同首页</a></div>
 {% endif %}
-<header class="nav">
-  <a class="brand" href="{{ url_for('index') }}">
+<header class="nav site-nav">
+  <a class="brand" href="{{ url_for('index') }}" aria-label="{{ 'Math for AI home' if EN else 'Math for AI 首页' }}">
     {% from "_figures.html" import mark %}{{ mark() }}
     <span class="brand-text">Math for AI<small>{% if auth_role == 'teacher' %}{{ 'Teaching' if EN else '教师端' }}{% elif auth_role == 'student' %}{{ 'Learning' if EN else '学生端' }}{% else %}{{ 'Course platform' if EN else '课程平台' }}{% endif %}</small></span>
   </a>
+  {% block workspace_nav %}{% endblock %}
   {% set endpoint = request.endpoint %}
   <nav class="nav-links" aria-label="{{ 'Main navigation' if EN else '主导航' }}">
     {% if auth_role == 'student' %}
@@ -24,20 +26,24 @@
       <a href="{{ url_for('index') }}#path"{% if endpoint == 'index' %} data-nav-fragment="path"{% elif endpoint == 'work_question' %} aria-current="location"{% endif %}>学习路径</a>
       <a href="{{ url_for('student_review_list') }}"{% if endpoint in ('student_review_list','student_review_detail') %} aria-current="{{ 'page' if endpoint == 'student_review_list' else 'location' }}"{% endif %}>{{ 'Review' if EN else '错题与复盘' }}</a>
       <a href="{{ url_for('student_ai_page') }}"{% if endpoint == 'student_ai_page' %} aria-current="page"{% endif %}>我的 AI</a>
-      <span class="nav-user" title="当前学号">{{ student_ext }}</span>
     {% elif auth_role == 'teacher' %}
       <a href="{{ url_for('index') }}"{% if endpoint in ('index','chapter','question','question_student','question_teacher','followup_detail','work_question','work_in_assignment','new_question') %} aria-current="{{ 'page' if endpoint == 'index' else 'location' }}"{% endif %}>课程</a>
       <a href="{{ url_for('grading') }}"{% if endpoint in ('grading','grading_assignment','question_submissions_page','submission_detail') %} aria-current="{{ 'page' if endpoint == 'grading' else 'location' }}"{% endif %}>作业批改</a>
+      <a href="{{ url_for('paper.index') }}"{% if endpoint and endpoint.startswith('paper.') %} aria-current="page"{% endif %}>{{ 'Paper Grading' if EN else '纸卷批改' }}</a>
       <a href="{{ url_for('library.index') }}"{% if endpoint and endpoint.startswith('library.') %} aria-current="page"{% endif %}>{{ 'Question Bank' if EN else '题库' }}</a>
       <a href="{{ url_for('course.overview') }}"{% if endpoint in ('course.overview','course.evidence','course.student','course.assessment','course.pairs') %} aria-current="{{ 'page' if endpoint == 'course.overview' else 'location' }}"{% endif %}>{{ 'Gradebook' if EN else '成绩总览' }}</a>
-      <a href="{{ url_for('generate_page') }}"{% if endpoint == 'generate_page' %} aria-current="page"{% endif %}>AI 出题</a>
-      <a href="{{ url_for('teacher_ai_page') }}"{% if endpoint == 'teacher_ai_page' %} aria-current="page"{% endif %}>{{ 'AI settings' if EN else '模型设置' }}</a>
-      <a href="{{ url_for('gen_review_list') }}"{% if endpoint in ('gen_review_list','gen_review_page') %} aria-current="{{ 'page' if endpoint == 'gen_review_list' else 'location' }}"{% endif %}>出题审核</a>
-      <span class="nav-user" title="教师账号">{{ teacher_username }}</span>
-      <button type="button" class="btn teacher-language" data-teacher-language="{{ 'zh' if EN else 'en' }}"
-        data-language-url="{{ url_for('teacher_language') }}" lang="{{ 'zh-CN' if EN else 'en' }}"
-        aria-label="{{ 'Switch interface to Chinese' if EN else 'Switch interface to English' }}">{% if EN %}&#20013;&#25991;{% else %}English{% endif %}</button>
     {% endif %}
+    {% if auth_role %}
+    <details class="nav-more" data-disclosure>
+      <summary><span class="nav-compact-label">{{ 'Menu' if EN else '导航' }}</span><span class="nav-wide-label">{% if auth_role == 'student' %}{{ 'Account' if EN else '账号' }}{% else %}{{ 'More' if EN else '更多' }}{% endif %}</span></summary>
+      <div class="nav-drawer">
+        <div class="nav-destinations"></div>
+        {% if auth_role == 'teacher' %}
+        <a href="{{ url_for('generate_page') }}"{% if endpoint == 'generate_page' %} aria-current="page"{% endif %}>{{ 'AI authoring' if EN else 'AI 出题' }}</a>
+        <a href="{{ url_for('gen_review_list') }}"{% if endpoint in ('gen_review_list','gen_review_page') %} aria-current="{{ 'page' if endpoint == 'gen_review_list' else 'location' }}"{% endif %}>{{ 'Review drafts' if EN else '出题审核' }}</a>
+        <a href="{{ url_for('teacher_ai_page') }}"{% if endpoint == 'teacher_ai_page' %} aria-current="page"{% endif %}>{{ 'AI settings' if EN else '模型设置' }}</a>
+        {% endif %}
+        <span class="nav-user">{{ teacher_username if auth_role == 'teacher' else student_ext }}</span>
     {% if shared_logout_token %}
       <a class="nav-return" href="/">{{ 'Shared homepage' if EN else '共同首页' }}</a>
       <form class="nav-logout-form" action="{{ url_for('logout') }}" method="post">
@@ -47,8 +53,18 @@
     {% elif auth_role %}
       <a class="nav-logout" href="{{ url_for('logout') }}">退出</a>
     {% endif %}
+      </div>
+    </details>
+    {% if auth_role == 'teacher' %}
+      <button type="button" class="teacher-language" data-teacher-language="{{ 'zh' if EN else 'en' }}"
+        data-language-url="{{ url_for('teacher_language') }}" lang="{{ 'zh-CN' if EN else 'en' }}"
+        title="{{ 'Switch interface to Chinese' if EN else '切换到英文' }}"
+        aria-label="{{ 'Switch interface to Chinese' if EN else 'Switch interface to English' }}">{{ '中文' if EN else 'EN' }}</button>
+    {% endif %}
+    {% endif %}
   </nav>
 </header>
+<script src="{{ asset_url('navigation.js') }}"></script>
 
 <main class="shell">
 {% block body %}{% endblock %}

@@ -19,6 +19,10 @@
 | `platform/followup_views.py`、`followup.py` | 子题接口与子题生成、独立求解和内容复核 |
 | `platform/ai_settings.py` | 学生和教师的模型配置、连接测试与模型列表 |
 | `platform/library_views.py`、`library_store.py` | 题库、审核、发布和冻结版本 |
+| `platform/paper_views.py`、`paper_store.py`、`paper_queue.py` | 教师纸卷考试、版本、后台队列及学生个人总分 |
+| `platform/paper_recognition.py`、`paper_ink.py`、`paper_formula.py`、`paper_tf.py` | 扫描分卷、手写复核、本机公式及判断表识别 |
+| `platform/paper_grading.py`、`paper_checks.py`、`paper_linear.py`、`paper_batches.py` | 采分点证据、程序验算、独立核验、批次与教师确认 |
+| `docs/platform/21_纸卷批改.md` | 建考、校对、试批、统一重批、成绩与用量说明 |
 | `platform/course_views.py`、`course_store.py` | 班级、成绩、组卷与导出 |
 | `platform/static/work-feedback.js` | 学生端提交后的评分轮询与反馈渲染 |
 | `platform/static/question-actions.js` | 题目详情页的发布状态与删除操作 |

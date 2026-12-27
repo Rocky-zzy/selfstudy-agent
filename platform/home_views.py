@@ -6,6 +6,7 @@ import sys
 
 import chapters
 import course_grades
+import paper_store
 import course_store
 import grading as grading_mod
 import i18n
@@ -236,6 +237,7 @@ def _student_home():
         elif review_counts["passed"]:
             review_tab = "passed"
     return render_template("student_home.html", next_step=next_step, assignments=assigns,
+                           paper_totals=paper_store.published(stu["id"]),
                            chapter_cards=chapter_cards, empty_chapters=empty_chapters, stu=stu,
                            total_done=total_done, total_started=total_started,
                            hw_done=sum(a["done"] for a in assigns),

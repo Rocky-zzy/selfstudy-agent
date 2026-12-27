@@ -1,21 +1,38 @@
 {% extends "course_base.html" %}
 {% block title %}{{ quiz.title }} · 周测{% endblock %}
-{% block body %}
-<p class="crumbs"><a href="{{ url_for('course.bank') }}">纸质测试题库</a></p>
-<header class="course-head">
-  <div><h1>{{ quiz.title }}</h1><p>{{ quiz.day }} · {{ quiz.classes|join(' / ') }} · {{ '%g'|format(quiz['items']|sum(attribute='points')) }} 分</p></div>
-  <div class="course-actions">
-    <a class="btn primary" href="{{ url_for('course.paper', quiz_id=quiz.id) }}"{% if auto_download %} data-paper-download{% endif %}>下载学生卷 PDF</a>
-    <a class="btn" href="{{ url_for('course.bank', **{'from':quiz.id}) }}">另存新版</a>
-    <a class="btn" href="{{ url_for('course.assessment', assessment_id=quiz.id) }}">成绩分布</a>
-    {% if quiz['items']|selectattr('assignment_id')|list %}<a class="btn" href="{{ url_for('course.pairs', quiz_id=quiz.id) }}">父子题对照</a>{% endif %}
+{% block course_body %}
+<header class="course-head course-quiz-head">
+  <div>
+    <p class="course-meta"><a href="{{ url_for('course.bank') }}">{{ 'Paper quiz bank' if EN else '纸质测试题库' }}</a></p>
+    <h1>{{ quiz.title }}</h1>
+    <p class="course-meta">{{ quiz.day }} · {{ quiz.classes|join(' / ') }} · {{ '%g'|format(quiz['items']|sum(attribute='points')) }} {{ 'pts' if EN else '分' }}</p>
   </div>
+  <div class="course-actions">
+    <a class="btn primary" href="{{ url_for('course.paper', quiz_id=quiz.id) }}"{% if auto_download %} data-paper-download{% endif %}>{{ 'Download student PDF' if EN else '下载学生卷 PDF' }}</a>
+    {% if quiz.classes|length == 1 %}
+      <a class="btn" href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=quiz.classes[0]) }}">{{ 'Enter marks' if EN else '录分' }} · {{ quiz.classes[0] }}</a>
+    {% elif quiz.classes %}
+      <details class="course-tools">
+        <summary>{{ 'Enter marks' if EN else '录分' }}</summary>
+        <div class="course-tool-links">
+          {% for code in quiz.classes %}<a href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=code) }}">{{ code }}</a>{% endfor %}
+        </div>
+      </details>
+    {% endif %}
+  </div>
+  <details class="course-tools">
+      <summary>{{ 'Quiz tools' if EN else '试卷工具' }}</summary>
+      <div class="course-tool-links">
+        <a href="{{ url_for('course.bank', **{'from':quiz.id}) }}">{{ 'Save a new version' if EN else '另存新版' }}</a>
+        <a href="{{ url_for('course.assessment', assessment_id=quiz.id) }}">{{ 'Score distribution' if EN else '成绩分布' }}</a>
+        {% if quiz['items']|selectattr('assignment_id')|list %}<a href="{{ url_for('course.pairs', quiz_id=quiz.id) }}">{{ 'Compare question scores' if EN else '父子题对照' }}</a>{% endif %}
+      </div>
+  </details>
 </header>
 {% if error %}<p role="alert" class="course-error">{{ ui(error) }}</p>{% endif %}
-<div class="course-actions">{% for code in quiz.classes %}<a class="btn" href="{{ url_for('course.marks', quiz_id=quiz.id, class_code=code) }}">录分 · {{ code }}</a>{% endfor %}</div>
 {% for it in quiz['items'] %}
 <details class="card course-section" id="paper-item-{{ it.position }}">
-  <summary>{{ it.position }}. {{ it.title }} · {{ '%g'|format(it.points) }} 分</summary>
+  <summary>{{ it.position }}. {{ it.title }} · {{ '%g'|format(it.points) }} {{ 'pts' if EN else '分' }}</summary>
   {% if it.parent_question_id %}<p><a href="{{ url_for('question_teacher', qid=it.parent_question_id) }}">对应父题 {{ it.parent_code }}</a>
     {% if it.assignment_id %} · <a href="{{ url_for('course.pairs', quiz_id=quiz.id, item=it.position) }}">查看本题成绩对照</a>{% endif %}</p>{% endif %}
   <div class="md course-prewrap">{{ it.statement }}</div>

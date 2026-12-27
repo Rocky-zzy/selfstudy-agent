@@ -1,37 +1,47 @@
 {% extends "course_base.html" %}
 {% block title %}{{ current.title }} · 成绩分布{% endblock %}
-{% block body %}
-<p class="crumbs"><a href="{{ url_for('course.overview', **{'class':class_code}) }}">成绩总览</a></p>
-<header class="course-head"><h1>{{ current.title }}</h1>
-{% if current.kind == 'assignment' %}<div class="course-actions"><a class="btn primary" href="{{ url_for('grading_assignment',aid=current.id) }}">{{ 'Grade questions' if EN else '逐题批改' }}</a><a class="btn" href="{{ url_for('course.scope', aid=current.id) }}">参加班级</a>
+{% block course_body %}
+<header class="course-head"><div>
+<p class="course-meta"><a href="{{ url_for('course.overview', **{'class':class_code}) }}">{{ 'Gradebook' if EN else '成绩总览' }}</a></p>
+<h1>{{ current.title }}</h1>
+{% if current.paper or current.kind == 'quiz' %}<p>{{ kinds[current.kind][1 if EN else 0] }} · {{ ('Paper grading' if EN else '纸卷批改') if current.paper else ('Manual marks' if EN else '手工录分') }}</p>{% endif %}
+</div>
+{% if current.paper %}<div class="course-actions">
+  <a class="btn" href="{{ url_for('paper.workspace', aid=current.id) }}#results">{{ 'Paper results' if EN else '查看纸卷成绩' }}</a>
+</div>
+{% elif current.kind == 'assignment' %}<div class="course-actions"><a class="btn primary" href="{{ url_for('grading_assignment',aid=current.id) }}">{{ 'Grade questions' if EN else '逐题批改' }}</a>
   <a class="btn" href="{{ url_for('course.evidence', assessment=current.id, **{'class':class_code}) }}">{{ 'Learning evidence' if EN else '学情分析' }}</a>
+  <a class="link" href="{{ url_for('course.scope', aid=current.id) }}">{{ 'Classes' if EN else '参加班级' }}</a>
 </div>
 {% else %}<div class="course-actions">
-  <a class="btn" href="{{ url_for('course.quiz_detail', quiz_id=current.id) }}">打开试卷</a>
-  {% if items|selectattr('assignment_id')|list %}<a class="btn" href="{{ url_for('course.pairs', quiz_id=current.id, **{'class':class_code}) }}">父子题对照</a>{% endif %}
+  <a class="btn" href="{{ url_for('course.quiz_detail', quiz_id=current.id) }}">{{ 'Open quiz' if EN else '打开试卷' }}</a>
+  {% if items|selectattr('assignment_id')|list %}<a class="link" href="{{ url_for('course.pairs', quiz_id=current.id, **{'class':class_code}) }}">{{ 'Compare question scores' if EN else '父子题对照' }}</a>{% endif %}
 </div>{% endif %}
 </header>
-<form class="course-actions" method="get">
-  <label>班级 <select name="class"><option value="">全部班级</option>{% for code in classes %}
+<form class="course-actions course-filters" method="get">
+  <label>{{ 'Class' if EN else '班级' }} <select name="class"><option value="">{{ 'All classes' if EN else '全部班级' }}</option>{% for code in classes %}
   <option value="{{ code }}"{% if code == class_code %} selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>
-  <label>统计范围 <select name="item"><option value="">全卷总分</option>{% for it in items %}
+  <label>{{ 'Scope' if EN else '统计范围' }} <select name="item"><option value="">{{ 'Total score' if EN else '全卷总分' }}</option>{% for it in items %}
   <option value="{{ it.position }}"{% if selected == it.position|string %} selected{% endif %}>{{ it.code or 'Q'~it.position }} · {{ it.title }}</option>{% endfor %}</select></label>
-  <button class="btn" type="submit">查看</button>
+  <button class="btn" type="submit">{{ 'View' if EN else '查看' }}</button>
 </form>
-<section class="card course-section">
-  <h2>得分率分布</h2>
-  <p>{{ 'Expected' if EN else '应参加' }} {{ summary.values()|sum }}{% for key,n in summary.items() %} · {{ ui(status[key]) }} {{ n }}{% endfor %}</p>
+<section class="card course-section course-distribution">
+  <div class="course-result-head">
+    <h2>{{ 'Score distribution' if EN else '得分率分布' }}</h2>
+    <p class="course-meta">{{ 'Expected' if EN else '应参加' }} {{ summary.values()|sum }}{% for key,n in summary.items() %} · {{ ui(status[key]) }} {{ n }}{% endfor %}</p>
+  </div>
   {% if not summary %}<p>{{ 'No participants in this selection. Check the class roster.' if EN else '当前范围内没有学生，请核对班级名单。' }}</p>
   {% elif not summary.get('graded') %}<p class="muted">{{ 'The distribution will appear when scores are final.' if EN else '有最终成绩后，这里会显示得分分布。' }}</p>{% endif %}
   {% if chart and summary.get('graded') %}
   {% set maximum = chart.values()|map('max')|max %}
+  <div class="course-distribution-scroll" tabindex="0" role="region" aria-label="{{ 'Score bands by class' if EN else '各班级得分区间' }}">
   <div class="course-histogram" style="--course-classes:{{ chart|length }}"><div></div>{% for code in chart %}<strong>{{ code }}</strong>{% endfor %}
     {% for label in ['0–<20%','20–<40%','40–<60%','60–<80%','80–100%'] %}
     {% set index = loop.index0 %}
     <a href="{{ url_for('course.assessment', assessment_id=current.id, item=selected, band=index, **{'class':class_code}) }}">{{ label }}</a>
     {% for code,counts in chart.items() %}<div class="course-barcell"><span style="--course-bar:{{ 100*counts[index]/maximum if maximum else 0 }}%"></span><b>{{ counts[index] }}</b></div>{% endfor %}
     {% endfor %}
-  </div>{% endif %}
+  </div></div>{% endif %}
 </section>
 {% if band %}<p><a href="{{ url_for('course.assessment', assessment_id=current.id, item=selected, **{'class':class_code}) }}">清除区间筛选</a></p>{% endif %}
 <div class="course-table"><table><thead><tr><th>学生</th><th>班级</th><th>得分</th><th>满分</th><th>状态</th></tr></thead><tbody>

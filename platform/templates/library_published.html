@@ -1,8 +1,11 @@
 {% extends "course_base.html" %}
 {% block title %}{{ q.title }} · 已发布版本{% endblock %}
+{% block head %}{{ super() }}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
-<p class="crumbs"><a href="{{ url_for('library.index', bank='public') }}">已公开题库</a></p>
-<header class="course-head"><h1>{{ q.title }}</h1><span>{{ '作业' if aid else '练习' }} · 已发布版本</span></header>
+<header class="author-heading">
+  <div><h1>{{ q.title }}</h1><span class="muted small">{{ '作业' if aid else '练习' }} · 已发布版本</span></div>
+  <a class="author-back" href="{{ url_for('library.index', bank='public') }}">← 已公开题库</a>
+</header>
 <section class="card course-section">
   <div class="md">{{ statement|safe }}</div>
   <div class="md">{{ delivery|safe }}</div>

@@ -2,38 +2,30 @@
 {% from "_followup_links.html" import followup_links %}
 {% from '_rubric.html' import rubric_rows, breakdown, manual_rules with context %}
 {% block title %}{{ q.title }} · 教师视图{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('author-focus.css') }}">{% endblock %}
 {% block body %}
-<nav class="crumbs">
-  <a href="{{ url_for('index') }}">课程</a><span>/</span>
-  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
-  <a href="{{ url_for('question', qid=q.id) }}">{{ q.title }}</a><span>/</span>
-  <span>教师视图</span>
-</nav>
-
 <article class="question-page">
-  <header class="q-head">
-    <div class="q-head-top">
-      <span class="status draft">教师视图</span>
-      <span class="muted small">评分依据与答案不对学生展示</span>
-      <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">试做本题</a>
-      <a class="btn ghost" href="{{ url_for('question_submissions_page', qid=q.id) }}">作答记录</a>
-    </div>
-    <div class="question-heading">
+  <header class="q-head author-teacher-header">
+    <a class="author-back" href="{{ url_for('chapter', code=q.chapter) }}">← {{ q.chapter }}</a>
+    <div class="author-heading">
       <h1>{{ q.title }}</h1>
-      <div class="preview-actions">
-        {% if followups %}
-        <details class="followup-menu">
-          <summary class="btn followup-trigger">{{ 'Open subquestions' if EN else '打开子题' }} <span aria-hidden="true">▾</span></summary>
-          <div class="followup-menu-panel followup-block">{{ followup_links(followups) }}</div>
+      <div class="author-actions">
+        <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">{{ 'Try this question' if EN else '试做本题' }}</a>
+        <details class="author-disclosure">
+          <summary>{{ 'More actions' if EN else '更多操作' }}</summary>
+          <div class="author-panel">
+            <a href="{{ url_for('question', qid=q.id) }}">{{ 'Student view' if EN else '学生视图' }}</a>
+            <a href="{{ url_for('question_submissions_page', qid=q.id) }}">{{ 'Submissions' if EN else '作答记录' }}</a>
+            <a href="{{ url_for('generate_page', parent=q.id) }}">{{ 'Create Follow-up' if EN else '出 Follow-up' }}</a>
+            {% if followups %}
+              <details class="author-inline-details">
+                <summary>{{ 'Open subquestions' if EN else '打开子题' }}</summary>
+                <div class="followup-block">{{ followup_links(followups) }}</div>
+              </details>
+            {% endif %}
+          </div>
         </details>
-        {% endif %}
-        <a class="btn primary" href="{{ url_for('generate_page', parent=q.id) }}">{{ 'Create Follow-up' if EN else '出 Follow-up' }}</a>
       </div>
-    </div>
-    <div class="q-meta">
-      {% if q.design.get('judgment') %}<span class="chip">判断：{{ (q.design.get('judgment') | replace('**', '')) | truncate(24, True, '…') }}</span>{% endif %}
-      {% if q.design.get('capability') %}<span class="chip">能力：{{ (q.design.get('capability') | replace('**', '') | replace('_', '')) | truncate(22, True, '…') }}</span>{% endif %}
-      <a class="chip" href="{{ url_for('question', qid=q.id) }}">看学生视图 →</a>
     </div>
   </header>
 

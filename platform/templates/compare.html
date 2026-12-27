@@ -1,49 +1,48 @@
 {% extends "base.html" %}
 {% from "_followup_links.html" import followup_links %}
 {% from '_rubric.html' import rubric_rows, breakdown, manual_rules with context %}
-{% block title %}{{ q.title }} · 对照{% endblock %}
+{% block title %}{{ q.title }} · {{ 'Compare views' if EN else '对照' }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset_url('homework-focus.css') }}">{% endblock %}
 {% block body %}
-<nav class="crumbs">
-  <a href="{{ url_for('index') }}">课程</a><span>/</span>
-  <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a><span>/</span>
-  <span>{{ q.title }}</span>
-</nav>
-
-<div class="compare-head">
-  <div class="question-heading">
+<header class="compare-head homework-head homework-compare">
     <div>
-      <div class="q-head-top">
-        <span class="status {{ q.status }}">{{ '已启用' if q.status == 'active' else '草稿' }}</span>
-        <span class="muted small">{{ q.chapter }} · 对照视图</span>
-      </div>
+      <p class="homework-meta">
+        <a href="{{ url_for('chapter', code=q.chapter) }}">{{ q.chapter }}</a>
+        · {{ 'Compare views' if EN else '对照视图' }}
+        · {{ ('Active' if EN else '已启用') if q.status == 'active' else ('Draft' if EN else '草稿') }}
+      </p>
       <h1>{{ q.title }}</h1>
     </div>
-    <div class="preview-actions">
+    <div class="homework-actions">
+    {% if q.status == 'draft' %}
+    <a class="btn primary" href="{{ url_for('library.item', qid=q.id) }}">{{ 'Review and publish' if EN else '审核与发布' }}</a>
+    {% else %}
+    <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">{{ 'Try the question' if EN else '试做本题' }}</a>
+    {% endif %}
     {% if followups|length == 1 %}
-    <a class="btn followup-trigger" href="{{ url_for('followup_detail', fid=followups[0].id) }}">打开子题 ↗</a>
+    <a class="btn followup-trigger" href="{{ url_for('followup_detail', fid=followups[0].id) }}">{{ 'Open follow-up' if EN else '打开子题' }}</a>
     {% elif followups %}
     <details class="followup-menu">
-      <summary class="btn followup-trigger">打开子题 <span aria-hidden="true">▾</span></summary>
+      <summary class="btn followup-trigger">{{ 'Open follow-up' if EN else '打开子题' }} <span aria-hidden="true">▾</span></summary>
       <div class="followup-menu-panel">{{ followup_links(followups) }}</div>
     </details>
     {% endif %}
-    <a class="btn primary" href="{{ url_for('generate_page', parent=q.id) }}">{{ 'Create Follow-up' if EN else '出 Follow-up' }}</a>
+    <details class="homework-tools">
+      <summary>{{ 'Question tools' if EN else '题目工具' }}</summary>
+      <div class="homework-tool-panel">
+        <a href="{{ url_for('generate_page', parent=q.id) }}">{{ 'Create Follow-up' if EN else '出 Follow-up' }}</a>
+        {% if q.status == 'draft' %}<a href="{{ url_for('work_question', qid=q.id) }}">{{ 'Try the question' if EN else '试做本题' }}</a>{% endif %}
+        <a href="{{ url_for('question_submissions_page', qid=q.id) }}">{{ 'Submissions' if EN else '作答记录' }}</a>
+        <a href="{{ url_for('question_student', qid=q.id) }}">{{ 'Student view' if EN else '只看学生视图' }}</a>
+        <a href="{{ url_for('question_teacher', qid=q.id) }}">{{ 'Teacher view' if EN else '只看教师视图' }}</a>
+      </div>
+    </details>
     </div>
-  </div>
-  <div class="compare-tools">
-    {% if q.status == 'draft' %}
-    <a class="btn primary" href="{{ url_for('library.item', qid=q.id) }}">审核与发布</a>
-    {% endif %}
-    <a class="btn primary" href="{{ url_for('work_question', qid=q.id) }}">开始做题</a>
-    <a class="btn ghost" href="{{ url_for('question_submissions_page', qid=q.id) }}">作答记录</a>
-    <a class="btn ghost" href="{{ url_for('question_student', qid=q.id) }}">只看学生视图</a>
-    <a class="btn ghost" href="{{ url_for('question_teacher', qid=q.id) }}">只看教师视图</a>
-  </div>
-</div>
+</header>
 
 <div class="compare-grid">
   <section class="compare-col student-col">
-    <div class="compare-label">学生视图 <span>学生只看到这一栏</span></div>
+    <div class="compare-label">{{ 'Student view' if EN else '学生视图' }}</div>
     <div class="md">{{ q.statement_html | safe }}</div>
     {% if q.delivery %}
     <div class="delivery md"><b>交付：</b>{{ q.delivery }}</div>
@@ -51,7 +50,7 @@
   </section>
 
   <section class="compare-col teacher-col">
-    <div class="compare-label">教师视图 <span>评分依据 / 答案 / 设计</span></div>
+    <div class="compare-label">{{ 'Teacher view' if EN else '教师视图' }}</div>
 
     <section class="prose actual-rubric">
       <h3>评分标准</h3>

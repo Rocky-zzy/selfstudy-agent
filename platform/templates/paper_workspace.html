@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ assessment.title }} · {{ 'Paper Grading' if EN else '纸卷批改' }}{% endblock %}
+{% block body_class %} class="pg-body pg-work"{% endblock %}
+{% block head %}
+{% for file in ['paper','paper-editor','paper-policy','paper-scans','paper-viewer','paper-trial','paper-review','paper-results'] %}
+<link rel="stylesheet" href="{{ asset_url(file ~ '.css') }}">
+{% endfor %}
+{% endblock %}
+{% block workspace_nav %}
+  <div class="pg-work-head" data-paper-private>
+    <a href="{{ url_for('paper.index') }}" class="pg-back" title="{{ 'All assessments' if EN else '返回纸卷列表' }}"
+       aria-label="{{ 'Back to paper grading' if EN else '返回纸卷批改' }}">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    </a>
+    <details class="pg-exam-info" data-disclosure>
+      <summary title="{{ assessment.title }} · {{ 'Details and tasks' if EN else '考试信息与后台任务' }}">
+        <h1>{{ assessment.title }}</h1>
+      </summary>
+      <div class="pg-crumbs">
+        <strong>{{ assessment.title }}</strong>
+        <span>{{ assessment.day }} · {{ assessment.classes|join(', ') }} · {{ '%g'|format(assessment.total) }} {{ 'pts' if EN else '分' }}</span>
+        <button type="button" class="pg-link" id="pg-jobs">{{ 'Background tasks' if EN else '后台任务' }} <span></span></button>
+      </div>
+    </details>
+  </div>
+  <nav class="pg-tabs" aria-label="{{ 'Assessment stages' if EN else '考试环节' }}">
+    {% for key,en,zh,short_en,short_zh in [('questions','Questions & rubric','试题与采分点','Rubric','试题'),('scans','Scans','扫描与识别','Scans','识别'),('trial','Grading runs','试批与重批','Runs','试批'),('review','Review','批改复核','Review','复核'),('results','Results','成绩','Results','成绩')] %}
+    <a href="#{{ key }}" data-pg-tab="{{ key }}" title="{{ en if EN else zh }}" aria-label="{{ en if EN else zh }}">
+      <span class="pg-wide-name">{{ en if EN else zh }}</span><span class="pg-short-name">{{ short_en if EN else short_zh }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+  <button type="button" class="pg-link" id="pg-policy" aria-label="{{ 'Grading policy' if EN else '评分规则' }}">{{ 'Policy' if EN else '评分规则' }} <span></span></button>
+{% endblock %}
+{% block body %}
+<div id="pg-app" data-id="{{ assessment.id }}" data-paper-private
+     data-scan-bytes="{{ max_scan_bytes }}" data-scan-pages="{{ max_scan_pages }}">
+  <div id="pg-live" role="status"></div>
+  <div id="pg-notice" hidden role="alert"></div>
+  <div id="pg-panel" aria-live="off"><p class="pg-muted">{{ 'Opening assessment…' if EN else '正在加载考试…' }}</p></div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% for file in ['paper-editor','paper-viewer','paper-scans','paper-policy','paper-trial','paper-questions','paper-review','paper-results','paper-workspace'] %}
+<script src="{{ asset_url(file ~ '.js','zh') }}" defer></script>
+{% endfor %}
+{% endblock %}
