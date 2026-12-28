@@ -3,7 +3,7 @@
 
 原则：
   * 只读 grading.compute_final 的有效逐项结果，不直接读旧 ai_reviews 当成绩；
-  * 自动收录是读取时动态派生，只有收藏/笔记/订正历史写库；
+  * 自动收录是读取时动态派生，只有主动保存的个人安排和订正历史写库；
   * 订正核验只写 review_* 新表，不改原提交、原评分、教师改判、check_runs；
   * 模型只按冻结 rubric 的固定项回 verdict，不返回分数；未知一律待复核。
 """
@@ -26,6 +26,8 @@ import work_zh
 import work_store
 
 MAX_NOTE = 1000
+MAX_SCRATCH = 12000
+REVIEW_STATUSES = ("open", "all", "passed", "bookmark", "review", "later")
 MAX_REASON = 4000
 MAX_COMBINED = ai_review.MAX_TEXT_CHARS
 MAX_PAYLOAD = 12000
@@ -155,8 +157,10 @@ def _source_title(attempt: dict) -> str:
     aid = str(attempt.get("assignment_id") or "").strip()
     if not aid:
         return ""
-    a = store.get_assignment(aid) or {}
-    return a.get("title") or aid
+    # Assignment titles live in the same DB. Use the list's read snapshot.
+    with work_store._grade_read() as db:
+        row = db.execute("SELECT title FROM assignments WHERE id=?", (aid,)).fetchone()
+    return (row and row["title"]) or aid
 
 
 def _is_own_attempt(attempt, owner_id: str) -> bool:
@@ -215,8 +219,10 @@ def _normalized_items(fin: dict, rubric: dict, q: dict) -> list[dict]:
 
 
 def _legacy_feedback(attempt: dict, sub: dict, owner_id: str) -> dict:
-    old = work_store.get_ai_review(attempt.get("id") or "") or {}
     q = store.get(attempt.get("question_id") or "") or {}
+    if (q.get("design") or {}).get("traditional"):
+        return {}
+    old = work_store.get_ai_review(attempt.get("id") or "") or {}
     mark = review_store.get_mark(owner_id, attempt.get("id") or "") or {}
     return {
         "attempt_id": attempt.get("id") or "",
@@ -257,9 +263,10 @@ def _legacy_feedback(attempt: dict, sub: dict, owner_id: str) -> dict:
     }
 
 
-def _check_view(q: dict, rev: dict, before_ts: float) -> list[dict]:
+def _check_view(q: dict, rev: dict, before_ts: float, *, include_inputs=True) -> list[dict]:
     frozen = _json(rev.get("checks_json") or rev.get("checks"), {})
-    runs = recover_check_inputs(attempt_id=rev.get("attempt_id") or "", before_ts=before_ts)
+    runs = (recover_check_inputs(attempt_id=rev.get("attempt_id") or "", before_ts=before_ts)
+            if include_inputs and q.get("checks") else {})
     out = []
     for conf in q.get("checks") or []:
         if not isinstance(conf, dict):
@@ -406,8 +413,7 @@ def assessment(attempt_id: str, owner_id: str | None = None,
     rev = work_store.latest_revision(attempt_id)
     if not rev:
         return _legacy_feedback(attempt, sub, owner_id or attempt.get("student_id") or "")
-    q_current = store.get(attempt.get("question_id") or "") or {}
-    q = _frozen_question(rev, q_current)
+    q = _frozen_question(rev) or store.get(attempt.get("question_id") or "") or {}
     if (q.get("design") or {}).get("traditional"):
         return {}
     q_display = _display_question(q) if display_zh else q
@@ -426,7 +432,7 @@ def assessment(attempt_id: str, owner_id: str | None = None,
         if item["kind"] == "answer" and item["id"] in teacher_reasons:
             item.update(reason=_short(teacher_reasons[item["id"]]), evidence={})
     before_ts = _f(sub.get("ts") or rev.get("created_at") or attempt.get("submitted_at"))
-    checks = _check_view(q_display, rev, before_ts)
+    checks = _check_view(q_display, rev, before_ts, include_inputs=not summary_only)
     overall = _teacher_overall(rev)
     issues, unknowns = _issues_and_unknowns(items, checks)
     if overall:
@@ -486,6 +492,8 @@ def assessment(attempt_id: str, owner_id: str | None = None,
         "owner_id": owner_id or attempt.get("student_id") or "",
         "submitted": True,
         "legacy": False,
+        "can_practice": (attempt.get("status") == "submitted" and sub.get("revision_id") == rev.get("id")
+                         and can_practice(rev)),
         "revision_id": rev.get("id") or "",
         "assessment_hash": ahash,
         "observations": learning_tasks.observations(rev, fin, rubric),
@@ -652,76 +660,108 @@ def assessment_hash(attempt_id: str, conn=None) -> str:
     return data.get("assessment_hash") or ""
 
 
+def can_practice(rev: dict) -> bool:
+    # No fallback to a possibly edited, withdrawn or unrelated live question.
+    q = _frozen_question(rev)
+    return bool(not (q.get("design") or {}).get("traditional")
+                and (q.get("relation_type") or "interactive") == "interactive"
+                and isinstance(q.get("statement"), str) and q["statement"].strip())
+
+
+@work_store.grade_snapshot()
+def practice_revision(owner_id: str, aid: str) -> dict:
+    attempt = work_store.get_attempt(aid)
+    if not _is_own_attempt(attempt, owner_id) or attempt.get("status") != "submitted":
+        return {}
+    sub = work_store.get_submission(aid)
+    rev = work_store.latest_revision(aid)
+    if not sub or not rev or sub.get("revision_id") != rev["id"] or not can_practice(rev):
+        return {}
+    return rev
+
+
+def practice_question(rev: dict, display_zh: bool, *, compare=False) -> dict:
+    """Project the prompt and comparison separately. Never serialize the frozen question."""
+    q = _frozen_question(rev)
+    if display_zh:
+        q = _display_question(q)
+    if not compare:
+        return {"code": q.get("code") or rev.get("question_code") or "",
+                "title": q.get("title") or "", "statement_html": md.render(q["statement"]),
+                "delivery": q.get("delivery") or ""}
+    return {"text": rev.get("text") or "",
+            "anchors": [{"label": a.get("label") or a["key"], "value": a["display"]}
+                        for a in _anchor_view(q, rev, []) if a["display"]],
+            "solution_html": md.render(q.get("solution") or "")}
+
+
+def later_key(fb: dict) -> str:
+    """A new verdict, submission or correction makes the old choice inapplicable."""
+    if not fb.get("can_practice") or fb.get("status") not in ("needs_fix", "verify"):
+        return ""
+    newest = next(iter(fb.get("corrections") or []), {})
+    # A teacher may revisit an item and give it the same verdict. Keep the
+    # correction hash stable while bringing the teacher's new decision back.
+    with work_store._grade_read() as db:
+        last_review = db.execute("SELECT MAX(ts) FROM item_grades WHERE revision_id=?",
+                                 (fb["revision_id"],)).fetchone()[0]
+    state = (fb["revision_id"], fb["assessment_hash"], fb["status"], last_review,
+             newest.get("id"), newest.get("raw_status"))
+    return hashlib.sha256(json.dumps(state).encode()).hexdigest()[:24]
+
+
 @work_store.grade_snapshot()
 def list_rows(owner_id: str, status: str = "open", source: str = "",
               chapter: str = "", display_zh: bool = False, *, collect=None) -> dict:
     status = (status or "open").strip().lower()
-    if status not in ("open", "all", "passed", "bookmark", "review"):
+    if status not in REVIEW_STATUSES:
         status = "open"
-    rows = []
-    counts = {"open": 0, "all": 0, "passed": 0, "bookmark": 0, "review": 0}
+    rows, choices = [], []
+    counts = dict.fromkeys(REVIEW_STATUSES, 0)
+    index = review_store.practice_index(owner_id)
     for attempt in _submitted_attempts(owner_id):
-        fb = assessment(attempt.get("id") or "", owner_id, display_zh=display_zh, summary_only=True)
-        if not fb:
+        if source and _source_of(attempt) != source:
             continue
-        # 候选与 source/chapter 先过滤，再计算 tab 计数与 rows。
-        if source and fb.get("source") != source:
+        fb = assessment(attempt["id"], owner_id, display_zh=display_zh, summary_only=True)
+        if not fb or (chapter and fb.get("chapter") != chapter):
             continue
-        if chapter and fb.get("chapter") != chapter:
-            continue
-        if collect and not fb.get("legacy"):
+        state = index.get(attempt["id"], {})
+        if state.get("revision_id") != fb["revision_id"]:
+            state = {}
+        key = later_key(fb)
+        later = bool(key and state.get("later_key") == key)
+        if collect and not fb.get("legacy") and not later:
             collect(fb)
-        if fb.get("legacy"):
-            counts["all"] += 1
-            counts["review"] += 1
-            if fb.get("bookmark"):
-                counts["bookmark"] += 1
-            show_legacy = (status == "all" or status == "review"
-                           or (status == "bookmark" and fb.get("bookmark")))
-            if show_legacy:
-                rows.append(_row_view(fb, attempt))
+        if status == "bookmark" and fb.get("can_practice") and not fb.get("bookmark"):
+            choices.append({k: fb[k] for k in ("attempt_id", "code", "title", "source_title", "submitted_at")})
+        # Passed work only enters the review list after an explicit student action.
+        bucket = "later" if later else fb["bucket"]
+        has_scratch = bool(state.get("has_scratch"))
+        if (bucket == "passed" and not fb["bookmark"] and not has_scratch
+                and not fb["note"].strip() and not fb["corrections"]):
             continue
-        if fb.get("bookmark"):
-            counts["bookmark"] += 1
-        bucket = fb.get("bucket") or "review"
-        # 全对且没收藏、没笔记、没有订正历史不是复盘记录，不占列表也不占计数。
-        relevant = bool(bucket != "passed" or fb.get("bookmark")
-                        or (fb.get("note") or "").strip() or fb.get("corrections"))
-        if bucket == "open":
-            counts["open"] += 1
-        elif bucket == "passed" and relevant:
-            counts["passed"] += 1
-        elif bucket == "review":
-            counts["review"] += 1
-        if relevant:
-            counts["all"] += 1
-        show = False
-        if status == "all":
-            show = relevant
-        elif status == "bookmark":
-            show = bool(fb.get("bookmark"))
-        elif status == "passed":
-            show = bool(bucket == "passed" and relevant)
-        elif status == "review":
-            show = bucket == "review"
-        else:
-            show = bucket == "open"
-        if show:
-            rows.append(_row_view(fb, attempt))
-    rows.sort(key=lambda r: (r.get("submitted_at") or 0), reverse=True)
-    return {"rows": rows, "counts": counts, "status": status,
+        tabs = ["all", bucket]
+        if fb["bookmark"]:
+            tabs.append("bookmark")
+        for tab in tabs:
+            counts[tab] += 1
+        if status in tabs:
+            row = _row_view(fb, attempt)
+            row.update(can_practice=bool(fb.get("can_practice")), has_scratch=has_scratch,
+                       revision_id=fb["revision_id"], later=later, later_key=key,
+                       later_version=state.get("later_version", 0))
+            rows.append(row)
+    rows.sort(key=lambda r: r["submitted_at"] or 0, reverse=True)
+    return {"rows": rows, "counts": counts, "status": status, "choices": choices,
             "source": source, "chapter": chapter}
 
 
 def _submitted_attempts(owner_id: str) -> list[dict]:
-    c = work_store.conn()
-    try:
+    with work_store._grade_read() as c:
         rows = c.execute("SELECT * FROM attempts WHERE student_id=? AND status='submitted'"
                          " ORDER BY COALESCE(submitted_at, started_at) DESC",
                          (owner_id,)).fetchall()
         return [dict(r) for r in rows]
-    finally:
-        c.close()
 
 
 def _row_view(fb: dict, attempt: dict) -> dict:
@@ -1268,6 +1308,7 @@ def public_feedback(fb: dict, include_detail: bool = True) -> dict:
         "assessment_hash": fb.get("assessment_hash"),
         "status": fb.get("status"), "bucket": fb.get("bucket"),
         "legacy": bool(fb.get("legacy")),
+        "can_practice": bool(fb.get("can_practice")),
         "source": fb.get("source"), "source_title": fb.get("source_title") or "",
         "code": fb.get("code") or "", "title": fb.get("title") or "",
         "chapter": fb.get("chapter") or "", "submitted_at": fb.get("submitted_at") or 0,

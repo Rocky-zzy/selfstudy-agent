@@ -42,6 +42,7 @@
 {% import "_study.html" as learning with context %}
 {% set cur = fb.current_correction %}
 {% set cl = labels.get(cur.status, ('待复核','Needs review')) if cur else None %}
+{% set needs_input = cur.result.needs_input if cur and cur.status == 'needs_fix' and cur.result else [] %}
 <div class="review-page review-detail" id="reviewDetail"
      data-lang="{{ LANG }}"
      data-current-id="{{ cur.id if cur else '' }}"
@@ -83,6 +84,9 @@
     <div class="rv-head-actions">
       {% set sl = labels.get(fb.status, ('待复核','Needs review')) %}
       <span class="review-status is-{{ fb.status }}">{{ sl[1] if EN else sl[0] }}</span>
+      {% if fb.can_practice %}
+      <a class="btn ghost" href="{{ url_for('student_review_practice', aid=fb.attempt_id, lang=lang_override, status=request.args.get('status','open'), source=request.args.get('source',''), chapter=request.args.get('chapter','')) }}">{{ 'Practise again' if EN else '再练' }}</a>
+      {% endif %}
       {% if fb.correction.available and fb.status in ('needs_fix','verify') %}
       <a class="btn primary jump-correction" href="#correction">{{ 'Correct this answer' if EN else '去订正' }} ↓</a>
       {% endif %}
@@ -96,7 +100,14 @@
   <section class="rv-current is-{{ cur.status }}">
     <b>{{ 'Current correction' if EN else '当前订正' }}</b>
     <span class="review-status is-{{ cur.status }}">{{ cl[1] if EN else cl[0] }}</span>
-    {% if cur.summary %}<p>{{ cur.summary }}</p>{% endif %}
+    {% if needs_input and fb.correction.available %}
+    <p>{{ 'Add the missing input to check this correction.' if EN else '补上校验输入后就能继续核验。' }}</p>
+    {% for c in fb.form.checks %}
+    {% if c.id in needs_input %}
+    <a class="link math-text" href="#correction-check-{{ loop.index }}">{{ 'Complete' if EN else '去补充' }} · {{ c.title or c.id }} ↓</a>
+    {% endif %}
+    {% endfor %}
+    {% elif cur.summary %}<p>{{ cur.summary }}</p>{% endif %}
     {% if cur.result and cur.result['message'] %}<p class="rv-current-note">{{ cur.result['message'] }}</p>{% endif %}
     {% if cur.status in ('pending', 'running') %}
     <p class="rv-current-note">{{ 'The correction is being checked asynchronously. You can keep editing; a new submission replaces this pending one.' if EN else '订正正在异步核验；可以继续修改，新提交会让这次未完成的核验作废。' }}</p>
@@ -296,10 +307,10 @@
         <h3>{{ 'Checks to re-run' if EN else '订正内需要重新验证' }}</h3>
         <p class="rv-hint">{{ 'Failed or unrun checks need public inputs. A passed check left blank reuses its real submission input; if you changed the context, fill it to re-run.' if EN else '失败或未跑的校验必须补公开输入；已通过的校验留空会沿用提交时真实输入。改过上下文时请补输入重跑。' }}</p>
         {% for c in fb.form.checks %}
-        <details class="rv-check-edit"{% if c.state in ('failed', 'unrun', 'review') %} open{% endif %}>
+        <details class="rv-check-edit" id="correction-check-{{ loop.index }}"{% if c.id in needs_input or c.state in ('failed', 'unrun', 'review') %} open{% endif %}>
           <summary>
             <b>{{ c.title }}</b>
-            <span class="rv-check-state">{% if c.state == 'passed' %}{{ 'passed at submission; re-run if you changed the context' if EN else '提交时已通过；改过上下文可重跑' }}{% elif c.state == 'failed' %}{{ 'failed at submission' if EN else '提交时未通过' }}{% else %}{{ 'not run / needs input' if EN else '未跑 / 需补输入' }}{% endif %}</span>
+            <span class="rv-check-state">{% if c.id in needs_input %}{{ 'Input needed for this correction' if EN else '本次订正需补充输入' }}{% elif c.state == 'passed' %}{{ 'Passed at submission' if EN else '提交时已通过' }}{% elif c.state == 'failed' %}{{ 'Failed at submission' if EN else '提交时未通过' }}{% else %}{{ 'Input needed' if EN else '需补输入' }}{% endif %}</span>
           </summary>
           <p class="rv-muted md math-text">{{ c.prompt }}</p>
           {% for inp in c.input_rows %}

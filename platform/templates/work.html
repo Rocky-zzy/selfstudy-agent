@@ -122,6 +122,9 @@
       data-label-total_pending="{{ 'Total pending review; not a final score' if EN else '总分待批完，不是最终成绩' }}"
       data-label-unknowns="{{ 'items still need review' if EN else '项待复核' }}"
       data-label-review="{{ 'View review' if EN else '查看复盘' }}"
+      data-label-bookmark="{{ '☆ Save for practice' if EN else '☆ 收藏再练' }}"
+      data-label-bookmarked="{{ '★ Saved' if EN else '★ 已收藏' }}"
+      data-label-bookmark-error="{{ 'Could not update your bookmark. Try again.' if EN else '收藏状态更新失败，请重试。' }}"
       data-label-teacher="{{ 'teacher' if EN else '教师' }}"
       data-label-machine="{{ 'machine' if EN else '机器' }}"
       data-label-ai="{{ 'AI' if EN else 'AI 初评' }}">
@@ -130,7 +133,11 @@
       <ul id="fbIssues"></ul>
       <p id="fbNext" hidden></p>
       <p id="fbUnknown" hidden></p>
-      <a id="fbLink">{{ 'View review' if EN else '查看复盘' }} →</a>
+      <div class="wk-fb-actions">
+        <a id="fbLink">{{ 'View review' if EN else '查看复盘' }} →</a>
+        <button type="button" class="wk-fb-bookmark" id="fbBookmark" aria-pressed="false"></button>
+        <span class="wk-fb-bookmark-error" id="fbBookmarkError" role="status"></span>
+      </div>
     </section>
   </section>
 

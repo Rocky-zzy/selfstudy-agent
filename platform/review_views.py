@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import chapters
 import grading_queue
@@ -17,7 +18,7 @@ from jinja2 import FileSystemLoader
 from web_runtime import APP_DIR, _fmt_ts, _is_tryout_attempt, _student, app
 
 # ============================================================ 错题与复盘（学生）
-REVIEW_STATUSES = ("open", "all", "passed", "bookmark", "review")
+REVIEW_STATUSES = student_review.REVIEW_STATUSES
 
 
 def _review_lang_override() -> str:
@@ -130,9 +131,12 @@ def student_review_list():
     chapter = (request.args.get("chapter") or "").strip()
     evidence = []
     en = not _review_display_zh()
-    data = student_review.list_rows(stu["id"], status, source, chapter,
-                                    display_zh=not en, collect=lambda fb: evidence.append(learning.student_row(fb)))
-    plan = learning.student_plan(evidence, en) if status in ("open", "all", "passed") else {}
+    want_plan = status in ("open", "all", "passed")
+    collect = (lambda fb: evidence.append(learning.student_row(fb))) if want_plan else None
+    data = student_review.list_rows(stu["id"], status, source, chapter, display_zh=not en, collect=collect)
+    plan = learning.student_plan(evidence, en) if want_plan else {}
+    for choice in data["choices"]:
+        choice["submitted_fmt"] = _fmt_ts(choice["submitted_at"])
     if status == "passed":
         plan["priorities"] = []
     for row in data["rows"]:
@@ -148,6 +152,11 @@ def student_review_list():
                                    source_labels=student_review.SOURCE_LABELS,
                                    site_chapters=chapters.SITE_CHAPTERS, chapter_names=chapters.CHAPTER_LABELS,
                                    switch_url=switch_url, switch_label=switch_label)
+
+
+def _answer_display(text: str) -> str:
+    """Render formulas saved by the work editor without changing the submitted text."""
+    return re.sub(r"⟦([^⟦⟧]+)⟧", lambda m: r"\(" + m[1] + r"\)", text or "")
 
 
 def _review_copy(fb, en):
@@ -173,6 +182,7 @@ def student_review_detail(aid: str):
     if not fb:
         abort(404)
     fb["submitted_fmt"] = _fmt_ts(fb.get("submitted_at"))
+    fb["original_text"] = _answer_display(fb.get("original_text"))
     fb["form"] = student_review.correction_form(fb)
     en = not _review_display_zh()
     study = learning.detail(fb, en, request.args.get("step"))
@@ -189,6 +199,68 @@ def student_review_detail(aid: str):
                                    source_labels=student_review.SOURCE_LABELS,
                                    ai_labels=student_review.AI_LABELS,
                                    switch_url=switch_url, switch_label=switch_label)
+
+
+@app.get("/student/review/<aid>/practice")
+def student_review_practice(aid: str):
+    stu, _ = _review_owned(aid)
+    rev = student_review.practice_revision(stu["id"], aid)
+    if not rev:
+        abort(404)
+    state = review_store.practice_state(stu["id"], aid, rev["id"])
+    switch_url, switch_label = _review_lang_switch()
+    return _render_review_template(
+        "review_practice.html", question=student_review.practice_question(rev, _review_display_zh()),
+        aid=aid, revision_id=rev["id"], version=state.get("scratch_version", 0),
+        has_scratch=bool(state.get("has_scratch")), limit=student_review.MAX_SCRATCH,
+        switch_url=switch_url, switch_label=switch_label)
+
+
+@app.get("/api/student/review/<aid>/practice/<action>")
+def api_student_practice_read(aid: str, action: str):
+    stu, _, err = _review_owned_api(aid)
+    if err:
+        return err
+    rev = student_review.practice_revision(stu["id"], aid)
+    if not rev or action not in ("compare", "scratch"):
+        return jsonify(ok=False, code="not_available"), 404
+    if request.args.get("revision") != rev["id"]:
+        return jsonify(ok=False, code="revision_changed"), 409
+    if action == "compare":
+        answer = student_review.practice_question(rev, _review_display_zh(), compare=True)
+        answer["text"] = _answer_display(answer["text"])
+        return jsonify(ok=True, **answer)
+    state = review_store.practice_state(stu["id"], aid, rev["id"], read_text=True)
+    return jsonify(ok=True, text=state.get("scratch", ""), version=state.get("scratch_version", 0))
+
+
+@app.post("/api/student/review/<aid>/practice/<action>")
+def api_student_practice_write(aid: str, action: str):
+    stu, _, err = _review_owned_api(aid)
+    if err:
+        return err
+    rev = student_review.practice_revision(stu["id"], aid)
+    if not rev or action not in ("scratch", "later"):
+        return jsonify(ok=False, code="not_available"), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or type(body.get("version")) is not int or body["version"] < 0:
+        return jsonify(ok=False, code="invalid_version"), 400
+    if body.get("revision") != rev["id"]:
+        return jsonify(ok=False, code="revision_changed"), 409
+    version = body["version"]
+    if action == "scratch":
+        text = body.get("text")
+        if (not isinstance(text, str) or not text.strip() or len(text) > student_review.MAX_SCRATCH
+                or "\x00" in text or any(0xd800 <= ord(ch) <= 0xdfff for ch in text)):
+            return jsonify(ok=False, code="invalid_scratch"), 400
+        changes = {"scratch": text}
+    else:
+        if type(body.get("later")) is not bool or not isinstance(body.get("key"), str) or not body["key"]:
+            return jsonify(ok=False, code="invalid_choice"), 400
+        changes = {"later": body["later"], "expected_key": body["key"]}
+    if not review_store.update_practice(stu["id"], aid, rev["id"], version, **changes):
+        return jsonify(ok=False, code="state_changed"), 409
+    return jsonify(ok=True, version=version + 1)
 
 
 @app.get("/api/student/review/<aid>")
@@ -230,11 +302,18 @@ def api_student_review_bookmark(aid: str):
     stu, a, err = _review_owned_api(aid)
     if err:
         return err
-    if not work_store.get_submission(aid):
+    if a.get("status") != "submitted" or not work_store.get_submission(aid):
         return jsonify({"ok": False, "error": i18n.t("还没有提交")}), 400
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or "bookmark" not in body:
+        return jsonify(ok=False, code="invalid_bookmark"), 400
     val = body.get("bookmark")
+    if type(val) not in (bool, int, str) or str(val).lower() not in (
+            "1", "true", "yes", "on", "0", "false", "no", "off"):
+        return jsonify(ok=False, code="invalid_bookmark"), 400
     flag = val is True or val == 1 or str(val).lower() in ("1", "true", "yes", "on")
+    if flag and not student_review.assessment(aid, stu["id"], summary_only=True):
+        return jsonify(ok=False, code="not_available"), 404
     mark = review_store.set_bookmark(stu["id"], aid, flag)
     return jsonify({"ok": True, "bookmark": bool(mark.get("bookmark"))})
 

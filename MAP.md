@@ -10,7 +10,9 @@
 | `platform/home_views.py` | 首页、章节、题目、作业入口及数据集导出 |
 | `platform/work_views.py` | 作答页、保存、校验、提交和锁定 |
 | `platform/tutor_views.py` | Tutor 逐轮问答、指定回复复核、学生核对笔记 |
-| `platform/review_views.py` | 学生复盘、收藏与订正接口 |
+| `platform/review_views.py` | 学生复盘、收藏、再练、收起与订正接口 |
+| `platform/templates/review_practice.html`、`platform/static/review-practice.js`、`review-practice.css` | 先独立作答，按需查看对照，保存和恢复个人草稿 |
+| `platform/static/review-choices.js` | 已交题目搜索、收藏、收起、恢复和撤销 |
 | `platform/learning.py` | 依据提交版本与正文评分项生成学生复盘和教师学情，汇总正式作业证据 |
 | `platform/learning_tasks.py`、`learning_prompts.py`、`learning_links.py` | 冻结量规评分项与课程目标的映射、复盘提示、自测及题库映射维护 |
 | `platform/grading_views.py` | 教师批改、按版本复核、提交详情与成绩 CSV |
@@ -29,7 +31,7 @@
 | `scripts/check_platform.py` | 隔离测试路由签名、模拟共同登录、身份隔离、配置与评分历史 |
 | `platform/work_store.py` | 作答库：students / teachers / attempts / events / snapshots / messages / submissions / grades |
 | `platform/student_review.py` | 学生端错题与复盘：安全反馈投影、assessment_hash、订正输入/核验 |
-| `platform/review_store.py` | 复盘新表：收藏/笔记/草稿、订正版本、核验任务（不进原评分表） |
+| `platform/review_store.py` | 收藏、笔记、订正草稿、订正及核验任务。`review_practice` 单独保存再练草稿与收起状态 |
 | `platform/review_queue.py` | 订正核验队列；由 `grading_queue._loop` 每轮顺带 claim 一条 |
 | `platform/pipeline.py` | AI 出题产线：A 题面 → B 锚点 → C 校验 → D 评分与界面 |
 | `platform/ai_helper.py` `ai_presets.py` | 模型调用与学生 / 老师自接模型 |
@@ -53,6 +55,8 @@
 | `scripts/apply_question_review.py` | 按完整基线指纹应用修订包；默认 dry-run，`--apply` 才写 |
 | `scripts/export_data.py` | 导出分析数据集 |
 | `docs/platform/20_错题与复盘.md` | 学生端错题收录、反馈、收藏/草稿、订正核验与表/接口 |
+| `docs/platform/22_学生自主复盘.md` | 再练的设计判断、数据边界、操作与验证结果 |
+| `scripts/check_review_practice.py` | 合成作答的学生权限、版本冲突、原成绩保护和改判检查 |
 | `work/mistake-review/check_review.py` | 错题与复盘集中 fixture 验收（隔离 DB / stub） |
 | `work/mistake-review/check_followup.py` | 二轮增量验收：manual/hash/并发/lease/草稿/UI/work_zh |
 | `work/mistake-review/run_fixture_server.py` | 127.0.0.1:5063 本地浏览 fixture（复制隔离 DB + 固定 stub） |

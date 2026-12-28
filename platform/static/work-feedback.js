@@ -1,7 +1,10 @@
 // Keep grading status polling independent from the editor and submission data.
 window.createWorkFeedback = function (WORK_LANG, renderMathIn) {
   var feedbackBox = document.getElementById('feedback');
+  var bookmarkButton = document.getElementById('fbBookmark');
+  var bookmarkError = document.getElementById('fbBookmarkError');
   var attemptId;
+  var bookmarkState;
   var feedbackState = { timer: null, delay: 2000, count: 0, done: true,
                         revision: '', started: false, status: '' };
 
@@ -9,6 +12,46 @@ window.createWorkFeedback = function (WORK_LANG, renderMathIn) {
   function fbLabel(name, fallback) {
     if (!feedbackBox) return fallback || '';
     return feedbackBox.dataset[name] || fallback || '';
+  }
+
+  function renderBookmark() {
+    if (!bookmarkButton) return;
+    bookmarkButton.textContent = bookmarkState.saved
+      ? fbLabel('labelBookmarked', '★ 已收藏')
+      : fbLabel('labelBookmark', '☆ 收藏再练');
+    bookmarkButton.setAttribute('aria-pressed', String(bookmarkState.saved));
+    bookmarkButton.setAttribute('aria-disabled', String(bookmarkState.pending));
+  }
+
+  if (bookmarkButton) {
+    bookmarkButton.addEventListener('click', function () {
+      var state = bookmarkState;
+      if (!state || state.pending) return;
+      state.pending = true;
+      state.version += 1;
+      bookmarkError.textContent = '';
+      renderBookmark();
+      fetch(window.mathUrl('/api/student/review/' + encodeURIComponent(attemptId) + '/bookmark'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookmark: !state.saved })
+      }).then(function (response) {
+        if (!response.ok) throw new Error('Bookmark request failed');
+        return response.json();
+      }).then(function (result) {
+        if (!result || !result.ok || typeof result.bookmark !== 'boolean') {
+          throw new Error('Invalid bookmark response');
+        }
+        state.saved = result.bookmark;
+      }).catch(function () {
+        if (bookmarkState === state) {
+          bookmarkError.textContent = fbLabel('labelBookmarkError', '收藏状态更新失败，请重试。');
+        }
+      }).finally(function () {
+        state.pending = false;
+        if (bookmarkState === state) renderBookmark();
+      });
+    });
   }
 
   function stopFeedbackPoll() {
@@ -27,6 +70,7 @@ window.createWorkFeedback = function (WORK_LANG, renderMathIn) {
 
   function renderFeedback(fb) {
     if (!feedbackBox || !fb || !fb.ok) return;
+    if (bookmarkButton) bookmarkButton.hidden = !fb.can_practice;
     var statusMap = {
       needs_fix: fbLabel('labelNeeds_fix', '待订正'),
       verify: fbLabel('labelVerify', '待补验证'),
@@ -96,11 +140,19 @@ window.createWorkFeedback = function (WORK_LANG, renderMathIn) {
 
   function loadFeedback() {
     if (!feedbackBox || !attemptId) return;
+    var state = bookmarkState;
+    // A read that overlaps a bookmark write may still contain the previous value.
+    var bookmarkVersion = state.pending ? null : state.version;
     fetch(window.mathUrl('/api/attempts/' + encodeURIComponent(attemptId) + '/feedback') +
           (WORK_LANG === 'zh' ? '?lang=zh' : ''))
       .then(function (r) { return r.json(); })
       .then(function (fb) {
+        if (bookmarkState !== state) return;
         if (!fb || !fb.ok) { stopFeedbackPoll(); return; }
+        if (!state.pending && bookmarkVersion === state.version) {
+          state.saved = fb.bookmark === true;
+          renderBookmark();
+        }
         // 版本变化：只刷新到最新一次，停掉旧版本的轮询。
         if (feedbackState.revision && fb.revision_id &&
             fb.revision_id !== feedbackState.revision) {
@@ -121,13 +173,18 @@ window.createWorkFeedback = function (WORK_LANG, renderMathIn) {
         feedbackState.delay = Math.min(5000, feedbackState.delay + 1000);
         scheduleFeedbackPoll();
       }).catch(function () {
-        stopFeedbackPoll();
+        if (bookmarkState === state) stopFeedbackPoll();
       });
   }
 
   function startFeedback(id) {
-    attemptId = id;
     if (!feedbackBox) return;
+    if (attemptId !== id || !bookmarkState) {
+      attemptId = id;
+      bookmarkState = { saved: false, pending: false, version: 0 };
+      feedbackBox.hidden = true;
+      if (bookmarkError) bookmarkError.textContent = '';
+    }
     stopFeedbackPoll();
     feedbackState.done = false;
     feedbackState.started = true;

@@ -307,7 +307,7 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 .field-error{display:block;margin-top:4px;color:var(--danger,var(--danger));font-size:12px;line-height:1.45}
 .field-error[hidden]{display:none}
 
-/* 批改反馈：只读面板，位于原结果/标准解答之后，不改编辑器内容 */
+/* 批改反馈位于原结果和标准解答之后。 */
 .wk-feedback{margin:14px 0 0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper-2);box-shadow:var(--shadow)}
 .wk-feedback header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .wk-feedback header b{font-family:var(--serif);font-size:18px}
@@ -323,6 +323,13 @@ input.num-invalid,.anchor input.num-invalid,.check-field input.num-invalid{
 .wk-feedback li b{font-weight:600;color:var(--ink)}
 .wk-fb-source{display:inline-block;margin-right:6px;font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 6px}
 .wk-feedback a{color:var(--accent);font-size:13.5px;font-weight:600}
+.wk-fb-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+.wk-fb-bookmark{min-height:32px;padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink-2);font:inherit;font-size:13px;cursor:pointer}
+.wk-fb-bookmark[aria-pressed="true"]{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+.wk-fb-bookmark:hover,.wk-fb-bookmark:focus-visible{border-color:var(--accent)}
+.wk-fb-bookmark[aria-disabled="true"]{cursor:wait}
+.wk-fb-bookmark-error{color:var(--danger);font-size:13px}
+.wk-fb-bookmark-error:empty{margin:0;width:0;height:0}
 @media (max-width:640px){
   .wk-feedback{padding:13px 14px}
 }

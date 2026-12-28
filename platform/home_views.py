@@ -214,7 +214,7 @@ def _student_home():
     total_started = sum(1 for q in all_questions
                         if states.get(q["id"]) and (states.get(q["id"]) or {}).get("status") != "submitted")
     # 错题与复盘：读时派生，不在首页写任何错题记录。
-    review_counts = {"open": 0, "review": 0, "passed": 0, "bookmark": 0, "all": 0}
+    review_counts = dict.fromkeys(student_review.REVIEW_STATUSES, 0)
     review_focus = None
     review_tab = None
     try:
@@ -234,6 +234,10 @@ def _student_home():
                 app.logger.exception("Review suggestion unavailable")
         elif review_counts["review"]:
             review_tab = "review"
+        elif review_counts["bookmark"]:
+            review_tab = "bookmark"
+        elif review_counts["later"]:
+            review_tab = "later"
         elif review_counts["passed"]:
             review_tab = "passed"
     return render_template("student_home.html", next_step=next_step, assignments=assigns,

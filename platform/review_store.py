@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import closing
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS review_marks (
@@ -20,6 +21,17 @@ CREATE TABLE IF NOT EXISTS review_marks (
     draft_assessment_hash TEXT NOT NULL DEFAULT '',
     updated_at   REAL NOT NULL,
     PRIMARY KEY (owner_id, attempt_id)
+);
+CREATE TABLE IF NOT EXISTS review_practice (
+    owner_id     TEXT NOT NULL,
+    attempt_id   TEXT NOT NULL,
+    revision_id  TEXT NOT NULL,
+    scratch      TEXT NOT NULL DEFAULT '',
+    scratch_version INTEGER NOT NULL DEFAULT 0,
+    later_key    TEXT NOT NULL DEFAULT '',
+    later_version INTEGER NOT NULL DEFAULT 0,
+    updated_at   REAL NOT NULL,
+    PRIMARY KEY (owner_id, attempt_id, revision_id)
 );
 CREATE TABLE IF NOT EXISTS review_corrections (
     id                   TEXT PRIMARY KEY,
@@ -102,12 +114,9 @@ def _id(prefix: str) -> str:
 # ---------------------------------------------------------------- 收藏 / 笔记 / 草稿
 def get_mark(owner_id: str, attempt_id: str) -> dict | None:
     import work_store
-    c = work_store.conn()
-    try:
+    with work_store._grade_read() as c:
         return _row(c, "SELECT * FROM review_marks WHERE owner_id=? AND attempt_id=?",
                     (owner_id, attempt_id))
-    finally:
-        c.close()
 
 
 def _ensure_mark(c, owner_id: str, attempt_id: str, ts: float) -> None:
@@ -177,6 +186,71 @@ def save_draft(owner_id: str, attempt_id: str, payload: dict,
         c.close()
 
 
+# ---------------------------------------------------------------- 个人再练
+def practice_state(owner_id: str, attempt_id: str, revision_id: str, *, read_text=False) -> dict:
+    """Do not read previous answers into the blank practice page."""
+    import work_store
+    fields = "scratch_version, length(scratch)>0 AS has_scratch"
+    if read_text:
+        fields += ", scratch"
+    with closing(work_store.conn()) as c:
+        return _row(c, f"SELECT {fields} FROM review_practice"
+                    " WHERE owner_id=? AND attempt_id=? AND revision_id=?",
+                    (owner_id, attempt_id, revision_id)) or {}
+
+
+def practice_index(owner_id: str) -> dict:
+    """One metadata lookup for a student's whole list. Never load draft text."""
+    import work_store
+    with work_store._grade_read() as c:
+        return {r["attempt_id"]: dict(r) for r in c.execute(
+            "SELECT p.attempt_id, p.revision_id, p.later_key, p.later_version,"
+            " length(p.scratch)>0 AS has_scratch FROM review_practice p"
+            " JOIN submissions s ON s.attempt_id=p.attempt_id AND s.revision_id=p.revision_id"
+            " WHERE p.owner_id=?", (owner_id,))}
+
+
+def update_practice(owner_id: str, attempt_id: str, revision_id: str, version: int,
+                    *, scratch: str | None = None, later: bool | None = None,
+                    expected_key: str = "") -> bool:
+    """Compare and write under one lock. A list edit never invalidates a scratchpad."""
+    import work_store
+    import student_review
+    if (scratch is None) == (later is None):
+        raise ValueError("Supply one practice action")
+    key = (owner_id, attempt_id, revision_id)
+    with closing(work_store.conn()) as c, c:
+        c.execute("BEGIN IMMEDIATE")
+        active = _row(c, "SELECT r.question_json FROM attempts a"
+                      " JOIN submissions s ON s.attempt_id=a.id"
+                      " JOIN submission_revisions r ON r.attempt_id=a.id AND r.id=s.revision_id"
+                      " WHERE a.student_id=? AND a.id=? AND s.revision_id=? AND a.status='submitted'"
+                      " AND r.seq=(SELECT MAX(seq) FROM submission_revisions WHERE attempt_id=a.id)", key)
+        if not active or not student_review.can_practice(active):
+            return False
+        current = _row(c, "SELECT scratch_version, later_version FROM review_practice"
+                       " WHERE owner_id=? AND attempt_id=? AND revision_id=?", key) or {}
+        if later is not None:
+            if version != current.get("later_version", 0) or not expected_key:
+                return False
+            fb = student_review.assessment(attempt_id, owner_id, summary_only=True)
+            if expected_key != student_review.later_key(fb):
+                return False
+        elif version != current.get("scratch_version", 0):
+            return False
+        stamp = now()
+        c.execute("INSERT OR IGNORE INTO review_practice(owner_id,attempt_id,revision_id,updated_at)"
+                  " VALUES(?,?,?,?)", (*key, stamp))
+        where = " WHERE owner_id=? AND attempt_id=? AND revision_id=?"
+        if later is not None:
+            c.execute("UPDATE review_practice SET later_key=?,later_version=later_version+1,updated_at=?" + where,
+                      (expected_key if later else "", stamp, *key))
+        else:
+            c.execute("UPDATE review_practice SET scratch=?,scratch_version=scratch_version+1,updated_at=?" + where,
+                      (scratch, stamp, *key))
+    return True
+
+
 # ---------------------------------------------------------------- 订正版本
 def get_correction(cid: str) -> dict | None:
     import work_store
@@ -203,13 +277,10 @@ def get_correction_for_owner(cid: str, owner_id: str, attempt_id: str) -> dict |
 
 def corrections_for(owner_id: str, attempt_id: str, limit: int = 20) -> list[dict]:
     import work_store
-    c = work_store.conn()
-    try:
+    with work_store._grade_read() as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM review_corrections WHERE owner_id=? AND attempt_id=?"
             " ORDER BY seq DESC LIMIT ?", (owner_id, attempt_id, limit)).fetchall()]
-    finally:
-        c.close()
 
 
 def latest_correction(owner_id: str, attempt_id: str) -> dict | None:

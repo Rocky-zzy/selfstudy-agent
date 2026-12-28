@@ -66,6 +66,8 @@
       <b>{{ 'Mistakes & review' if EN else '错题与复盘' }}</b>
       <small>{% if review_focus %}{{ review_focus.code }} · {{ review_focus.label }} · {{ review_focus.action }}
       {% elif review_tab == 'review' %}{{ 'Waiting for grading or teacher review.' if EN else '有作答正在等待批改或教师复核。' }}
+      {% elif review_tab == 'bookmark' %}{{ 'Practise a saved question without seeing the answer.' if EN else '从收藏里选一道题，先不看答案再做一次。' }}
+      {% elif review_tab == 'later' %}{{ 'Reopen questions you set aside.' if EN else '可以随时恢复已收起的题目。' }}
       {% else %}{{ 'Revisit a step in your own work or compare it with a later solution.' if EN else '回看失分的那一步，对照后来做对的解法。' }}{% endif %}</small>
     </span>
     <span class="review-entry-count">

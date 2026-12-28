@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Practise again' if EN else '再练' }} · {{ question.code or question.title }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ asset_url('review-practice.css') }}">
+{% endblock %}
+{% block body %}
+{% set filters = dict(lang=lang_override, status=request.args.get('status','open'), source=request.args.get('source',''), chapter=request.args.get('chapter','')) %}
+<article class="practice-page" id="practice" data-aid="{{ aid }}" data-revision="{{ revision_id }}" data-version="{{ version }}">
+  <nav class="rv-crumb">
+    <a href="{{ url_for('student_review_list', **filters) }}">← {{ 'Saved questions' if EN and filters.status == 'bookmark' else ('收藏' if filters.status == 'bookmark' else ('Mistakes & review' if EN else '错题与复盘')) }}</a>
+    {% if switch_url %}<a class="rv-lang" href="{{ switch_url }}">{{ switch_label }}</a>{% endif %}
+  </nav>
+  <header>
+    <span class="review-code">{{ question.code }} · {{ 'Practise again' if EN else '再练' }}</span>
+    <h1>{{ question.title or ('Question as submitted' if EN else '提交时的题目') }}</h1>
+  </header>
+  <div class="practice-grid">
+    <section class="practice-prompt" aria-label="{{ 'Question as submitted' if EN else '提交时的题面' }}">
+      <div class="md">{{ question.statement_html | safe }}</div>
+      {% if question.delivery %}<p class="rv-delivery math-text">{{ question.delivery }}</p>{% endif %}
+    </section>
+    <section class="practice-notes">
+      <div class="practice-toolbar">
+        <label for="scratch">{{ 'Private scratchpad' if EN else '个人草稿' }}</label>
+        <button type="button" class="choice-link" id="restoreScratch"{% if not has_scratch %} hidden{% endif %}>{{ 'Load saved draft' if EN else '恢复上次草稿' }}</button>
+      </div>
+      <textarea id="scratch" data-limit="{{ limit }}" autocomplete="off" spellcheck="false" rows="9"
+        placeholder="{{ 'Write here or work on paper. You can use $…$ for math.' if EN else '在这里写下思路，或直接在纸上做。公式可用 $…$。' }}"></textarea>
+      <div class="practice-toolbar actions">
+        <button type="button" class="btn small" id="saveScratch" disabled>{{ 'Save draft' if EN else '保存草稿' }}</button>
+        <button type="button" class="btn primary" id="compare" aria-expanded="false" aria-controls="comparison">{{ 'Compare answers' if EN else '查看对照' }}</button>
+      </div>
+      <p class="practice-hint">{{ 'Only you can see this draft. Practice does not affect grades.' if EN else '草稿仅自己可见，再练不计分。' }}</p>
+      <div id="practiceStatus" role="status"></div>
+      <div class="practice-confirm" hidden>
+        <span></span>
+        <button class="btn small" type="button" id="confirmChange">{{ 'Continue' if EN else '继续' }}</button>
+        <button class="choice-link" type="button" id="cancelChange">{{ 'Cancel' if EN else '取消' }}</button>
+      </div>
+    </section>
+  </div>
+  <section id="comparison" tabindex="-1" hidden>
+    <div class="practice-toolbar">
+      <h2>{{ 'Compare your work' if EN else '对照思路' }}</h2>
+      <button type="button" class="choice-link" id="hideComparison">{{ 'Hide and keep practising' if EN else '收起对照，继续做' }}</button>
+    </div>
+    <div class="practice-grid">
+      <section>
+        <div id="currentWork" hidden>
+          <h3>{{ 'This attempt' if EN else '这次的思路' }}</h3>
+          <div class="practice-text"></div>
+        </div>
+        <h3>{{ 'Your submitted answer' if EN else '交卷时的作答' }}</h3>
+        <div class="practice-text" id="original"></div>
+        <dl id="submittedValues"></dl>
+      </section>
+      <section>
+        <h3>{{ 'Reference solution' if EN else '参考解答' }}</h3>
+        <div class="md" id="reference"></div>
+      </section>
+    </div>
+    <a class="link" href="{{ url_for('student_review_detail', aid=aid, **filters) }}">{{ 'View feedback and corrections' if EN else '查看批改和正式订正' }} →</a>
+  </section>
+</article>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('review-practice.js', LANG) }}"></script>
+{% endblock %}

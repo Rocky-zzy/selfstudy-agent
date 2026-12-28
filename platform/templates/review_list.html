@@ -3,6 +3,7 @@
 {% block head %}
 <link rel="stylesheet" href="{{ asset_url('learning.css') }}">
 <link rel="stylesheet" href="{{ asset_url('student-focus.css') }}">
+<link rel="stylesheet" href="{{ asset_url('review-practice.css') }}">
 {% endblock %}
 {% block body %}
 {% import "_study.html" as study with context %}
@@ -17,7 +18,7 @@
   </header>
 
   <nav class="review-tabs" aria-label="{{ 'Review filters' if EN else '复盘筛选' }}">
-    {% for tab, zh, en in [('open','待订正','Needs correction'),('all','全部','All'),('passed','已通过','Passed'),('bookmark','收藏','Bookmarked'),('review','待复核','Needs review')] %}
+    {% for tab, zh, en in [('open','待订正','Needs correction'),('bookmark','收藏','Saved'),('all','全部复盘','All reviews'),('passed','已通过','Passed'),('review','待复核','Needs review'),('later','已收起','Set aside')] if tab != 'later' or counts.later or status == 'later' %}
     <a class="review-tab{% if status == tab %} is-active{% endif %}"{% if status == tab %} aria-current="page"{% endif %}
        href="{{ url_for('student_review_list', status=tab, source=source, chapter=chapter, lang=lang_override) }}">
       {{ en if EN else zh }} <span>{{ counts[tab] }}</span>
@@ -25,6 +26,32 @@
     {% endfor %}
   </nav>
 
+  <div class="choice-notice" role="status" hidden>
+    <span></span>
+    <button class="choice-link" type="button" hidden>{{ 'Undo' if EN else '撤销' }}</button>
+    <a class="choice-link" href="{{ url_for('student_review_list', status=status, source=source, chapter=chapter, lang=lang_override) }}" hidden>{{ 'Refresh' if EN else '刷新' }}</a>
+  </div>
+  {% if status == 'bookmark' and data.choices %}
+  <details class="choice-picker"{% if not rows %} open{% endif %}>
+    <summary>{{ 'Add from submitted work' if EN else '从已交题目中添加' }} <span>{{ data.choices|length }}</span></summary>
+    <input type="search" id="choiceSearch" autocomplete="off"
+        placeholder="{{ 'Question code or title' if EN else '输入题号或标题' }}"
+        aria-label="{{ 'Find a submitted question' if EN else '查找已交题目' }}">
+    <ul>
+      {% for item in data.choices %}
+      <li data-search="{{ item.code }} {{ item.title }} {{ item.source_title }}">
+        <div>
+          {% if item.code %}<span class="review-code">{{ item.code }}</span>{% endif %}
+          {{ item.title or ('Untitled' if EN else '未命名题目') }}
+          <small>{% if item.source_title %}{{ item.source_title }} · {% endif %}{{ item.submitted_fmt }}</small>
+        </div>
+        <button type="button" class="btn small" data-choice="add" data-aid="{{ item.attempt_id }}">{{ 'Save' if EN else '收藏' }}</button>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="choice-no-match" hidden>{{ 'No matches. Try a shorter title or a question code.' if EN else '没找到匹配的题目，试试题号或更短的关键词。' }}</p>
+  </details>
+  {% endif %}
   <details class="student-review-filters">
     <summary>{{ 'Filter by source or chapter' if EN else '按来源或章节筛选' }}{% if source %} · {{ source_labels[source][1 if EN else 0] }}{% endif %}{% if chapter %} · {{ chapter }}{% endif %}</summary>
     <form class="review-filters" method="get" action="{{ url_for('student_review_list') }}">
@@ -61,16 +88,22 @@
     {% for row in rows %}
     {% set sl = labels.get(row.status, ('待复核','Needs review')) %}
     {% set srcl = source_labels.get(row.source, ('练习','Practice')) %}
-    <a class="review-card" href="{{ url_for('student_review_detail', aid=row.attempt_id, lang=lang_override, status=status, source=source, chapter=chapter) }}">
+    {% set params = dict(aid=row.attempt_id, lang=lang_override, status=status, source=source, chapter=chapter) %}
+    {% set practice_first = status == 'bookmark' and row.can_practice %}
+    <article class="choice-row" data-row="{{ row.attempt_id }}">
+    <a class="review-card{% if practice_first %} choice-practise{% endif %}" href="{{ url_for('student_review_practice' if practice_first else 'student_review_detail', **params) }}">
       <div class="review-card-top">
         <span class="review-badge source-{{ row.source }}">{{ srcl[1] if EN else srcl[0] }}</span>
         {% if row.code %}<span class="review-code">{{ row.code }}</span>{% endif %}
         {% if row.chapter and not row.code %}<span class="review-chapter">{{ row.chapter }}</span>{% endif %}
+        {% if status != 'bookmark' %}
         <span class="review-status is-{{ row.status }}">{{ sl[1] if EN else sl[0] }}</span>
-        {% if row.bookmark %}<span class="review-star" title="{{ 'Bookmarked' if EN else '已收藏' }}">★</span>{% endif %}
+        {% if row.bookmark %}<span class="review-star" title="{{ 'Saved' if EN else '已收藏' }}">★</span>{% endif %}
+        {% endif %}
       </div>
       <div class="review-card-main">
         <h2>{{ row.title or ('Untitled submission' if EN else '未命名提交') }}</h2>
+        {% if status != 'bookmark' %}
         <p class="review-summary md math-text">
           {% if row.summary == 'correction_passed' %}
             {{ 'This correction passed.' if EN else '本次订正已通过。' }}
@@ -82,15 +115,41 @@
             {{ 'Waiting for review.' if EN else '等待批改或复核。' }}
           {% endif %}
         </p>
+        {% endif %}
         <p class="review-meta">
           {% if row.source_title %}{{ row.source_title }} · {% endif %}
           {{ row.submitted_fmt }}
+          {% if row.has_scratch %} <span class="choice-draft">{{ 'Draft saved' if EN else '有再练草稿' }}</span>{% endif %}
+          {% if not row.can_practice %} · {{ 'No saved prompt. View feedback only.' if EN else '没有保存题面，可查看反馈。' }}{% endif %}
+          {% if status != 'bookmark' %}
           {% if row.issue_count %} · {{ row.issue_count }} {{ ('issue' if row.issue_count == 1 else 'issues') if EN else '处已知问题' }}{% endif %}
           {% if row.unknown_count %} · {{ row.unknown_count }} {{ 'to review' if EN else '项待复核' }}{% endif %}
+          {% endif %}
         </p>
       </div>
-      <span class="review-card-arrow">{{ 'View' if EN else '查看' }} →</span>
+      {% if practice_first %}
+      <span class="btn small primary">{{ 'Practise again' if EN else '再练' }}</span>
+      {% else %}
+      <span class="review-card-arrow">{{ 'Feedback' if EN else '看复盘' }} →</span>
+      {% endif %}
     </a>
+    <div class="choice-actions">
+      {% if practice_first %}
+      <a class="choice-link" href="{{ url_for('student_review_detail', **params) }}">{{ 'Feedback' if EN else '看复盘' }}</a>
+      {% elif row.can_practice %}
+      <a class="btn small" href="{{ url_for('student_review_practice', **params) }}">{{ 'Practise again' if EN else '再练' }}</a>
+      {% endif %}
+      {% if status == 'bookmark' %}
+      <button class="choice-link" data-aid="{{ row.attempt_id }}" data-choice="remove" type="button">{{ 'Remove' if EN else '取消收藏' }}</button>
+      {% elif row.later_key and status in ('open','all','later') %}
+      <button class="choice-link" type="button" data-aid="{{ row.attempt_id }}"
+        data-key="{{ row.later_key }}" data-revision="{{ row.revision_id }}" data-version="{{ row.later_version }}"
+        data-choice="{{ 'restore' if row.later else 'later' }}">
+        {% if row.later %}{{ 'Restore' if EN else '恢复' }}{% else %}{{ 'Set aside' if EN else '收起' }}{% endif %}
+      </button>
+      {% endif %}
+    </div>
+    </article>
     {% endfor %}
   </div>
   {% else %}
@@ -100,11 +159,20 @@
     <a class="link" href="{{ url_for('student_review_list',status=status,lang=lang_override) }}">{{ 'Clear filters' if EN else '清除筛选' }}</a>
     {% elif status == 'open' %}
     <h2>{{ 'Nothing to correct right now' if EN else '暂时没有要订正的题' }}</h2>
-    <p>{{ 'Submitted work appears here when a step needs attention.' if EN else '提交后，需要订正的题目会出现在这里。' }}</p>
+    {% if counts.later %}
+    <a class="link" href="{{ url_for('student_review_list', status='later', lang=lang_override) }}">{{ 'View questions set aside' if EN else '查看已收起的题目' }} →</a>
+    {% else %}
+    <a class="link" href="{{ url_for('student_review_list', status='bookmark', lang=lang_override) }}">{{ 'Choose submitted work to practise' if EN else '从已交题目里选题再练' }} →</a>
+    {% endif %}
     {% elif status == 'bookmark' %}
-    <p>{{ 'Bookmark a submission from its review page to keep it here.' if EN else '在复盘详情中收藏题目，就能在这里找到它。' }}</p>
+    <p>{{ 'Save questions you want to try again, even if you got them right.' if EN else '答对了也能收藏。选一道想再试的题，先不看解法做一遍。' }}</p>
+    {% elif status == 'later' %}
+    <a class="link" href="{{ url_for('student_review_list', status='open', lang=lang_override) }}">{{ 'Back to corrections' if EN else '返回待订正' }} →</a>
     {% else %}<p>{{ 'No entries in this view.' if EN else '当前分类下没有记录。' }}</p>{% endif %}
   </div>
   {% endif %}
 </div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset_url('review-choices.js', LANG) }}"></script>
 {% endblock %}

@@ -24,7 +24,7 @@
     {% if auth_role == 'student' %}
       <a href="{{ url_for('index') }}#assignments"{% if endpoint == 'index' %} data-nav-fragment="assignments"{% elif endpoint in ('assignment_page','work_in_assignment') %} aria-current="location"{% endif %}>作业</a>
       <a href="{{ url_for('index') }}#path"{% if endpoint == 'index' %} data-nav-fragment="path"{% elif endpoint == 'work_question' %} aria-current="location"{% endif %}>学习路径</a>
-      <a href="{{ url_for('student_review_list') }}"{% if endpoint in ('student_review_list','student_review_detail') %} aria-current="{{ 'page' if endpoint == 'student_review_list' else 'location' }}"{% endif %}>{{ 'Review' if EN else '错题与复盘' }}</a>
+      <a href="{{ url_for('student_review_list') }}"{% if endpoint in ('student_review_list','student_review_detail','student_review_practice') %} aria-current="{{ 'page' if endpoint == 'student_review_list' else 'location' }}"{% endif %}>{{ 'Review' if EN else '错题与复盘' }}</a>
       <a href="{{ url_for('student_ai_page') }}"{% if endpoint == 'student_ai_page' %} aria-current="page"{% endif %}>我的 AI</a>
     {% elif auth_role == 'teacher' %}
       <a href="{{ url_for('index') }}"{% if endpoint in ('index','chapter','question','question_student','question_teacher','followup_detail','work_question','work_in_assignment','new_question') %} aria-current="{{ 'page' if endpoint == 'index' else 'location' }}"{% endif %}>课程</a>
