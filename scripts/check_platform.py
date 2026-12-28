@@ -6,6 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 
 def main():
@@ -13,7 +14,8 @@ def main():
     (root / "work").mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=root / "work", prefix="platform-check-"))
     os.environ.update(MATH_DATA=str(folder), MATH_DB=str(folder / "check.db"), MATH_AI="stub",
-                      MATH_URL_PREFIX="/math", MATH_GRADING_WORKER="0", MATH_SECRET=secrets.token_urlsafe(),
+                      MATH_URL_PREFIX="/math", MATH_GRADING_WORKER="0", MATH_PAPER_WORKER="0",
+                      MATH_SECRET=secrets.token_urlsafe(),
                       MATH_SSO_CLIENT_SECRET=secrets.token_urlsafe(), MATH_HTTPS="0",
                       MATH_BOOTSTRAP_TEACHER_PASSWORD=secrets.token_urlsafe())
     sys.path.insert(0, str(root / "platform"))
@@ -37,6 +39,23 @@ def main():
     teacher = store.get_teacher_by_username("teacher1")
     # Simulate an unmounted WSGI server. DispatcherMiddleware adds the prefix itself.
     app.config["APPLICATION_ROOT"] = "/"
+    client = app.test_client()
+    # A bookmarked teacher page should survive a sign-in. A student login cannot target it.
+    target = "/math/teacher/paper-grading/usage/?lang=zh"
+    login = client.get(target)
+    assert login.status_code == 302 and urlsplit(login.location).path == "/math/login"
+    assert parse_qs(urlsplit(login.location).query) == {"next": [target], "role": ["teacher"]}
+    form = client.get(login.location)
+    assert b'name="username"' in form.data and f'name="next" value="{target}"'.encode() in form.data
+    denied = client.get("/math/login", query_string={"role": "student", "next": target})
+    assert b'name="student_id"' in denied.data and b'name="next" value="/math/"' in denied.data
+    assert b'name="student_id"' in client.get("/math/", follow_redirects=True).data
+    assert b'name="next" value="/math/student/review"' in client.get(
+        "/math/student/review", follow_redirects=True).data
+    signed_in = client.post("/math/login/teacher", data={
+        "username": "teacher1", "password": os.environ["MATH_BOOTSTRAP_TEACHER_PASSWORD"], "next": target})
+    assert signed_in.status_code == 302 and signed_in.location == target
+    assert client.get(target).status_code == 200
     client = app.test_client()
     callback = "/math/sso/callback"
     ticket = secrets.token_urlsafe(40)

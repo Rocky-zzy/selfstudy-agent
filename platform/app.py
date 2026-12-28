@@ -83,7 +83,9 @@ def _wants_json() -> bool:
 
 def _login_redirect():
     nxt = request.full_path if request.query_string else request.path
-    return redirect(url_for("login", next=request.script_root + nxt))
+    # 教师直达链接先显示教师表单，避免学生表单按角色过滤掉目标页。
+    role = "teacher" if request.path.startswith("/teacher/") else None
+    return redirect(url_for("login", next=request.script_root + nxt, role=role))
 
 
 def _login_required(message):
