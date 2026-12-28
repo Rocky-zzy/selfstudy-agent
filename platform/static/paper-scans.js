@@ -88,6 +88,7 @@
     const { a, files, sheets, roster, questions } = ctx;
     const tables=[...new Set(questions.filter(q=>q.tf_cell).map(q=>q.tf_cell.page))];
     const localOnly=tables.length&&questions.every(q=>q.tf_cell);
+    const manualOnly=ctx.model_configured===false && !localOnly;
     const surface = el('div', 'pgs-scans');
     const fileLabels = new Map(files.map((file, index) => [file.id, text(`Scan ${index + 1}`, `扫描件 ${index + 1}`)]));
     const students = new Map(roster.map(student => [student.student_id, student]));
@@ -124,6 +125,7 @@
     expected.required = true;
     const manual = el('input');
     manual.type = 'checkbox';
+    manual.checked = manualOnly;
     const manualLabel = el('label', 'pgs-check');
     manualLabel.append(manual, el('span', '', text('Local grouping and manual transcription, no model', '本地分卷、手动转写，不调用模型')));
     const pilot = el('input');
@@ -161,7 +163,8 @@
     }
 
     function updateUpload() {
-      fileInput.disabled = expected.disabled = manual.disabled = Boolean(busy);
+      fileInput.disabled = expected.disabled = Boolean(busy);
+      manual.disabled = Boolean(busy) || manualOnly;
       pilot.disabled = Boolean(busy) || manual.checked;
       if(manual.checked)pilot.checked=false;
       expected.min = !manual.checked&&tables.length?String(Math.max(...tables)):pilot.checked?'1':'0';
@@ -170,6 +173,9 @@
       const configured = [a.models?.provider, a.models?.recognition].filter(Boolean).join(' · ');
       if (!questions.length) {
         provider.textContent = text('Save the question list before uploading scans.', '上传扫描卷前请先保存题目清单。');
+      } else if (manualOnly) {
+        provider.textContent = text('AI is not configured. Group scans locally and enter answers by hand. For local T/F reading, use a separate T/F assessment.',
+          '尚未配置 AI。可在本地分卷并手动转写。要自动读取判断表，请将判断表单独建为一场考试。');
       } else if (manual.checked) {
         provider.textContent = text('Set a page count for fixed groups. With 0, match the first page header locally. Check each group and enter answers by hand.',
           '已知每份页数时按固定页数分卷。填 0 时在本地比对首页版式。请核对分卷，手动关联作答并转写。');

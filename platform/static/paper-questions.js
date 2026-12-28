@@ -4,6 +4,7 @@
   const opt=(parent,value,text)=>parent.add(new Option(text,value));
   function mount(root,ctx) {
     const {el,button,dialog,confirm,tr,v,a,act,notify,fail,dirty,awaitJob}=ctx;
+    const local = ctx.model_configured === false;
     const toolbar=el("div","pg-row pg-subhead");
     const title=el("div");
     title.append(el("h2","",tr("Questions & rubric","试题与采分点")),
@@ -43,7 +44,7 @@
     }
     suggested=(id,criteria)=>{handle.replaceCriteria(id,criteria);handle.focus(id);dirty(true);};
     replace=(questions,flags=[],initial=false)=>{
-      handle=window.paperEditor.mount(editor,{questions,total:a.total,onChange:()=>dirty(true),onSuggest:suggest});
+      handle=window.paperEditor.mount(editor,{questions,total:a.total,onChange:()=>dirty(true),onSuggest:local?null:suggest});
       warnings(flags);
       if(!initial)dirty(true);
     };
@@ -70,7 +71,9 @@
       }
       const ai=el("input");ai.type="checkbox";
       const aiLabel=el("label","pg-inline");
-      aiLabel.append(ai,document.createTextNode(tr(" Use AI for scanned or complex layouts · "," 使用 AI 处理扫描件或复杂版式 · ")+a.models.provider));
+      if(local)aiLabel.textContent=tr("AI is not configured. Use text, a text-based PDF or a T/F table.",
+        "尚未配置 AI。可以粘贴文字、导入含文字的 PDF 或添加判断表。");
+      else aiLabel.append(ai,document.createTextNode(tr(" Use AI for scanned or complex layouts · "," 使用 AI 处理扫描件或复杂版式 · ")+a.models.provider));
       async function choose(next){
         kind=next;
         for(const node of nav.children)node.setAttribute("aria-pressed",String(node.dataset.source===next));
@@ -184,7 +187,8 @@
       }
       warnings(warningsAll);
     });
-    actions.append(all);toolbar.append(title,actions);
+    if(!local)actions.append(all);
+    toolbar.append(title,actions);
     const saveButtons=el("div","pg-actions");
     saveButtons.append(button(tr("Save draft","保存草稿"),()=>save(false)),
       button(tr("Confirm rubric","确认评分表")+" →",()=>save(true),"btn primary"));

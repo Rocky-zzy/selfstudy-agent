@@ -9,6 +9,44 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 
+def check_paper_credentials():
+    """Use test keys and a fake transport. No provider receives a request."""
+    import paper_models as pm
+
+    with (patch.dict(os.environ, MATH_AI="test", MATH_PAPER_KEY_FILE="synthetic.key"),
+          patch.object(pm.work_store, "get_teacher_ai", return_value={}) as settings,
+          patch.object(pm.ai_helper, "_key", return_value="general-test-key") as fallback,
+          patch.object(pm.ai_helper, "_post", return_value={
+              "choices": [{"message": {"content": '{"ok":true}'}}]}) as post,
+          patch.object(Path, "read_text", return_value="paper-test-key\n") as read):
+        assert pm.model_configured()
+        models = pm.current_models()
+        client = pm.Client(models)
+        for role in pm.ROLES:
+            assert client(role, "test", {}) == {"ok": True}
+            assert post.call_args.kwargs["key"] == "paper-test-key"
+            assert post.call_args.kwargs["url"] == pm.ai_helper.API
+        assert "paper-test-key" not in repr((models, client.calls))
+        read.side_effect = FileNotFoundError()
+        assert not pm.model_configured()
+        try:
+            client("recognition", "test", {})
+        except pm.ModelFailure as exc:
+            assert "synthetic.key" not in str(exc)
+        else:
+            raise AssertionError("Missing paper credential must fail closed")
+        assert post.call_count == 3 and not fallback.called
+        read.reset_mock()
+        settings.return_value = {"base_url": "https://teacher.invalid/v1", "api_key": "teacher-test-key"}
+        assert pm.Client(pm.current_models())("grading", "test", {})["ok"]
+        assert post.call_args.kwargs["key"] == "teacher-test-key" and not read.called
+        settings.return_value = {"base_url": "https://teacher.invalid/v1"}
+        assert not pm.model_configured() and not fallback.called
+        settings.return_value = {}
+        os.environ["MATH_PAPER_KEY_FILE"] = ""
+        assert pm.model_configured() and fallback.called
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     (root / "work").mkdir(exist_ok=True)
@@ -25,6 +63,7 @@ def main():
 
     assert store.DB.resolve() == folder / "check.db"
     app.testing = True
+    check_paper_credentials()
     seen = set()
     for rule in app.url_map.iter_rules():
         handler = app.view_functions[rule.endpoint]

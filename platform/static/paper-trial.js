@@ -368,6 +368,11 @@
     const currentTrial = trials.find(batch => batch.version === v.version);
     const previousTrial = trials.find(batch => batch.version < v.version);
     const panel = node("div", "pgt-workspace");
+    if (ctx.model_configured === false && v.questions.some(q => !q.tf_cell)) {
+      panel.append(node("p", "pgt-warning", tr(
+        "AI grading is not configured. Local T/F marking and existing results are still available.",
+        "尚未配置 AI 判分。仍可在本地批改判断表，或查看已有评分。")));
+    }
     if (last.notice) {
       const notice = node("p", "pgt-live", last.notice);
       notice.setAttribute("role", "status");

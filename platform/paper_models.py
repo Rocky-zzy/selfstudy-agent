@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import ai_helper
@@ -17,6 +18,35 @@ ROLES = ("recognition", "grading", "verification")
 
 class ModelFailure(RuntimeError):
     """A safe message, never raw model output, request, credentials or HTTP body."""
+
+
+def _model_key(cfg, url):
+    # A teacher-selected endpoint must bring its own key, even on the same host.
+    if (cfg.get("base_url") or "").strip().rstrip("/"):
+        return (cfg.get("api_key") or "").strip()
+    path = os.getenv("MATH_PAPER_KEY_FILE", "").strip()
+    if not path:
+        return ai_helper._key()
+    if url != "https://api.deepseek.com/v1/chat/completions":
+        raise ModelFailure("The paper credential requires the default DeepSeek endpoint.")
+    try:
+        key = Path(path).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        raise ModelFailure("Paper model credential unavailable.") from None
+    if not key or not key.isascii() or not key.isprintable() or any(c.isspace() for c in key):
+        raise ModelFailure("Paper model credential unavailable.")
+    return key
+
+
+def model_configured():
+    """Presence only, without a remote request. Test harnesses supply a separate client."""
+    if os.getenv("MATH_AI") == "stub":
+        return None
+    cfg = work_store.get_teacher_ai()
+    try:
+        return bool(_model_key(cfg, ai_helper.chat_url((cfg.get("base_url") or "").strip())))
+    except (ModelFailure, OSError, UnicodeError):
+        return False
 
 
 def current_models(overrides=None):
@@ -86,7 +116,7 @@ class Client:
             raise ModelFailure("Live model disabled in this environment.")
         if urlsplit(url).scheme != "https" and urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
             raise ModelFailure("Paper data requires HTTPS or a local model.")
-        key = cfg.get("api_key") if base else ai_helper._key()
+        key = _model_key(cfg, url)
         if not key:
             raise ModelFailure("Missing teacher model configuration.")
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)

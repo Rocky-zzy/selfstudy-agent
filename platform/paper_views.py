@@ -201,7 +201,8 @@ def state(aid):
                        roster=rows(db, "SELECT * FROM pg_roster WHERE aid=? ORDER BY class_code,number", aid),
                        archives=_archive_list(db, aid), publication=results.publication(db, a),
                        progress=queue.progress(db, aid), extras=extras, defaults=policy.DEFAULT, options=policy.OPTIONS,
-                       provider=paper_models.current_models()["provider"])
+                       provider=paper_models.current_models()["provider"],
+                       model_configured=paper_models.model_configured())
 
 
 @bp.get(API + "/<aid>/progress")
